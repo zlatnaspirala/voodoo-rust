@@ -371,13 +371,14 @@ impl CompatForwardPass {
         }
         self.ensure_slot_bind_groups(rhi, sprite_atlas_view, cmds.len());
 
+        let color_attachments = [ColorAttachment {
+            view: surface_view,
+            load: LoadOp::Clear([0.04, 0.06, 0.10, 1.0]),
+            store: true,
+        }];
         let mut rp = encoder.begin_render_pass(&RenderPassDescriptor {
             label: "CompatForwardWebGL2",
-            color_attachments: &[ColorAttachment {
-                view: surface_view,
-                load: LoadOp::Clear([0.04, 0.06, 0.10, 1.0]),
-                store: true,
-            }],
+            color_attachments: &color_attachments,
             depth_attachment: Some(DepthAttachment {
                 view: depth_view,
                 depth_load: LoadOp::Clear(1.0),
