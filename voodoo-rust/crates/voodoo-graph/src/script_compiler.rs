@@ -1384,18 +1384,18 @@ fn pin_default_to_value(def: &PinDefault) -> Value {
     }
 }
 
+fn alloc_reg(next_reg: &mut u16) -> u16 {
+    let r = *next_reg;
+    *next_reg = (*next_reg).saturating_add(1);
+    r
+}
+
 pub fn compile_visual_script(
     graph: &NodeGraph<ScriptNodeKind>,
 ) -> Result<CompiledProgram, GraphError> {
     let order = graph.topological_order()?;
     let mut reg_map: HashMap<(NodeId, usize), u16> = HashMap::new();
     let mut next_reg: u16 = 0;
-
-    let mut alloc_reg = || -> u16 {
-        let r = next_reg;
-        next_reg = next_reg.saturating_add(1);
-        r
-    };
 
     let mut data_ops = Vec::new();
 
@@ -1432,19 +1432,19 @@ pub fn compile_visual_script(
                 reg_map.insert((*id, 0), src);
             }
             ScriptNodeKind::Time => {
-                let dst = alloc_reg();
+                let dst = alloc_reg(&mut next_reg);
                 data_ops.push(OpCode::LoadTime { dst });
                 reg_map.insert((*id, 0), dst);
             }
             ScriptNodeKind::DeltaTime => {
-                let dst = alloc_reg();
+                let dst = alloc_reg(&mut next_reg);
                 data_ops.push(OpCode::LoadDeltaTime { dst });
                 reg_map.insert((*id, 0), dst);
             }
             ScriptNodeKind::GetSceneObject => {
                 let name_reg = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
-                let dst_slot = alloc_reg();
-                let dst_found = alloc_reg();
+                let dst_slot = alloc_reg(&mut next_reg);
+                let dst_found = alloc_reg(&mut next_reg);
                 data_ops.push(OpCode::GetSceneObject {
                     dst_slot,
                     dst_found,
@@ -1454,20 +1454,20 @@ pub fn compile_visual_script(
                 reg_map.insert((*id, 1), dst_found);
             }
             ScriptNodeKind::GetEntityCount => {
-                let dst = alloc_reg();
+                let dst = alloc_reg(&mut next_reg);
                 data_ops.push(OpCode::GetEntityCount { dst });
                 reg_map.insert((*id, 0), dst);
             }
             ScriptNodeKind::GetPosition => {
                 let slot_reg = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
-                let dst = alloc_reg();
+                let dst = alloc_reg(&mut next_reg);
                 data_ops.push(OpCode::GetPosition { dst, slot_reg });
                 reg_map.insert((*id, 0), dst);
             }
             ScriptNodeKind::GetRotation => {
                 let slot_reg = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
-                let dst_deg = alloc_reg();
-                let dst_rad = alloc_reg();
+                let dst_deg = alloc_reg(&mut next_reg);
+                let dst_rad = alloc_reg(&mut next_reg);
                 data_ops.push(OpCode::GetRotationEuler {
                     dst_deg,
                     dst_rad,
@@ -1478,17 +1478,17 @@ pub fn compile_visual_script(
             }
             ScriptNodeKind::GetScale => {
                 let slot_reg = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
-                let dst = alloc_reg();
+                let dst = alloc_reg(&mut next_reg);
                 data_ops.push(OpCode::GetScale { dst, slot_reg });
                 reg_map.insert((*id, 0), dst);
             }
             ScriptNodeKind::GetCameraPosition => {
-                let dst = alloc_reg();
+                let dst = alloc_reg(&mut next_reg);
                 data_ops.push(OpCode::GetCameraPosition { dst });
                 reg_map.insert((*id, 0), dst);
             }
             ScriptNodeKind::GetSunIntensity => {
-                let dst = alloc_reg();
+                let dst = alloc_reg(&mut next_reg);
                 data_ops.push(OpCode::GetSunIntensity { dst });
                 reg_map.insert((*id, 0), dst);
             }
@@ -1496,20 +1496,20 @@ pub fn compile_visual_script(
             ScriptNodeKind::AddMesh
             | ScriptNodeKind::AddGlb
             | ScriptNodeKind::AddJsonTerrain => {
-                let dst_slot = alloc_reg();
+                let dst_slot = alloc_reg(&mut next_reg);
                 reg_map.insert((*id, 1), dst_slot);
             }
             ScriptNodeKind::KinematicMoveAndSlide => {
-                let dst_grounded = alloc_reg();
-                let dst_hit_wall = alloc_reg();
+                let dst_grounded = alloc_reg(&mut next_reg);
+                let dst_hit_wall = alloc_reg(&mut next_reg);
                 reg_map.insert((*id, 1), dst_grounded);
                 reg_map.insert((*id, 2), dst_hit_wall);
             }
             ScriptNodeKind::GetPhysicsMotion => {
                 let slot_reg = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
-                let dst_motion = alloc_reg();
-                let dst_is_kinematic = alloc_reg();
-                let dst_is_rigidbody = alloc_reg();
+                let dst_motion = alloc_reg(&mut next_reg);
+                let dst_is_kinematic = alloc_reg(&mut next_reg);
+                let dst_is_rigidbody = alloc_reg(&mut next_reg);
                 data_ops.push(OpCode::PhysicsGetMotion {
                     dst_motion,
                     dst_is_kinematic,
@@ -1524,9 +1524,9 @@ pub fn compile_visual_script(
                 let origin_reg = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
                 let dir_reg = resolve(1, &reg_map, &mut next_reg, &mut data_ops);
                 let max_dist_reg = resolve(2, &reg_map, &mut next_reg, &mut data_ops);
-                let dst_hit = alloc_reg();
-                let dst_dist = alloc_reg();
-                let dst_point = alloc_reg();
+                let dst_hit = alloc_reg(&mut next_reg);
+                let dst_dist = alloc_reg(&mut next_reg);
+                let dst_point = alloc_reg(&mut next_reg);
                 data_ops.push(OpCode::KinematicRaycast {
                     dst_hit,
                     dst_dist,
@@ -1543,8 +1543,8 @@ pub fn compile_visual_script(
                 let center_reg = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
                 let half_extents_reg = resolve(1, &reg_map, &mut next_reg, &mut data_ops);
                 let mask_reg = resolve(2, &reg_map, &mut next_reg, &mut data_ops);
-                let dst_hit = alloc_reg();
-                let dst_count = alloc_reg();
+                let dst_hit = alloc_reg(&mut next_reg);
+                let dst_count = alloc_reg(&mut next_reg);
                 data_ops.push(OpCode::KinematicOverlapCheck {
                     dst_hit,
                     dst_count,
@@ -1556,8 +1556,8 @@ pub fn compile_visual_script(
                 reg_map.insert((*id, 1), dst_count);
             }
             ScriptNodeKind::NetGetPeers => {
-                let dst_peers = alloc_reg();
-                let dst_connected = alloc_reg();
+                let dst_peers = alloc_reg(&mut next_reg);
+                let dst_connected = alloc_reg(&mut next_reg);
                 data_ops.push(OpCode::NetGetPeers {
                     dst_peers,
                     dst_connected,
@@ -1568,60 +1568,60 @@ pub fn compile_visual_script(
             ScriptNodeKind::Add => {
                 let a = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
                 let b = resolve(1, &reg_map, &mut next_reg, &mut data_ops);
-                let dst = alloc_reg();
+                let dst = alloc_reg(&mut next_reg);
                 data_ops.push(OpCode::Add { dst, a, b });
                 reg_map.insert((*id, 0), dst);
             }
             ScriptNodeKind::Sub => {
                 let a = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
                 let b = resolve(1, &reg_map, &mut next_reg, &mut data_ops);
-                let dst = alloc_reg();
+                let dst = alloc_reg(&mut next_reg);
                 data_ops.push(OpCode::Sub { dst, a, b });
                 reg_map.insert((*id, 0), dst);
             }
             ScriptNodeKind::Mul => {
                 let a = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
                 let b = resolve(1, &reg_map, &mut next_reg, &mut data_ops);
-                let dst = alloc_reg();
+                let dst = alloc_reg(&mut next_reg);
                 data_ops.push(OpCode::Mul { dst, a, b });
                 reg_map.insert((*id, 0), dst);
             }
             ScriptNodeKind::Div => {
                 let a = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
                 let b = resolve(1, &reg_map, &mut next_reg, &mut data_ops);
-                let dst = alloc_reg();
+                let dst = alloc_reg(&mut next_reg);
                 data_ops.push(OpCode::Div { dst, a, b });
                 reg_map.insert((*id, 0), dst);
             }
             ScriptNodeKind::Sin => {
                 let src = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
-                let dst = alloc_reg();
+                let dst = alloc_reg(&mut next_reg);
                 data_ops.push(OpCode::Sin { dst, src });
                 reg_map.insert((*id, 0), dst);
             }
             ScriptNodeKind::Cos => {
                 let src = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
-                let dst = alloc_reg();
+                let dst = alloc_reg(&mut next_reg);
                 data_ops.push(OpCode::Cos { dst, src });
                 reg_map.insert((*id, 0), dst);
             }
             ScriptNodeKind::Abs => {
                 let src = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
-                let dst = alloc_reg();
+                let dst = alloc_reg(&mut next_reg);
                 data_ops.push(OpCode::Abs { dst, src });
                 reg_map.insert((*id, 0), dst);
             }
             ScriptNodeKind::Min => {
                 let a = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
                 let b = resolve(1, &reg_map, &mut next_reg, &mut data_ops);
-                let dst = alloc_reg();
+                let dst = alloc_reg(&mut next_reg);
                 data_ops.push(OpCode::Min { dst, a, b });
                 reg_map.insert((*id, 0), dst);
             }
             ScriptNodeKind::Max => {
                 let a = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
                 let b = resolve(1, &reg_map, &mut next_reg, &mut data_ops);
-                let dst = alloc_reg();
+                let dst = alloc_reg(&mut next_reg);
                 data_ops.push(OpCode::Max { dst, a, b });
                 reg_map.insert((*id, 0), dst);
             }
@@ -1629,7 +1629,7 @@ pub fn compile_visual_script(
                 let x = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
                 let min = resolve(1, &reg_map, &mut next_reg, &mut data_ops);
                 let max = resolve(2, &reg_map, &mut next_reg, &mut data_ops);
-                let dst = alloc_reg();
+                let dst = alloc_reg(&mut next_reg);
                 data_ops.push(OpCode::Clamp { dst, x, min, max });
                 reg_map.insert((*id, 0), dst);
             }
@@ -1637,7 +1637,7 @@ pub fn compile_visual_script(
                 let a = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
                 let b = resolve(1, &reg_map, &mut next_reg, &mut data_ops);
                 let t = resolve(2, &reg_map, &mut next_reg, &mut data_ops);
-                let dst = alloc_reg();
+                let dst = alloc_reg(&mut next_reg);
                 data_ops.push(OpCode::Lerp { dst, a, b, t });
                 reg_map.insert((*id, 0), dst);
             }
@@ -1645,15 +1645,15 @@ pub fn compile_visual_script(
                 let x = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
                 let y = resolve(1, &reg_map, &mut next_reg, &mut data_ops);
                 let z = resolve(2, &reg_map, &mut next_reg, &mut data_ops);
-                let dst = alloc_reg();
+                let dst = alloc_reg(&mut next_reg);
                 data_ops.push(OpCode::ComposeVec3 { dst, x, y, z });
                 reg_map.insert((*id, 0), dst);
             }
             ScriptNodeKind::SplitVec3 => {
                 let src = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
-                let dst_x = alloc_reg();
-                let dst_y = alloc_reg();
-                let dst_z = alloc_reg();
+                let dst_x = alloc_reg(&mut next_reg);
+                let dst_y = alloc_reg(&mut next_reg);
+                let dst_z = alloc_reg(&mut next_reg);
                 data_ops.push(OpCode::SplitVec3 {
                     dst_x,
                     dst_y,
@@ -1667,74 +1667,74 @@ pub fn compile_visual_script(
             ScriptNodeKind::Dot => {
                 let a = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
                 let b = resolve(1, &reg_map, &mut next_reg, &mut data_ops);
-                let dst = alloc_reg();
+                let dst = alloc_reg(&mut next_reg);
                 data_ops.push(OpCode::Dot { dst, a, b });
                 reg_map.insert((*id, 0), dst);
             }
             ScriptNodeKind::Cross => {
                 let a = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
                 let b = resolve(1, &reg_map, &mut next_reg, &mut data_ops);
-                let dst = alloc_reg();
+                let dst = alloc_reg(&mut next_reg);
                 data_ops.push(OpCode::Cross { dst, a, b });
                 reg_map.insert((*id, 0), dst);
             }
             ScriptNodeKind::Normalize => {
                 let src = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
-                let dst = alloc_reg();
+                let dst = alloc_reg(&mut next_reg);
                 data_ops.push(OpCode::Normalize { dst, src });
                 reg_map.insert((*id, 0), dst);
             }
             ScriptNodeKind::Length => {
                 let src = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
-                let dst = alloc_reg();
+                let dst = alloc_reg(&mut next_reg);
                 data_ops.push(OpCode::Length { dst, src });
                 reg_map.insert((*id, 0), dst);
             }
             ScriptNodeKind::Distance => {
                 let a = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
                 let b = resolve(1, &reg_map, &mut next_reg, &mut data_ops);
-                let dst = alloc_reg();
+                let dst = alloc_reg(&mut next_reg);
                 data_ops.push(OpCode::Distance { dst, a, b });
                 reg_map.insert((*id, 0), dst);
             }
             ScriptNodeKind::CmpGt => {
                 let a = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
                 let b = resolve(1, &reg_map, &mut next_reg, &mut data_ops);
-                let dst = alloc_reg();
+                let dst = alloc_reg(&mut next_reg);
                 data_ops.push(OpCode::CmpGt { dst, a, b });
                 reg_map.insert((*id, 0), dst);
             }
             ScriptNodeKind::CmpLt => {
                 let a = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
                 let b = resolve(1, &reg_map, &mut next_reg, &mut data_ops);
-                let dst = alloc_reg();
+                let dst = alloc_reg(&mut next_reg);
                 data_ops.push(OpCode::CmpLt { dst, a, b });
                 reg_map.insert((*id, 0), dst);
             }
             ScriptNodeKind::CmpEq => {
                 let a = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
                 let b = resolve(1, &reg_map, &mut next_reg, &mut data_ops);
-                let dst = alloc_reg();
+                let dst = alloc_reg(&mut next_reg);
                 data_ops.push(OpCode::CmpEq { dst, a, b });
                 reg_map.insert((*id, 0), dst);
             }
             ScriptNodeKind::And => {
                 let a = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
                 let b = resolve(1, &reg_map, &mut next_reg, &mut data_ops);
-                let dst = alloc_reg();
+                let dst = alloc_reg(&mut next_reg);
                 data_ops.push(OpCode::And { dst, a, b });
                 reg_map.insert((*id, 0), dst);
             }
             ScriptNodeKind::Or => {
                 let a = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
                 let b = resolve(1, &reg_map, &mut next_reg, &mut data_ops);
-                let dst = alloc_reg();
+                let dst = alloc_reg(&mut next_reg);
                 data_ops.push(OpCode::Or { dst, a, b });
                 reg_map.insert((*id, 0), dst);
             }
             ScriptNodeKind::Not => {
                 let src = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
-                let dst = alloc_reg();
+                let dst = alloc_reg(&mut next_reg);
                 data_ops.push(OpCode::Not { dst, src });
                 reg_map.insert((*id, 0), dst);
             }
@@ -1749,7 +1749,7 @@ pub fn compile_visual_script(
                 return r;
             }
         }
-        let r = alloc_reg();
+        let r = alloc_reg(&mut next_reg);
         let val = graph
             .node(node_id)
             .and_then(|n| n.inputs.get(pin_idx))
