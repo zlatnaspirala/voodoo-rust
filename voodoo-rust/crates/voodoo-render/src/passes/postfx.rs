@@ -118,14 +118,15 @@ impl PostFxPass {
             ],
         );
 
+        let color_attachments = [ColorAttachment {
+            view: surface_view,
+            load: LoadOp::Clear([0.0, 0.0, 0.0, 1.0]),
+            store: true,
+        }];
         {
             let mut rp = encoder.begin_render_pass(&RenderPassDescriptor {
                 label: "PostFxBloomAgX",
-                color_attachments: &[ColorAttachment {
-                    view: surface_view,
-                    load: LoadOp::Clear([0.0, 0.0, 0.0, 1.0]),
-                    store: true,
-                }],
+                color_attachments: &color_attachments,
                 depth_attachment: None,
             });
             rp.set_pipeline(self.pipeline);
