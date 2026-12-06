@@ -387,14 +387,15 @@ impl LightingPass {
         );
 
         let caps = rhi.caps();
+        let color_attachments = [ColorAttachment {
+            view: hdr_view,
+            load: LoadOp::Clear([0.04, 0.06, 0.10, 1.0]),
+            store: true,
+        }];
         {
             let mut rp = encoder.begin_render_pass(&RenderPassDescriptor {
                 label: "ClusteredForwardPBR",
-                color_attachments: &[ColorAttachment {
-                    view: hdr_view,
-                    load: LoadOp::Clear([0.04, 0.06, 0.10, 1.0]),
-                    store: true,
-                }],
+                color_attachments: &color_attachments,
                 depth_attachment: Some(DepthAttachment {
                     view: depth_view,
                     depth_load: LoadOp::Load,
