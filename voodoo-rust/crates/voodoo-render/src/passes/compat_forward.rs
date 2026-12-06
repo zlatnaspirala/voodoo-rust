@@ -309,7 +309,7 @@ impl CompatForwardPass {
 
             // CPU Frustum culling
             let ws = inst.local_bounds.transformed(world);
-            if !frustum.intersects_sphere(ws.center, ws.radius) {
+            if !frustum.intersects_sphere(ws) {
                 continue;
             }
 
