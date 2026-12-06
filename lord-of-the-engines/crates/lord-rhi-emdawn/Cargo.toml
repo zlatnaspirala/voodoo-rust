@@ -1,0 +1,13 @@
+[package]
+name = "lord-rhi-emdawn"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+lord-rhi = { path = "../lord-rhi" }
+slotmap = { workspace = true }
+log = { workspace = true }
+
+[build-dependencies]
+cc = "1.2"

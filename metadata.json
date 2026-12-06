@@ -1,0 +1,6 @@
+{
+  "name": "Lord of the Engines — Rust WebGPU API Docs",
+  "description": "Interactive API documentation portal for the Lord of the Engines Rust WebGPU engine, procedural mesh factory, visual scripting VM, Jolt physics, WebRTC multiplayer, and blocking-volumes-v1 terrain JSON schema.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}

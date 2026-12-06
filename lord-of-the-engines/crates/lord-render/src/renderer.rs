@@ -1,0 +1,757 @@
+use crate::gpu_types::{GpuCameraUniforms, GpuInstance, GpuLight, GpuMaterial, GpuProbe};
+use crate::graph::RenderGraph;
+use crate::mega_buffer::MegaGeometryPool;
+use crate::passes::*;
+use bytemuck::{bytes_of, cast_slice};
+use glam::Mat4;
+use lord_core::{Frustum, LightKind, Scene};
+use lord_gltf::PbrMaterialAsset;
+use lord_rhi::*;
+
+#[derive(Debug, Clone)]
+pub struct RenderSettings {
+    pub enable_hiz_occlusion: bool,
+    pub enable_ssr: bool,
+    pub enable_contact_shadows: bool,
+    pub enable_planar_water: bool,
+    pub enable_bloom: bool,
+    pub pcss_softness: f32,
+    pub bloom_strength: f32,
+    pub exposure: f32,
+    pub cull_mode: CullModeKind,
+}
+
+impl Default for RenderSettings {
+    fn default() -> Self {
+        Self {
+            enable_hiz_occlusion: true,
+            enable_ssr: true,
+            enable_contact_shadows: true,
+            enable_planar_water: true,
+            enable_bloom: true,
+            pcss_softness: 1.5,
+            bloom_strength: 0.45,
+            exposure: 1.15,
+            cull_mode: CullModeKind::LodBuckets,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct RenderStats {
+    pub tier: &'static str,
+    pub subgroups_active: bool,
+    pub mdi_active: bool,
+    pub total_instances: usize,
+    pub light_count: usize,
+    pub pass_count: usize,
+}
+
+struct FrameTargets {
+    width: u32,
+    height: u32,
+    depth_tex: TextureHandle,
+    depth_view: TextureViewHandle,
+    normal_rough_tex: TextureHandle,
+    normal_rough_view: TextureViewHandle,
+    motion_tex: TextureHandle,
+    motion_view: TextureViewHandle,
+    hiz_tex: TextureHandle,
+    hiz_full_view: TextureViewHandle,
+    hiz_mip_views: Vec<TextureViewHandle>,
+    hdr_tex: TextureHandle,
+    hdr_view: TextureViewHandle,
+    ssr_tex: TextureHandle,
+    ssr_view: TextureViewHandle,
+    ssr_hist_tex: TextureHandle,
+    ssr_hist_view: TextureViewHandle,
+}
+
+impl FrameTargets {
+    fn create(rhi: &mut dyn RhiDevice, width: u32, height: u32) -> Self {
+        let w = width.max(1);
+        let h = height.max(1);
+
+        let depth_tex = rhi.create_texture(&TextureDescriptor {
+            label: "DepthBuffer",
+            width: w,
+            height: h,
+            depth_or_layers: 1,
+            mip_levels: 1,
+            format: TextureFormat::Depth32Float,
+            usage: TextureUsage::RENDER_TARGET | TextureUsage::SAMPLED,
+            dimension: TextureDimension::D2,
+        });
+        let depth_view = rhi.create_texture_view(&TextureViewDescriptor {
+            label: "DepthView",
+            texture: depth_tex,
+            base_mip_level: 0,
+            mip_level_count: 1,
+            base_array_layer: 0,
+            array_layer_count: 1,
+            dimension: TextureDimension::D2,
+        });
+
+        let normal_rough_tex = rhi.create_texture(&TextureDescriptor {
+            label: "NormalRoughness",
+            width: w,
+            height: h,
+            depth_or_layers: 1,
+            mip_levels: 1,
+            format: TextureFormat::Rgba16Float,
+            usage: TextureUsage::RENDER_TARGET | TextureUsage::SAMPLED,
+            dimension: TextureDimension::D2,
+        });
+        let normal_rough_view = rhi.create_texture_view(&TextureViewDescriptor {
+            label: "NormalRoughnessView",
+            texture: normal_rough_tex,
+            base_mip_level: 0,
+            mip_level_count: 1,
+            base_array_layer: 0,
+            array_layer_count: 1,
+            dimension: TextureDimension::D2,
+        });
+
+        let motion_tex = rhi.create_texture(&TextureDescriptor {
+            label: "MotionVectors",
+            width: w,
+            height: h,
+            depth_or_layers: 1,
+            mip_levels: 1,
+            format: TextureFormat::Rg16Float,
+            usage: TextureUsage::RENDER_TARGET | TextureUsage::SAMPLED,
+            dimension: TextureDimension::D2,
+        });
+        let motion_view = rhi.create_texture_view(&TextureViewDescriptor {
+            label: "MotionView",
+            texture: motion_tex,
+            base_mip_level: 0,
+            mip_level_count: 1,
+            base_array_layer: 0,
+            array_layer_count: 1,
+            dimension: TextureDimension::D2,
+        });
+
+        let hiz_w = (w / 2).max(1);
+        let hiz_h = (h / 2).max(1);
+        let hiz_mips = ((hiz_w.max(hiz_h) as f32).log2().floor() as u32 + 1).clamp(1, 8);
+        let hiz_tex = rhi.create_texture(&TextureDescriptor {
+            label: "HiZPyramid",
+            width: hiz_w,
+            height: hiz_h,
+            depth_or_layers: 1,
+            mip_levels: hiz_mips,
+            format: TextureFormat::Rg32Float,
+            usage: TextureUsage::STORAGE_BINDING | TextureUsage::SAMPLED,
+            dimension: TextureDimension::D2,
+        });
+        let hiz_full_view = rhi.create_texture_view(&TextureViewDescriptor {
+            label: "HiZFullView",
+            texture: hiz_tex,
+            base_mip_level: 0,
+            mip_level_count: hiz_mips,
+            base_array_layer: 0,
+            array_layer_count: 1,
+            dimension: TextureDimension::D2,
+        });
+        let hiz_mip_views = (0..hiz_mips)
+            .map(|mip| {
+                rhi.create_texture_view(&TextureViewDescriptor {
+                    label: "HiZMipView",
+                    texture: hiz_tex,
+                    base_mip_level: mip,
+                    mip_level_count: 1,
+                    base_array_layer: 0,
+                    array_layer_count: 1,
+                    dimension: TextureDimension::D2,
+                })
+            })
+            .collect();
+
+        let make_hdr = |rhi: &mut dyn RhiDevice, label: &str| {
+            let tex = rhi.create_texture(&TextureDescriptor {
+                label,
+                width: w,
+                height: h,
+                depth_or_layers: 1,
+                mip_levels: 1,
+                format: TextureFormat::Rgba16Float,
+                usage: TextureUsage::RENDER_TARGET
+                    | TextureUsage::STORAGE_BINDING
+                    | TextureUsage::SAMPLED,
+                dimension: TextureDimension::D2,
+            });
+            let view = rhi.create_texture_view(&TextureViewDescriptor {
+                label,
+                texture: tex,
+                base_mip_level: 0,
+                mip_level_count: 1,
+                base_array_layer: 0,
+                array_layer_count: 1,
+                dimension: TextureDimension::D2,
+            });
+            (tex, view)
+        };
+
+        let (hdr_tex, hdr_view) = make_hdr(rhi, "SceneHDR");
+        let (ssr_tex, ssr_view) = make_hdr(rhi, "SceneSSR");
+        let (ssr_hist_tex, ssr_hist_view) = make_hdr(rhi, "SceneSSRHistory");
+
+        Self {
+            width: w,
+            height: h,
+            depth_tex,
+            depth_view,
+            normal_rough_tex,
+            normal_rough_view,
+            motion_tex,
+            motion_view,
+            hiz_tex,
+            hiz_full_view,
+            hiz_mip_views,
+            hdr_tex,
+            hdr_view,
+            ssr_tex,
+            ssr_view,
+            ssr_hist_tex,
+            ssr_hist_view,
+        }
+    }
+
+    fn destroy(self, rhi: &mut dyn RhiDevice) {
+        rhi.destroy_texture_view(self.depth_view);
+        rhi.destroy_texture(self.depth_tex);
+        rhi.destroy_texture_view(self.normal_rough_view);
+        rhi.destroy_texture(self.normal_rough_tex);
+        rhi.destroy_texture_view(self.motion_view);
+        rhi.destroy_texture(self.motion_tex);
+        for v in self.hiz_mip_views {
+            rhi.destroy_texture_view(v);
+        }
+        rhi.destroy_texture_view(self.hiz_full_view);
+        rhi.destroy_texture(self.hiz_tex);
+        rhi.destroy_texture_view(self.hdr_view);
+        rhi.destroy_texture(self.hdr_tex);
+        rhi.destroy_texture_view(self.ssr_view);
+        rhi.destroy_texture(self.ssr_tex);
+        rhi.destroy_texture_view(self.ssr_hist_view);
+        rhi.destroy_texture(self.ssr_hist_tex);
+    }
+}
+
+pub struct LordRenderer {
+    pub settings: RenderSettings,
+    pub stats: RenderStats,
+    pub geometry: MegaGeometryPool,
+    materials: Vec<GpuMaterial>,
+    cam_buf: BufferHandle,
+    instances_buf: BufferHandle,
+    materials_buf: BufferHandle,
+    lights_buf: BufferHandle,
+    probes_buf: BufferHandle,
+    sprite_atlas_tex: TextureHandle,
+    sprite_atlas_view: TextureViewHandle,
+    prev_view_proj: Mat4,
+
+    targets: Option<FrameTargets>,
+    cull_pass: CullPass,
+    prepass: PrePass,
+    hiz_pass: HiZPass,
+    shadow_pass: ShadowPass,
+    lighting_pass: LightingPass,
+    reflection_pass: ReflectionPass,
+    postfx_pass: PostFxPass,
+    graph: RenderGraph,
+}
+
+impl LordRenderer {
+    pub fn new(rhi: &mut dyn RhiDevice) -> Self {
+        let (w, h) = rhi.surface_size();
+        let caps = rhi.caps();
+        let geometry = MegaGeometryPool::new(rhi);
+
+        let cam_buf = rhi.create_buffer(
+            &BufferDescriptor {
+                label: "CameraUniforms",
+                size: std::mem::size_of::<GpuCameraUniforms>() as u64,
+                usage: BufferUsage::UNIFORM | BufferUsage::COPY_DST,
+            },
+            None,
+        );
+        let instances_buf = rhi.create_buffer(
+            &BufferDescriptor {
+                label: "GpuInstances",
+                size: 16384 * std::mem::size_of::<GpuInstance>() as u64,
+                usage: BufferUsage::STORAGE | BufferUsage::COPY_DST,
+            },
+            None,
+        );
+        let default_mat = GpuMaterial {
+            base_color: [0.8, 0.82, 0.88, 1.0],
+            emissive_ior: [0.0, 0.0, 0.0, 1.5],
+            metallic_roughness_trans_pad: [0.15, 0.35, 0.0, 0.0],
+        };
+        let materials_buf = rhi.create_buffer(
+            &BufferDescriptor {
+                label: "GpuMaterials",
+                size: 1024 * std::mem::size_of::<GpuMaterial>() as u64,
+                usage: BufferUsage::STORAGE | BufferUsage::COPY_DST,
+            },
+            Some(bytes_of(&default_mat)),
+        );
+        let lights_buf = rhi.create_buffer(
+            &BufferDescriptor {
+                label: "GpuLights",
+                size: 256 * std::mem::size_of::<GpuLight>() as u64,
+                usage: BufferUsage::STORAGE | BufferUsage::COPY_DST,
+            },
+            None,
+        );
+        let probes_buf = rhi.create_buffer(
+            &BufferDescriptor {
+                label: "GpuProbes",
+                size: 32 * std::mem::size_of::<GpuProbe>() as u64,
+                usage: BufferUsage::STORAGE | BufferUsage::COPY_DST,
+            },
+            None,
+        );
+
+        let targets = Some(FrameTargets::create(rhi, w, h));
+        let cull_pass = CullPass::new(rhi, 16384);
+        let prepass = PrePass::new(rhi);
+        let hiz_pass = HiZPass::new(rhi);
+        let shadow_pass = ShadowPass::new(rhi, w, h, 2048);
+        let lighting_pass = LightingPass::new(rhi);
+        let reflection_pass = ReflectionPass::new(rhi, w, h);
+        let postfx_pass = PostFxPass::new(rhi);
+
+        let (atlas_w, atlas_h, atlas_rgba) = crate::sprite_atlas::generate_default_sprite_atlas();
+        let sprite_atlas_tex = rhi.create_texture(&TextureDescriptor {
+            label: "SpriteAtlasRGBA8",
+            width: atlas_w,
+            height: atlas_h,
+            depth_or_layers: 1,
+            mip_levels: 1,
+            format: TextureFormat::Rgba8Unorm,
+            usage: TextureUsage::SAMPLED | TextureUsage::COPY_DST,
+            dimension: TextureDimension::D2,
+        });
+        rhi.write_texture_2d(
+            sprite_atlas_tex,
+            0,
+            0,
+            atlas_w,
+            atlas_h,
+            atlas_w * 4,
+            &atlas_rgba,
+        );
+        let sprite_atlas_view = rhi.create_texture_view(&TextureViewDescriptor {
+            label: "SpriteAtlasView",
+            texture: sprite_atlas_tex,
+            base_mip_level: 0,
+            mip_level_count: 1,
+            base_array_layer: 0,
+            array_layer_count: 1,
+            dimension: TextureDimension::D2,
+        });
+
+        let stats = RenderStats {
+            tier: match caps.tier() {
+                RenderTier::Tier1SubgroupMdi => "Tier 1 (Subgroups + MDI)",
+                RenderTier::Tier2StandardIndirect => "Tier 2 (Standard Indirect)",
+            },
+            subgroups_active: caps.subgroups,
+            mdi_active: caps.multi_draw_indirect,
+            ..Default::default()
+        };
+
+        Self {
+            settings: RenderSettings::default(),
+            stats,
+            geometry,
+            materials: vec![default_mat],
+            cam_buf,
+            instances_buf,
+            materials_buf,
+            lights_buf,
+            probes_buf,
+            sprite_atlas_tex,
+            sprite_atlas_view,
+            prev_view_proj: Mat4::IDENTITY,
+            targets,
+            cull_pass,
+            prepass,
+            hiz_pass,
+            shadow_pass,
+            lighting_pass,
+            reflection_pass,
+            postfx_pass,
+            graph: RenderGraph::new(),
+        }
+    }
+
+    /// Replaces the engine-wide sprite-sheet texture atlas with custom RGBA8 pixel data.
+    pub fn upload_sprite_atlas(&mut self, rhi: &mut dyn RhiDevice, width: u32, height: u32, rgba: &[u8]) {
+        let w = width.max(1);
+        let h = height.max(1);
+        rhi.destroy_texture_view(self.sprite_atlas_view);
+        rhi.destroy_texture(self.sprite_atlas_tex);
+        self.sprite_atlas_tex = rhi.create_texture(&TextureDescriptor {
+            label: "SpriteAtlasCustomRGBA8",
+            width: w,
+            height: h,
+            depth_or_layers: 1,
+            mip_levels: 1,
+            format: TextureFormat::Rgba8Unorm,
+            usage: TextureUsage::SAMPLED | TextureUsage::COPY_DST,
+            dimension: TextureDimension::D2,
+        });
+        rhi.write_texture_2d(self.sprite_atlas_tex, 0, 0, w, h, w * 4, rgba);
+        self.sprite_atlas_view = rhi.create_texture_view(&TextureViewDescriptor {
+            label: "SpriteAtlasCustomView",
+            texture: self.sprite_atlas_tex,
+            base_mip_level: 0,
+            mip_level_count: 1,
+            base_array_layer: 0,
+            array_layer_count: 1,
+            dimension: TextureDimension::D2,
+        });
+    }
+
+    pub fn push_material(&mut self, rhi: &mut dyn RhiDevice, mat: &PbrMaterialAsset) -> lord_core::MaterialId {
+        let idx = self.materials.len() as u32;
+        self.materials.push(GpuMaterial {
+            base_color: mat.base_color,
+            emissive_ior: [mat.emissive[0], mat.emissive[1], mat.emissive[2], mat.ior],
+            metallic_roughness_trans_pad: [mat.metallic, mat.roughness, mat.transmission, 0.0],
+        });
+        rhi.write_buffer(self.materials_buf, 0, cast_slice(&self.materials));
+        lord_core::MaterialId(idx)
+    }
+
+    pub fn resize(&mut self, rhi: &mut dyn RhiDevice, width: u32, height: u32) {
+        if width == 0 || height == 0 {
+            return;
+        }
+        rhi.resize_surface(width, height);
+        if let Some(old) = self.targets.take() {
+            old.destroy(rhi);
+        }
+        self.targets = Some(FrameTargets::create(rhi, width, height));
+        self.shadow_pass.resize(rhi, width, height);
+        self.reflection_pass.resize(rhi, width, height);
+    }
+
+    pub fn render_frame(
+        &mut self,
+        rhi: &mut dyn RhiDevice,
+        scene: &Scene,
+        surface_view: TextureViewHandle,
+        encoder: &mut dyn RhiCommandEncoder,
+    ) {
+        self.geometry.flush(rhi);
+        let Some(targets) = self.targets.as_ref() else {
+            return;
+        };
+
+        // 1. Upload Camera Uniforms
+        let view = scene.camera.view_matrix();
+        let proj = scene.camera.proj_matrix();
+        let vp = proj * view;
+        let frustum = Frustum::from_view_proj(vp);
+        let cam_u = GpuCameraUniforms {
+            view: view.to_cols_array_2d(),
+            proj: proj.to_cols_array_2d(),
+            view_proj: vp.to_cols_array_2d(),
+            inv_view_proj: vp.inverse().to_cols_array_2d(),
+            prev_view_proj: self.prev_view_proj.to_cols_array_2d(),
+            frustum_planes: frustum.planes.map(|p| p.to_array()),
+            position_time: [
+                scene.camera.position.x,
+                scene.camera.position.y,
+                scene.camera.position.z,
+                scene.time_sec,
+            ],
+            screen_near_far: [
+                targets.width as f32,
+                targets.height as f32,
+                scene.camera.near,
+                scene.camera.far,
+            ],
+        };
+        rhi.write_buffer(self.cam_buf, 0, bytes_of(&cam_u));
+        self.prev_view_proj = vp;
+
+        // 2. Upload flat SoA GpuInstances
+        let mut gpu_instances = Vec::with_capacity(scene.instances.len());
+        for inst in &scene.instances {
+            let mut world = scene.transforms.world(inst.entity).unwrap_or(Mat4::IDENTITY);
+            let mut prev = scene.transforms.prev_world(inst.entity).unwrap_or(world);
+            if inst.sprite.enabled && inst.sprite.billboard_y {
+                let (s, _, t) = world.to_scale_rotation_translation();
+                let to_cam = glam::Vec3::new(
+                    scene.camera.position.x - t.x,
+                    0.0,
+                    scene.camera.position.z - t.z,
+                );
+                let yaw = to_cam.x.atan2(to_cam.z);
+                world = Mat4::from_scale_rotation_translation(
+                    s,
+                    glam::Quat::from_rotation_y(yaw),
+                    t,
+                );
+                prev = world;
+            }
+            let ws = inst.local_bounds.transformed(world);
+            let base_vtx = self.geometry.base_vertex_of(inst.mesh);
+            let has_morph = inst.vertex_anim.morph_base_vertex >= 0;
+            let morph_delta = if has_morph {
+                (inst.vertex_anim.morph_base_vertex - base_vtx) as f32
+            } else {
+                0.0
+            };
+            let flags = if inst.visible { 1 } else { 0 }
+                | if inst.cast_shadows { 2 } else { 0 }
+                | if inst.sprite.enabled { 4 } else { 0 };
+            gpu_instances.push(GpuInstance {
+                model: world.to_cols_array_2d(),
+                prev_model: prev.to_cols_array_2d(),
+                world_sphere: [ws.center.x, ws.center.y, ws.center.z, ws.radius],
+                anim_mode_speed_amp_freq: [
+                    inst.vertex_anim.mode as u32 as f32,
+                    inst.vertex_anim.speed,
+                    inst.vertex_anim.amplitude,
+                    inst.vertex_anim.frequency,
+                ],
+                morph_weight_delta_pad: [
+                    inst.vertex_anim.morph_weight,
+                    morph_delta,
+                    if has_morph { 1.0 } else { 0.0 },
+                    0.0,
+                ],
+                sprite_uv_rect: inst.sprite.uv_rect(scene.time_sec),
+                mesh_id: inst.mesh.0,
+                material_id: inst.material.0,
+                flags,
+                _pad: 0,
+            });
+        }
+        let instance_count = gpu_instances.len() as u32;
+        if !gpu_instances.is_empty() {
+            rhi.write_buffer(self.instances_buf, 0, cast_slice(&gpu_instances));
+        }
+
+        // 3. Upload flat Lights & Probes
+        let mut sun_dir = glam::Vec3::new(-0.45, -0.82, -0.35).normalize();
+        let mut gpu_lights = Vec::with_capacity(scene.lights.len());
+        for (_, l) in &scene.lights {
+            if l.kind == LightKind::Directional {
+                sun_dir = l.direction;
+            }
+            gpu_lights.push(GpuLight {
+                position_range: [l.position.x, l.position.y, l.position.z, l.range],
+                direction_kind: [l.direction.x, l.direction.y, l.direction.z, l.kind as u32 as f32],
+                color_intensity: [l.color.x, l.color.y, l.color.z, l.intensity],
+                cone_shadow: [
+                    l.inner_cone_cos,
+                    l.outer_cone_cos,
+                    if l.casts_shadows { 1.0 } else { 0.0 },
+                    l.volumetric_scattering,
+                ],
+            });
+        }
+        let light_count = gpu_lights.len() as u32;
+        if !gpu_lights.is_empty() {
+            rhi.write_buffer(self.lights_buf, 0, cast_slice(&gpu_lights));
+        }
+
+        let gpu_probes: Vec<GpuProbe> = scene
+            .probes
+            .values()
+            .map(|p| GpuProbe {
+                position_intensity: [p.position.x, p.position.y, p.position.z, p.intensity],
+                box_extents_parallax: [
+                    p.box_extents.x,
+                    p.box_extents.y,
+                    p.box_extents.z,
+                    if p.parallax_corrected { 1.0 } else { 0.0 },
+                ],
+            })
+            .collect();
+        if !gpu_probes.is_empty() {
+            rhi.write_buffer(self.probes_buf, 0, cast_slice(&gpu_probes));
+        }
+
+        self.shadow_pass.update_cascades(
+            rhi,
+            &scene.camera,
+            sun_dir,
+            self.settings.pcss_softness,
+            scene.time_sec,
+        );
+
+        // 4. Execute RenderGraph DAG
+        self.graph.clear();
+        self.graph.record("GPUCullAndLOD", encoder, |enc| {
+            self.cull_pass.execute(
+                rhi,
+                enc,
+                self.cam_buf,
+                self.instances_buf,
+                self.geometry.mesh_desc_buffer,
+                targets.hiz_full_view,
+                instance_count,
+                targets.hiz_mip_views.len() as u32,
+                self.settings.enable_hiz_occlusion,
+                self.settings.cull_mode,
+            );
+        });
+
+        self.graph.record("DepthNormalMotionPrePass", encoder, |enc| {
+            self.prepass.execute(
+                rhi,
+                enc,
+                self.cam_buf,
+                self.instances_buf,
+                self.cull_pass.visible_indices_buf,
+                self.materials_buf,
+                self.geometry.vertex_buffer,
+                self.sprite_atlas_view,
+                self.geometry.index_buffer,
+                self.cull_pass.indirect_buf,
+                self.cull_pass.draw_count_buf,
+                instance_count,
+                targets.normal_rough_view,
+                targets.motion_view,
+                targets.depth_view,
+            );
+        });
+
+        self.graph.record("HiZBuild", encoder, |enc| {
+            self.hiz_pass.execute(
+                rhi,
+                enc,
+                targets.depth_view,
+                &targets.hiz_mip_views,
+                targets.width,
+                targets.height,
+            );
+        });
+
+        self.graph.record("SdsmAndCsmShadows", encoder, |enc| {
+            self.shadow_pass.execute_sdsm_and_csm(
+                rhi,
+                enc,
+                targets.depth_view,
+                self.instances_buf,
+                self.cull_pass.visible_indices_buf,
+                self.geometry.vertex_buffer,
+                self.geometry.index_buffer,
+                self.cull_pass.indirect_buf,
+                self.cull_pass.draw_count_buf,
+                instance_count,
+                targets.width,
+                targets.height,
+            );
+        });
+
+        if self.settings.enable_contact_shadows {
+            self.graph.record("ContactShadows", encoder, |enc| {
+                self.shadow_pass.execute_contact_shadows(
+                    rhi,
+                    enc,
+                    self.cam_buf,
+                    targets.depth_view,
+                    targets.width,
+                    targets.height,
+                );
+            });
+        }
+
+        self.graph.record("ClusterLightCull", encoder, |enc| {
+            self.lighting_pass
+                .execute_cluster_cull(rhi, enc, self.cam_buf, self.lights_buf, light_count);
+        });
+
+        self.graph.record("ClusteredForwardPBR", encoder, |enc| {
+            self.lighting_pass.execute_forward_pbr(
+                rhi,
+                enc,
+                self.cam_buf,
+                self.instances_buf,
+                self.cull_pass.visible_indices_buf,
+                self.materials_buf,
+                self.lights_buf,
+                self.shadow_pass.shadow_uniform_buf,
+                self.shadow_pass.csm_array_view,
+                self.shadow_pass.cmp_sampler,
+                self.shadow_pass.raw_sampler,
+                self.shadow_pass.contact_view,
+                self.geometry.vertex_buffer,
+                self.sprite_atlas_view,
+                self.geometry.index_buffer,
+                self.cull_pass.indirect_buf,
+                self.cull_pass.draw_count_buf,
+                instance_count,
+                targets.hdr_view,
+                targets.depth_view,
+            );
+        });
+
+        let final_hdr_view = if self.settings.enable_ssr {
+            self.graph.record("HiZStochasticSSR", encoder, |enc| {
+                self.reflection_pass.execute_ssr(
+                    rhi,
+                    enc,
+                    self.cam_buf,
+                    self.probes_buf,
+                    targets.depth_view,
+                    targets.hiz_full_view,
+                    targets.normal_rough_view,
+                    targets.motion_view,
+                    targets.hdr_view,
+                    targets.ssr_hist_view,
+                    targets.ssr_view,
+                    targets.width,
+                    targets.height,
+                );
+            });
+            targets.ssr_view
+        } else {
+            targets.hdr_view
+        };
+
+        if self.settings.enable_planar_water {
+            if let Some(water) = &scene.water {
+                self.graph.record("PlanarWater", encoder, |enc| {
+                    self.reflection_pass.execute_planar_water(
+                        rhi,
+                        enc,
+                        self.cam_buf,
+                        water,
+                        final_hdr_view,
+                        targets.depth_view,
+                    );
+                });
+            }
+        }
+
+        self.graph.record("PostFxBloomAgX", encoder, |enc| {
+            self.postfx_pass.execute(
+                rhi,
+                enc,
+                final_hdr_view,
+                surface_view,
+                targets.width,
+                targets.height,
+                self.settings.bloom_strength,
+                self.settings.exposure,
+                self.settings.enable_bloom,
+            );
+        });
+
+        self.stats.total_instances = instance_count as usize;
+        self.stats.light_count = light_count as usize;
+        self.stats.pass_count = self.graph.executed_passes().len();
+    }
+}
