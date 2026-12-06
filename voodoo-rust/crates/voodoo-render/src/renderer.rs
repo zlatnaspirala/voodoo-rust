@@ -563,8 +563,9 @@ impl VoodooRenderer {
 
         match &mut self.backend_path {
             ActiveBackendPath::Tier3Compat(compat) => {
-                let drawn = self.graph.record("CompatForwardWebGL2", encoder, |enc| {
-                    compat.pass.execute(
+                let mut drawn = 0;
+                self.graph.record("CompatForwardWebGL2", encoder, |enc| {
+                    drawn = compat.pass.execute(
                         rhi,
                         enc,
                         scene,
