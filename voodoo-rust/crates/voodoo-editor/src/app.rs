@@ -20,8 +20,8 @@ use voodoo_gltf::{
 use voodoo_graph::{EngineScriptHost, EventKind, ScriptVm};
 use voodoo_net::{NetEmitMask, NetTransport, NetworkSession, ReplicationPacket};
 use voodoo_physics::{BodyDesc, BodyShape, MotionType, PhysicsWorld};
-use voodoo_render::{VoodooRenderer, RenderSettings};
-use voodoo_rhi::{CullModeKind, RhiDevice};
+use voodoo_render::{CullModeKind, VoodooRenderer};
+use voodoo_rhi::RhiDevice;
 use std::collections::HashMap;
 
 struct AppScriptHost<'a> {
