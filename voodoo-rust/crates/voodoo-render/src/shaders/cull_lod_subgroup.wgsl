@@ -63,7 +63,10 @@ struct DrawIndexedIndirectArgs {
 @group(0) @binding(7) var<storage, read_write> draw_count: atomic<u32>;
 
 @compute @workgroup_size(64, 1, 1)
-fn cs_cull_subgroup(@builtin(global_invocation_id) gid: vec3<u32>) {
+fn cs_cull_subgroup(
+    @builtin(global_invocation_id) gid: vec3<u32>,
+    @builtin(subgroup_invocation_id) subgroup_lane: u32
+) {
     let idx = gid.x;
     var visible = false;
     var inst: GpuInstance;
@@ -109,7 +112,7 @@ fn cs_cull_subgroup(@builtin(global_invocation_id) gid: vec3<u32>) {
     let local_offset = subgroupExclusiveAdd(select(0u, 1u, visible));
 
     var base_slot = 0u;
-    if (subgroupElect() && total_visible > 0u) {
+    if (subgroupMin(subgroup_lane) == subgroup_lane && total_visible > 0u) {
         base_slot = atomicAdd(&draw_count, total_visible);
     }
     base_slot = subgroupBroadcastFirst(base_slot);
