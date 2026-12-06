@@ -1,0 +1,261 @@
+use crate::app::VoodooEditorApp;
+use crate::input::CameraControlMode;
+use voodoo_rhi::RhiDevice;
+use voodoo_rhi_wgpu::WgpuRhiDevice;
+use std::sync::Arc;
+use std::time::Instant;
+use winit::{
+    application::ApplicationHandler,
+    event::{ElementState, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent},
+    event_loop::{ActiveEventLoop, EventLoop},
+    keyboard::{KeyCode, PhysicalKey},
+    window::{Window, WindowId},
+};
+
+pub struct WinitAppRunner {
+    title: String,
+    setup_fn: Option<Box<dyn FnOnce(&mut dyn RhiDevice) -> VoodooEditorApp>>,
+    window: Option<Arc<Window>>,
+    rhi: Option<WgpuRhiDevice>,
+    app: Option<VoodooEditorApp>,
+    last_frame: Instant,
+    events: Vec<egui::Event>,
+    cursor: egui::Pos2,
+    orbit_dragging: bool,
+    fps_left_dragging: bool,
+    active_touch_id: Option<u64>,
+}
+
+impl Default for WinitAppRunner {
+    fn default() -> Self {
+        Self::new("Voodoo Engine — Rust WebGPU", |rhi| {
+            VoodooEditorApp::new(rhi)
+        })
+    }
+}
+
+impl WinitAppRunner {
+    pub fn new<F>(title: impl Into<String>, setup: F) -> Self
+    where
+        F: FnOnce(&mut dyn RhiDevice) -> VoodooEditorApp + 'static,
+    {
+        Self {
+            title: title.into(),
+            setup_fn: Some(Box::new(setup)),
+            window: None,
+            rhi: None,
+            app: None,
+            last_frame: Instant::now(),
+            events: Vec::new(),
+            cursor: egui::Pos2::ZERO,
+            orbit_dragging: false,
+            fps_left_dragging: false,
+            active_touch_id: None,
+        }
+    }
+}
+
+fn winit_keycode_str(code: KeyCode) -> Option<&'static str> {
+    match code {
+        KeyCode::KeyW => Some("KeyW"),
+        KeyCode::KeyA => Some("KeyA"),
+        KeyCode::KeyS => Some("KeyS"),
+        KeyCode::KeyD => Some("KeyD"),
+        KeyCode::ArrowUp => Some("ArrowUp"),
+        KeyCode::ArrowDown => Some("ArrowDown"),
+        KeyCode::ArrowLeft => Some("ArrowLeft"),
+        KeyCode::ArrowRight => Some("ArrowRight"),
+        KeyCode::Space | KeyCode::Enter | KeyCode::NumpadEnter => Some("Space"),
+        KeyCode::Escape => Some("Escape"),
+        KeyCode::ShiftLeft | KeyCode::ShiftRight => Some("ShiftLeft"),
+        KeyCode::KeyE => Some("KeyE"),
+        KeyCode::KeyF => Some("KeyF"),
+        KeyCode::KeyR => Some("KeyR"),
+        _ => None,
+    }
+}
+
+impl ApplicationHandler for WinitAppRunner {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.window.is_some() {
+            return;
+        }
+        let attrs = Window::default_attributes()
+            .with_title(self.title.clone())
+            .with_inner_size(winit::dpi::LogicalSize::new(1440.0, 900.0));
+        let win = Arc::new(event_loop.create_window(attrs).expect("create window"));
+        let sz = win.inner_size();
+        let mut rhi = WgpuRhiDevice::new(win.clone(), sz.width.max(1), sz.height.max(1))
+            .expect("init WgpuRhiDevice");
+        let app = match self.setup_fn.take() {
+            Some(f) => f(&mut rhi),
+            None => VoodooEditorApp::new(&mut rhi),
+        };
+        self.window = Some(win);
+        self.rhi = Some(rhi);
+        self.app = Some(app);
+        self.last_frame = Instant::now();
+    }
+
+    fn suspended(&mut self, _event_loop: &ActiveEventLoop) {}
+
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        match event {
+            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::Resized(sz) => {
+                if let (Some(rhi), Some(app)) = (self.rhi.as_mut(), self.app.as_mut()) {
+                    app.renderer.resize(rhi, sz.width, sz.height);
+                }
+            }
+            WindowEvent::KeyboardInput { event, .. } => {
+                if let PhysicalKey::Code(code) = event.physical_key {
+                    if let Some(name) = winit_keycode_str(code) {
+                        if let Some(app) = self.app.as_mut() {
+                            app.keys
+                                .set_code(name, event.state == ElementState::Pressed);
+                        }
+                    }
+                }
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                let pos = egui::pos2(position.x as f32, position.y as f32);
+                let delta = pos - self.cursor;
+                self.cursor = pos;
+                if let Some(app) = self.app.as_mut() {
+                    let look_active = self.orbit_dragging
+                        || (self.fps_left_dragging
+                            && app.camera_mode == CameraControlMode::FirstPerson);
+                    if look_active && app.camera_mode != CameraControlMode::Ortho2D {
+                        app.camera_yaw -= delta.x * 0.005;
+                        app.camera_pitch = (app.camera_pitch - delta.y * 0.005).clamp(-1.42, 1.42);
+                    }
+                }
+                self.events.push(egui::Event::PointerMoved(pos));
+            }
+            WindowEvent::MouseInput { state, button, .. } => {
+                let pressed = state == ElementState::Pressed;
+                if button == MouseButton::Right {
+                    self.orbit_dragging = pressed;
+                }
+                if button == MouseButton::Left {
+                    let wants_ptr = self
+                        .app
+                        .as_ref()
+                        .map(|a| a.egui_ctx.wants_pointer_input())
+                        .unwrap_or(false);
+                    self.fps_left_dragging = pressed && !wants_ptr;
+                }
+                let btn = match button {
+                    MouseButton::Left => Some(egui::PointerButton::Primary),
+                    MouseButton::Right => Some(egui::PointerButton::Secondary),
+                    MouseButton::Middle => Some(egui::PointerButton::Middle),
+                    _ => None,
+                };
+                if let Some(b) = btn {
+                    self.events.push(egui::Event::PointerButton {
+                        pos: self.cursor,
+                        button: b,
+                        pressed,
+                        modifiers: egui::Modifiers::default(),
+                    });
+                }
+            }
+            WindowEvent::Touch(touch) => {
+                let pos = egui::pos2(touch.location.x as f32, touch.location.y as f32);
+                let delta = pos - self.cursor;
+                self.cursor = pos;
+                match touch.phase {
+                    TouchPhase::Started => {
+                        if self.active_touch_id.is_none() {
+                            self.active_touch_id = Some(touch.id);
+                            self.events.push(egui::Event::PointerMoved(pos));
+                            self.events.push(egui::Event::PointerButton {
+                                pos,
+                                button: egui::PointerButton::Primary,
+                                pressed: true,
+                                modifiers: egui::Modifiers::default(),
+                            });
+                        } else {
+                            self.orbit_dragging = true;
+                        }
+                    }
+                    TouchPhase::Moved => {
+                        if self.orbit_dragging {
+                            if let Some(app) = self.app.as_mut() {
+                                app.camera_yaw -= delta.x * 0.005;
+                                app.camera_pitch =
+                                    (app.camera_pitch - delta.y * 0.005).clamp(-1.4, 1.4);
+                            }
+                        } else if self.active_touch_id == Some(touch.id) {
+                            self.events.push(egui::Event::PointerMoved(pos));
+                        }
+                    }
+                    TouchPhase::Ended | TouchPhase::Cancelled => {
+                        if self.active_touch_id == Some(touch.id) {
+                            self.active_touch_id = None;
+                            self.events.push(egui::Event::PointerButton {
+                                pos,
+                                button: egui::PointerButton::Primary,
+                                pressed: false,
+                                modifiers: egui::Modifiers::default(),
+                            });
+                        }
+                        self.orbit_dragging = false;
+                    }
+                }
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                let dy = match delta {
+                    MouseScrollDelta::LineDelta(_, y) => y * 1.2,
+                    MouseScrollDelta::PixelDelta(p) => p.y as f32 * 0.02,
+                };
+                if let Some(app) = self.app.as_mut() {
+                    if app.camera_mode == CameraControlMode::Ortho2D {
+                        app.ortho_height = (app.ortho_height - dy).clamp(4.0, 40.0);
+                    } else {
+                        app.camera_dist = (app.camera_dist - dy).clamp(3.0, 60.0);
+                    }
+                }
+            }
+            WindowEvent::RedrawRequested => {
+                let now = Instant::now();
+                let dt = (now - self.last_frame).as_secs_f32().clamp(0.001, 0.1);
+                self.last_frame = now;
+                if let (Some(rhi), Some(app), Some(win)) =
+                    (self.rhi.as_mut(), self.app.as_mut(), self.window.as_ref())
+                {
+                    let (w, h) = rhi.surface_size();
+                    let raw = egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(w as f32, h as f32),
+                        )),
+                        events: std::mem::take(&mut self.events),
+                        ..Default::default()
+                    };
+                    app.update_and_render(rhi, dt, raw);
+                    win.request_redraw();
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+pub fn run_standard_with_setup<F>(setup: F)
+where
+    F: FnOnce(&mut dyn RhiDevice) -> VoodooEditorApp + 'static,
+{
+    run_with_title_and_setup("Voodoo Engine — Rust WebGPU", setup);
+}
+
+pub fn run_with_title_and_setup<F>(title: impl Into<String>, setup: F)
+where
+    F: FnOnce(&mut dyn RhiDevice) -> VoodooEditorApp + 'static,
+{
+    #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+    let _ = env_logger::try_init();
+    let event_loop = EventLoop::new().expect("event loop");
+    let mut runner = WinitAppRunner::new(title, setup);
+    event_loop.run_app(&mut runner).expect("run app");
+}

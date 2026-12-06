@@ -1,22 +1,35 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Copy, Moon, Search, Sun } from 'lucide-react';
 import {
-  CRATE_SECTIONS,
-  PLATFORM_BUILDS,
-  type PlatformBuildSpec,
-} from './data/apiDocsData';
-import { CodeBlock } from './components/CodeBlock';
-import { NodeCatalogTable } from './components/NodeCatalogTable';
-import { TerrainSchemaPlayground } from './components/TerrainSchemaPlayground';
+  ChevronLeft,
+  ChevronRight,
+  Menu,
+  Moon,
+  Sun,
+  Terminal,
+  X,
+} from 'lucide-react';
+import { DOC_PAGES, type DocPageId } from './data/docsPagesData';
+import {
+  CoreApiPage,
+  ExamplesTerrainPage,
+  GeneralOverviewPage,
+  InstallRequirementsPage,
+  NetworkingPage,
+  PhysicsPage,
+  PlatformsPage,
+  ScriptingPage,
+} from './components/PageViews';
 
-const QUICKSTART_COMMAND = 'cargo run -p lord-editor --release';
+function parseHashPage(): DocPageId {
+  if (typeof window === 'undefined') return 'general';
+  const raw = window.location.hash.replace(/^#\/?/, '').trim() as DocPageId;
+  return DOC_PAGES.some((p) => p.id === raw) ? raw : 'general';
+}
 
 export default function App() {
-  const [darkMode, setDarkMode] = useState<boolean>(false);
-  const [searchQuery, setSearchQuery] = useState<string>('');
-  const [activeCrateId, setActiveCrateId] = useState<string>('all');
-  const [activePlatform, setActivePlatform] = useState<PlatformBuildSpec['id']>('linux');
-  const [copiedQuickstart, setCopiedQuickstart] = useState<boolean>(false);
+  const [darkMode, setDarkMode] = useState<boolean>(true);
+  const [activePage, setActivePage] = useState<DocPageId>(parseHashPage);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -27,402 +40,263 @@ export default function App() {
     }
   }, [darkMode]);
 
-  const filteredSections = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return CRATE_SECTIONS.filter((sec) => activeCrateId === 'all' || sec.id === activeCrateId)
-      .map((sec) => {
-        if (!q) return sec;
-        const matchingItems = sec.items.filter(
-          (item) =>
-            item.symbol.toLowerCase().includes(q) ||
-            item.modulePath.toLowerCase().includes(q) ||
-            item.summary.toLowerCase().includes(q) ||
-            item.signature.toLowerCase().includes(q) ||
-            item.params.some(
-              (p) =>
-                p.name.toLowerCase().includes(q) ||
-                p.description.toLowerCase().includes(q)
-            )
-        );
-        return { ...sec, items: matchingItems };
-      })
-      .filter((sec) => sec.items.length > 0);
-  }, [searchQuery, activeCrateId]);
+  useEffect(() => {
+    const onHashChange = () => {
+      setActivePage(parseHashPage());
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
 
-  const selectedPlatform = useMemo(
-    () => PLATFORM_BUILDS.find((p) => p.id === activePlatform) ?? PLATFORM_BUILDS[0],
-    [activePlatform]
-  );
-
-  const handleCopyQuickstart = () => {
-    navigator.clipboard.writeText(QUICKSTART_COMMAND);
-    setCopiedQuickstart(true);
-    setTimeout(() => setCopiedQuickstart(false), 1500);
+  const navigateTo = (pageId: DocPageId) => {
+    setActivePage(pageId);
+    setMobileMenuOpen(false);
+    if (window.location.hash !== `#${pageId}`) {
+      window.history.pushState(null, '', `#${pageId}`);
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const totalMatches = filteredSections.reduce((sum, s) => sum + s.items.length, 0);
+  const currentMeta = useMemo(
+    () => DOC_PAGES.find((p) => p.id === activePage) ?? DOC_PAGES[0],
+    [activePage]
+  );
+
+  const currentIndex = DOC_PAGES.findIndex((p) => p.id === activePage);
+  const prevPage = currentIndex > 0 ? DOC_PAGES[currentIndex - 1] : null;
+  const nextPage =
+    currentIndex >= 0 && currentIndex < DOC_PAGES.length - 1
+      ? DOC_PAGES[currentIndex + 1]
+      : null;
+
+  const topBarPages: DocPageId[] = ['general', 'install', 'platforms', 'core-api', 'scripting'];
 
   return (
-    <div className="min-h-screen flex flex-col bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100">
-      <header className="sticky top-0 z-30 h-16 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-950/95 backdrop-blur">
-        <div className="max-w-[1440px] mx-auto h-full px-6 sm:px-8 flex items-center justify-between gap-8">
-          <a
-            href="#overview"
-            className="font-display font-bold text-base tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0"
-          >
-            Lord of the Engines
-          </a>
+    <div className="min-h-screen flex flex-col bg-zinc-50 dark:bg-[#070b08] text-zinc-900 dark:text-zinc-100 hacker-grid-bg">
+      {/* Compact sticky top bar (48px mobile / 56px desktop -> <8% mobile viewport height) */}
+      <header className="sticky top-0 z-30 h-12 sm:h-14 border-b border-zinc-200 dark:border-emerald-950/80 bg-white/95 dark:bg-[#070b08]/95 backdrop-blur">
+        <div className="max-w-[1440px] mx-auto h-full px-3.5 sm:px-6 flex items-center justify-between gap-4 sm:gap-8">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              aria-label={mobileMenuOpen ? 'Close documentation menu' : 'Open documentation menu'}
+              className="lg:hidden min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded border border-zinc-200 dark:border-emerald-950/80 text-zinc-700 dark:text-emerald-400 hover:bg-zinc-100 dark:hover:bg-emerald-950/30 cursor-pointer"
+            >
+              {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigateTo('general')}
+              className="inline-flex items-center gap-2 font-display font-bold text-sm sm:text-base tracking-tight text-zinc-900 dark:text-emerald-400 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Terminal className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              <span>VOODOO ENGINE</span>
+            </button>
+          </div>
 
           <nav
-            aria-label="Primary documentation navigation"
-            className="hidden md:flex items-center gap-8 text-sm font-medium text-slate-600 dark:text-slate-300"
+            aria-label="Primary documentation sections"
+            className="hidden md:flex items-center gap-6 text-xs font-mono text-zinc-600 dark:text-zinc-300"
           >
-            <a href="#overview" className="hover:text-slate-950 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors">
-              Overview
-            </a>
-            <a href="#crates" className="hover:text-slate-950 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors">
-              Crate API
-            </a>
-            <a href="#nodes" className="hover:text-slate-950 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors">
-              Node Catalog
-            </a>
-            <a href="#terrain-json" className="hover:text-slate-950 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors">
-              Terrain JSON
-            </a>
-            <a href="#platforms" className="hover:text-slate-950 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors">
-              Platforms
-            </a>
+            {topBarPages.map((pid) => {
+              const meta = DOC_PAGES.find((p) => p.id === pid)!;
+              const isActive = activePage === pid;
+              return (
+                <button
+                  key={pid}
+                  type="button"
+                  onClick={() => navigateTo(pid)}
+                  className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer py-1 border-b-2 ${
+                    isActive
+                      ? 'text-emerald-700 dark:text-emerald-400 border-emerald-600 dark:border-emerald-400 font-semibold'
+                      : 'border-transparent hover:text-zinc-950 dark:hover:text-white'
+                  }`}
+                >
+                  {meta.shortLabel}
+                </button>
+              );
+            })}
           </nav>
 
           <button
             type="button"
-            onClick={handleCopyQuickstart}
-            className="inline-flex items-center gap-2 px-3.5 py-2 text-xs sm:text-sm font-medium rounded-lg bg-blue-600 hover:bg-blue-700 text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            onClick={() => setDarkMode((prev) => !prev)}
+            aria-label={darkMode ? 'Switch to light theme' : 'Switch to dark hacker theme'}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-mono rounded border border-zinc-200 dark:border-emerald-900/70 bg-white dark:bg-[#0b120d] text-zinc-800 dark:text-emerald-300 hover:bg-zinc-100 dark:hover:bg-emerald-950/40 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            {copiedQuickstart ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-            <span>{copiedQuickstart ? 'Copied Command' : 'Copy Run Command'}</span>
+            {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+            <span>{darkMode ? 'Light' : 'Hacker'}</span>
           </button>
         </div>
       </header>
 
-      <div className="flex-1 max-w-[1440px] w-full mx-auto px-6 sm:px-8 py-8 flex flex-col lg:flex-row gap-10">
-        <aside className="lg:w-64 shrink-0">
-          <div className="lg:sticky lg:top-24 space-y-6">
-            <div className="flex items-center justify-between gap-2 pb-4 border-b border-slate-200 dark:border-slate-800">
-              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                API Reference · v0.1
-              </span>
-              <button
-                type="button"
-                onClick={() => setDarkMode((prev) => !prev)}
-                aria-label={darkMode ? 'Switch to light theme' : 'Switch to dark theme'}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-900 transition-colors cursor-pointer"
-              >
-                {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-                <span>{darkMode ? 'Light' : 'Dark'}</span>
-              </button>
-            </div>
+      {/* Mobile slide-down full chapter drawer */}
+      {mobileMenuOpen && (
+        <div className="lg:hidden border-b border-zinc-200 dark:border-emerald-950/80 bg-white dark:bg-[#09100b] px-3.5 py-3 space-y-1 z-20">
+          <div className="text-[11px] font-mono text-zinc-500 dark:text-emerald-500/80 pb-1">
+            Documentation Pages
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {DOC_PAGES.map((page) => {
+              const active = page.id === activePage;
+              return (
+                <button
+                  key={page.id}
+                  type="button"
+                  onClick={() => navigateTo(page.id)}
+                  className={`text-left px-2.5 py-2 rounded border text-xs font-mono transition-colors cursor-pointer truncate ${
+                    active
+                      ? 'border-emerald-600 bg-emerald-600 text-white dark:border-emerald-500 dark:bg-emerald-500/20 dark:text-emerald-300 font-semibold'
+                      : 'border-zinc-200 dark:border-emerald-950/70 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-emerald-950/30'
+                  }`}
+                >
+                  {page.index}. {page.shortLabel}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
-            <div className="space-y-2">
-              <div className="relative">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search structs, traits, API..."
-                  aria-label="Search Crate API"
-                  className="w-full pl-8 pr-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600"
-                />
-              </div>
-              {searchQuery && (
-                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-                  <span className="tabular-nums">{totalMatches} matching items</span>
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery('')}
-                    className="text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-                  >
-                    Reset
-                  </button>
-                </div>
-              )}
-            </div>
-
-            <div className="space-y-1.5">
-              <div className="text-xs font-semibold text-slate-500 dark:text-slate-400 px-2 pb-1">
-                Filter Crate Scope
-              </div>
+      {/* Mobile compact horizontal quick-switcher strip (non-sticky so sticky cap stays <= 8%) */}
+      <div className="lg:hidden border-b border-zinc-200 dark:border-emerald-950/70 bg-zinc-50/90 dark:bg-[#090f0b]/90 px-3 py-2 overflow-x-auto no-scrollbar">
+        <div className="flex items-center gap-1.5 w-max">
+          {DOC_PAGES.map((page) => {
+            const active = page.id === activePage;
+            return (
               <button
+                key={page.id}
                 type="button"
-                onClick={() => setActiveCrateId('all')}
-                className={`w-full text-left px-2.5 py-1.5 text-xs rounded-lg transition-colors cursor-pointer flex items-center justify-between ${
-                  activeCrateId === 'all'
-                    ? 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 font-medium'
-                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-900'
+                onClick={() => navigateTo(page.id)}
+                className={`px-2.5 py-1 text-[11px] font-mono rounded border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  active
+                    ? 'border-emerald-600 bg-emerald-600 text-white dark:border-emerald-500 dark:bg-emerald-500/20 dark:text-emerald-300 font-semibold'
+                    : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0b120d] text-zinc-600 dark:text-zinc-300'
                 }`}
               >
-                <span>All Crates & Examples</span>
-                <span className="font-mono tabular-nums">{CRATE_SECTIONS.length}</span>
+                {page.index} {page.shortLabel}
               </button>
-              {CRATE_SECTIONS.map((section) => {
-                const active = activeCrateId === section.id;
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="flex-1 max-w-[1440px] w-full mx-auto px-3.5 sm:px-6 py-4 sm:py-8 flex flex-col lg:flex-row gap-6 lg:gap-10">
+        {/* Desktop Sidebar Directory */}
+        <aside className="hidden lg:block lg:w-64 shrink-0">
+          <div className="sticky top-20 space-y-5">
+            <div className="rounded-lg border border-zinc-200 dark:border-emerald-950/70 bg-white dark:bg-[#0b120d] p-3 space-y-1">
+              <div className="text-[11px] font-mono text-zinc-500 dark:text-emerald-500/80 px-2 pb-1.5 border-b border-zinc-200 dark:border-emerald-950/60">
+                Manual Index · 8 Pages
+              </div>
+              {DOC_PAGES.map((page) => {
+                const active = activePage === page.id;
                 return (
                   <button
-                    key={section.id}
+                    key={page.id}
                     type="button"
-                    onClick={() => setActiveCrateId(section.id)}
-                    className={`w-full text-left px-2.5 py-1.5 text-xs rounded-lg transition-colors cursor-pointer flex items-center justify-between ${
+                    onClick={() => navigateTo(page.id)}
+                    className={`w-full text-left px-2.5 py-2 text-xs rounded transition-colors cursor-pointer flex items-center justify-between gap-2 ${
                       active
-                        ? 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 font-medium'
-                        : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-900'
+                        ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-semibold font-mono'
+                        : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-emerald-950/25 font-mono'
                     }`}
                   >
-                    <span className="font-mono truncate">{section.crateName}</span>
-                    <span className="font-mono tabular-nums text-[11px] opacity-75">
-                      {section.items.length}
+                    <span className="truncate">
+                      <span className="opacity-65 mr-1.5">{page.index}.</span>
+                      {page.label}
                     </span>
                   </button>
                 );
               })}
             </div>
-
-            <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-1.5 text-xs">
-              <div className="font-semibold text-slate-500 dark:text-slate-400 px-2 pb-1">
-                Quick Sections
-              </div>
-              <a href="#platforms" className="block px-2.5 py-1 text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white">
-                Platform Build Matrix
-              </a>
-              <a href="#nodes" className="block px-2.5 py-1 text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white">
-                Visual Script & WGSL Nodes
-              </a>
-              <a href="#terrain-json" className="block px-2.5 py-1 text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white">
-                blocking-volumes-v1 Inspector
-              </a>
-            </div>
           </div>
         </aside>
 
-        <main className="flex-1 min-w-0 max-w-5xl space-y-16">
-          <section id="overview" className="space-y-8 scroll-mt-24">
-            <div className="space-y-3">
-              <p className="text-xs font-mono text-blue-600 dark:text-blue-400">
-                lord-of-the-engines · Rust Workspace API
-              </p>
-              <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-                Single-Source WebGPU Engine &amp; Visual Scripting API
+        {/* Active Page Viewport */}
+        <main className="flex-1 min-w-0 max-w-5xl space-y-5 sm:space-y-6">
+          {activePage !== 'general' && (
+            <div className="border-b border-zinc-200 dark:border-emerald-950/70 pb-3 sm:pb-4 space-y-1">
+              <div className="text-[11px] font-mono text-emerald-700 dark:text-emerald-400">
+                {currentMeta.index}. {currentMeta.label}
+              </div>
+              <h1 className="font-display text-xl sm:text-3xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
+                {currentMeta.title}
               </h1>
-              <p className="text-base text-slate-600 dark:text-slate-300 max-w-3xl leading-relaxed">
-                Modular pure-Rust 3D scene graph, dual-backend RHI (wgpu + Emscripten emdawnwebgpu), GPU-driven Forward+ rendering, procedural morph factory, register-based visual scripting, Jolt Physics, and <span className="font-mono text-sm">blocking-volumes-v1</span> terrain exchange.
+              <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed max-w-3xl">
+                {currentMeta.subtitle}
               </p>
             </div>
+          )}
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 border border-slate-200 dark:border-slate-800 rounded-xl divide-y sm:divide-y-0 sm:divide-x divide-slate-200 dark:divide-slate-800 bg-slate-50/70 dark:bg-slate-900/40">
-              <div className="p-4">
-                <div className="text-xs text-slate-500 dark:text-slate-400">Workspace</div>
-                <div className="text-lg font-display font-semibold tabular-nums mt-0.5">11 Crates</div>
-              </div>
-              <div className="p-4">
-                <div className="text-xs text-slate-500 dark:text-slate-400">Target Platforms</div>
-                <div className="text-lg font-display font-semibold tabular-nums mt-0.5">6 Targets</div>
-              </div>
-              <div className="p-4">
-                <div className="text-xs text-slate-500 dark:text-slate-400">GPU Pipeline</div>
-                <div className="text-lg font-display font-semibold mt-0.5">Tier 1 &amp; Tier 2</div>
-              </div>
-              <div className="p-4">
-                <div className="text-xs text-slate-500 dark:text-slate-400">Terrain Exchange</div>
-                <div className="text-sm font-mono font-semibold mt-1">blocking-volumes-v1</div>
-              </div>
-            </div>
+          {activePage === 'general' && <GeneralOverviewPage onNavigate={navigateTo} />}
+          {activePage === 'install' && <InstallRequirementsPage />}
+          {activePage === 'platforms' && <PlatformsPage />}
+          {activePage === 'core-api' && <CoreApiPage />}
+          {activePage === 'physics' && <PhysicsPage />}
+          {activePage === 'scripting' && <ScriptingPage />}
+          {activePage === 'networking' && <NetworkingPage />}
+          {activePage === 'examples-terrain' && <ExamplesTerrainPage />}
 
-            <div id="platforms" className="scroll-mt-24 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/50 p-6 space-y-5">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">
-                    Platform Build Targets
-                  </h2>
-                  <p className="text-sm text-slate-600 dark:text-slate-400">
-                    One shared Rust codebase compiled natively or via Emscripten WebGPU, Android NDK, and iOS XCFramework.
-                  </p>
+          {/* Sequential Prev / Next Page Footer */}
+          <nav
+            aria-label="Page pagination"
+            className="pt-4 border-t border-zinc-200 dark:border-emerald-950/70 grid grid-cols-2 gap-3"
+          >
+            {prevPage ? (
+              <button
+                type="button"
+                onClick={() => navigateTo(prevPage.id)}
+                className="min-h-[44px] text-left rounded-lg border border-zinc-200 dark:border-emerald-950/70 bg-white dark:bg-[#0b120d] hover:border-emerald-500/60 px-3 py-2 transition-colors cursor-pointer"
+              >
+                <div className="text-[10px] font-mono text-zinc-500 dark:text-zinc-400 flex items-center gap-1">
+                  <ChevronLeft className="w-3 h-3" />
+                  <span>PREVIOUS</span>
                 </div>
-              </div>
-
-              <div className="flex flex-wrap gap-2">
-                {PLATFORM_BUILDS.map((plat) => {
-                  const active = plat.id === selectedPlatform.id;
-                  return (
-                    <button
-                      key={plat.id}
-                      type="button"
-                      onClick={() => setActivePlatform(plat.id)}
-                      className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
-                        active
-                          ? 'border-blue-600 bg-blue-600 text-white'
-                          : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                      }`}
-                    >
-                      {plat.label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-3.5 space-y-1">
-                  <div className="text-slate-500 dark:text-slate-400">GPU Backend &amp; RHI Path</div>
-                  <div className="font-mono font-medium text-slate-900 dark:text-slate-100">
-                    {selectedPlatform.gpuBackend} · {selectedPlatform.rhiTier}
-                  </div>
+                <div className="text-xs sm:text-sm font-display font-semibold text-zinc-900 dark:text-emerald-300 truncate mt-0.5">
+                  {prevPage.index}. {prevPage.shortLabel}
                 </div>
-                <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-3.5 space-y-1">
-                  <div className="text-slate-500 dark:text-slate-400">SDK Prerequisites</div>
-                  <div className="text-slate-700 dark:text-slate-200">{selectedPlatform.prereqs}</div>
-                </div>
-              </div>
-
-              <CodeBlock code={selectedPlatform.commands} label={`shell · ${selectedPlatform.id}`} />
-            </div>
-          </section>
-
-          <section id="crates" className="space-y-10 scroll-mt-24">
-            <div className="border-b border-slate-200 dark:border-slate-800 pb-4">
-              <h2 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-                Crate &amp; Module API Reference
-              </h2>
-              <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-                Public structs, traits, GPU passes, and progressive examples exported across the workspace.
-              </p>
-            </div>
-
-            {filteredSections.length === 0 ? (
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-8 text-center space-y-2">
-                <p className="text-sm text-slate-600 dark:text-slate-300">
-                  No API symbols matched "{searchQuery}".
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchQuery('');
-                    setActiveCrateId('all');
-                  }}
-                  className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-                >
-                  Clear search and crate filters
-                </button>
-              </div>
+              </button>
             ) : (
-              filteredSections.map((section) => (
-                <div key={section.id} id={section.id} className="space-y-5 scroll-mt-24">
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-baseline justify-between gap-2">
-                      <h3 className="font-mono text-lg font-semibold text-slate-900 dark:text-slate-100">
-                        {section.crateName}
-                      </h3>
-                      <span className="text-xs text-slate-500 dark:text-slate-400">
-                        {section.targetSupport}
-                      </span>
-                    </div>
-                    <p className="text-sm text-slate-600 dark:text-slate-400">
-                      {section.responsibility}
-                    </p>
-                  </div>
-
-                  <div className="space-y-6">
-                    {section.items.map((item) => (
-                      <article
-                        key={item.id}
-                        className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/50 p-6 space-y-4"
-                      >
-                        <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-1.5">
-                          <h4 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
-                            {item.symbol}
-                          </h4>
-                          <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
-                            {item.kind} · {item.modulePath}
-                          </span>
-                        </div>
-
-                        <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                          {item.summary}
-                        </p>
-
-                        <CodeBlock code={item.signature} label={`rust · ${item.crateName}`} />
-
-                        {item.params.length > 0 && (
-                          <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800">
-                            <table className="w-full text-left border-collapse text-xs">
-                              <thead>
-                                <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/70 text-slate-500 dark:text-slate-400">
-                                  <th className="py-2 px-3 font-medium">Field / Item</th>
-                                  <th className="py-2 px-3 font-medium">Type / Role</th>
-                                  <th className="py-2 px-3 font-medium">Description</th>
-                                </tr>
-                              </thead>
-                              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                                {item.params.map((param) => (
-                                  <tr key={param.name}>
-                                    <td className="py-2 px-3 font-mono font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
-                                      {param.name}
-                                    </td>
-                                    <td className="py-2 px-3 font-mono text-blue-600 dark:text-blue-400 whitespace-nowrap tabular-nums">
-                                      {param.ty}
-                                    </td>
-                                    <td className="py-2 px-3 text-slate-600 dark:text-slate-300">
-                                      {param.description}
-                                    </td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          </div>
-                        )}
-
-                        {item.example && (
-                          <CodeBlock code={item.example} label="usage example" />
-                        )}
-                      </article>
-                    ))}
-                  </div>
-                </div>
-              ))
+              <div />
             )}
-          </section>
 
-          <section id="nodes" className="space-y-5 scroll-mt-24">
-            <div className="border-b border-slate-200 dark:border-slate-800 pb-4">
-              <h2 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-                Visual Script &amp; WGSL Node Catalog
-              </h2>
-              <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-                Every non-Exec input pin embeds an editable <span className="font-mono text-xs">PinDefault</span> compiled automatically as a WGSL literal or VM <span className="font-mono text-xs">LoadConst</span> when left unwired.
-              </p>
-            </div>
-            <NodeCatalogTable />
-          </section>
+            {nextPage ? (
+              <button
+                type="button"
+                onClick={() => navigateTo(nextPage.id)}
+                className="min-h-[44px] text-right rounded-lg border border-zinc-200 dark:border-emerald-950/70 bg-white dark:bg-[#0b120d] hover:border-emerald-500/60 px-3 py-2 transition-colors cursor-pointer"
+              >
+                <div className="text-[10px] font-mono text-zinc-500 dark:text-zinc-400 flex items-center justify-end gap-1">
+                  <span>NEXT</span>
+                  <ChevronRight className="w-3 h-3" />
+                </div>
+                <div className="text-xs sm:text-sm font-display font-semibold text-zinc-900 dark:text-emerald-300 truncate mt-0.5">
+                  {nextPage.index}. {nextPage.shortLabel}
+                </div>
+              </button>
+            ) : (
+              <div />
+            )}
+          </nav>
 
-          <section id="terrain-json" className="space-y-5 scroll-mt-24">
-            <div className="border-b border-slate-200 dark:border-slate-800 pb-4">
-              <h2 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-                Terrain &amp; Blocking Volumes JSON Schema
-              </h2>
-              <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-                Live validation and elevation visualizer for <span className="font-mono text-xs">blocking-volumes-v1</span> documents exported from <span className="font-mono text-xs">the-beast-block</span> or <span className="font-mono text-xs">lord_gltf::terrain_json</span>.
-              </p>
-            </div>
-            <TerrainSchemaPlayground />
-          </section>
-
-          <footer className="pt-8 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400 pb-8">
-            <span>
-              Lord of the Engines · Pure-Rust WebGPU Architecture &amp; API Reference
-            </span>
-            <div className="flex items-center gap-6">
-              <a href="#overview" className="hover:text-slate-900 dark:hover:text-slate-200">Overview</a>
-              <a href="#crates" className="hover:text-slate-900 dark:hover:text-slate-200">Crates</a>
-              <a href="#nodes" className="hover:text-slate-900 dark:hover:text-slate-200">Nodes</a>
-              <a href="#terrain-json" className="hover:text-slate-900 dark:hover:text-slate-200">Terrain JSON</a>
+          <footer className="pt-4 pb-6 border-t border-zinc-200/70 dark:border-emerald-950/50 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-[11px] font-mono text-zinc-500 dark:text-zinc-400">
+            <span>Voodoo Engine · Pure-Rust WebGPU Documentation</span>
+            <div className="flex flex-wrap items-center gap-4">
+              <button type="button" onClick={() => navigateTo('general')} className="hover:text-emerald-400 cursor-pointer">
+                General
+              </button>
+              <button type="button" onClick={() => navigateTo('install')} className="hover:text-emerald-400 cursor-pointer">
+                Install
+              </button>
+              <button type="button" onClick={() => navigateTo('platforms')} className="hover:text-emerald-400 cursor-pointer">
+                Targets
+              </button>
+              <button type="button" onClick={() => navigateTo('scripting')} className="hover:text-emerald-400 cursor-pointer">
+                Nodes
+              </button>
             </div>
           </footer>
         </main>

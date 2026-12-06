@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Voodoo Engine — Rust WebGPU / WebGL2 Android TV</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0a0c10;
+      font-family: system-ui, -apple-system, sans-serif;
+    }
+    canvas#canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      outline: none;
+    }
+    #backend-badge {
+      position: fixed;
+      top: 10px;
+      right: 12px;
+      padding: 4px 10px;
+      border-radius: 6px;
+      background: rgba(15, 23, 42, 0.82);
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      color: #e2e8f0;
+      font-size: 11px;
+      pointer-events: none;
+      z-index: 20;
+    }
+  </style>
+</head>
+<body>
+  <div id="backend-badge">Probing GPU backend...</div>
+  <canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="0"></canvas>
+  <script>
+    window.__voodooUpdateBackendBadge = function (label) {
+      var el = document.getElementById('backend-badge');
+      if (el) el.textContent = label;
+    };
+
+    // Map Android TV remote / Leanback D-Pad keys onto canvas keyboard events cleanly
+    window.addEventListener('keydown', function (ev) {
+      if (ev.key === 'DPadCenter' || ev.key === 'Select') {
+        window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Enter', key: 'Enter' }));
+      } else if (ev.key === 'Back' || ev.key === 'GoBack') {
+        window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape' }));
+      }
+    });
+
+    var canvasEl = document.getElementById('canvas');
+    canvasEl.focus();
+
+    var Module = {
+      canvas: canvasEl,
+      print: function (text) { console.log(text); },
+      printErr: function (text) { console.error(text); }
+    };
+  </script>
+  {{{ SCRIPT }}}
+</body>
+</html>

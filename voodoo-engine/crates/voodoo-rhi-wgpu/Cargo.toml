@@ -1,0 +1,13 @@
+[package]
+name = "voodoo-rhi-wgpu"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+voodoo-rhi = { path = "../voodoo-rhi" }
+slotmap = { workspace = true }
+log = { workspace = true }
+wgpu = "24.0"
+pollster = "0.4"
+raw-window-handle = "0.6"

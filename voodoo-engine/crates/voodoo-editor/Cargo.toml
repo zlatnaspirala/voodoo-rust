@@ -1,0 +1,82 @@
+[package]
+name = "voodoo-editor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "voodoo_editor"
+crate-type = ["rlib", "cdylib", "staticlib"]
+
+[[bin]]
+name = "voodoo-editor"
+path = "src/main.rs"
+
+[[example]]
+name = "01_draw_cube"
+path = "../../examples/01_draw_cube.rs"
+
+[[example]]
+name = "02_procedural_factory_morph"
+path = "../../examples/02_procedural_factory_morph.rs"
+
+[[example]]
+name = "03_vertex_anim_sets"
+path = "../../examples/03_vertex_anim_sets.rs"
+
+[[example]]
+name = "04_glb_animations"
+path = "../../examples/04_glb_animations.rs"
+
+[[example]]
+name = "05_ragdoll_physics"
+path = "../../examples/05_ragdoll_physics.rs"
+
+[[example]]
+name = "06_visual_script_multiplayer"
+path = "../../examples/06_visual_script_multiplayer.rs"
+
+[[example]]
+name = "07_first_person_controller"
+path = "../../examples/07_first_person_controller.rs"
+
+[[example]]
+name = "08_pseudo2d_spritesheet"
+path = "../../examples/08_pseudo2d_spritesheet.rs"
+
+[[example]]
+name = "09_softbody_physics"
+path = "../../examples/09_softbody_physics.rs"
+
+[[example]]
+name = "10_kinematic_custom_aabb"
+path = "../../examples/10_kinematic_custom_aabb.rs"
+
+[dependencies]
+voodoo-core = { path = "../voodoo-core" }
+voodoo-rhi = { path = "../voodoo-rhi" }
+voodoo-gltf = { path = "../voodoo-gltf" }
+voodoo-render = { path = "../voodoo-render" }
+voodoo-physics = { path = "../voodoo-physics" }
+voodoo-graph = { path = "../voodoo-graph" }
+voodoo-net = { path = "../voodoo-net" }
+
+glam = { workspace = true }
+bytemuck = { workspace = true }
+egui = { workspace = true }
+log = { workspace = true }
+
+[target.'cfg(not(target_os = "emscripten"))'.dependencies]
+voodoo-rhi-wgpu = { path = "../voodoo-rhi-wgpu" }
+winit = "0.30"
+
+[target.'cfg(all(not(target_os = "emscripten"), not(target_os = "android"), not(target_os = "ios")))'.dependencies]
+env_logger = "0.11"
+
+[target.'cfg(target_os = "android")'.dependencies]
+winit = { version = "0.30", features = ["android-game-activity"] }
+android_activity = "0.6"
+android_logger = "0.14"
+
+[target.'cfg(target_os = "emscripten")'.dependencies]
+voodoo-rhi-emdawn = { path = "../voodoo-rhi-emdawn" }

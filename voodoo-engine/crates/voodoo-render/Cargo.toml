@@ -1,0 +1,13 @@
+[package]
+name = "voodoo-render"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+voodoo-core = { path = "../voodoo-core" }
+voodoo-rhi = { path = "../voodoo-rhi" }
+voodoo-gltf = { path = "../voodoo-gltf" }
+glam = { workspace = true }
+bytemuck = { workspace = true }
+log = { workspace = true }

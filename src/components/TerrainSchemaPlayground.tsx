@@ -172,7 +172,7 @@ function createSampleDocument(): BlockingVolumesDoc {
   };
 }
 
-const RUST_TERRAIN_SNIPPET = `use lord_gltf::terrain_json::{
+const RUST_TERRAIN_SNIPPET = `use voodoo_gltf::terrain_json::{
     build_blocking_volumes_document, export_blocking_volumes_json,
     import_blocking_volumes_json, terrain_entry_to_geometry, TerrainPreset,
 };
@@ -270,57 +270,57 @@ export function TerrainSchemaPlayground() {
   };
 
   return (
-    <div className="space-y-6">
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/50 p-6 space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-4">
+    <div className="space-y-4 sm:space-y-6">
+      <div className="rounded-lg border border-zinc-200 dark:border-emerald-950/70 bg-white dark:bg-[#0b120d] p-4 sm:p-6 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-zinc-200 dark:border-emerald-950/70 pb-4">
           <div>
-            <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+            <h3 className="font-display text-base sm:text-lg font-semibold text-zinc-900 dark:text-zinc-100">
               blocking-volumes-v1 Interactive Inspector
             </h3>
-            <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-              Paste or edit any terrain and blocking-volume export JSON from <span className="font-mono text-xs">the-beast-block</span> or <span className="font-mono text-xs">lord-editor</span> to inspect its coordinate space, volumes, and elevation heightmap.
+            <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-400 mt-1">
+              Paste or edit terrain and blocking-volume export JSON from <span className="font-mono text-xs">the-beast-block</span> or <span className="font-mono text-xs">voodoo-editor</span> to inspect its coordinate space, volumes, and elevation heightmap.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={handleLoadSample}
-              className="px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              className="px-2.5 py-1.5 text-xs font-mono rounded border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-900 transition-colors cursor-pointer"
             >
-              Reset Sample
+              Reset
             </button>
             <button
               type="button"
               onClick={handleFormatJson}
               disabled={!parsed.doc}
-              className="px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 transition-colors cursor-pointer"
+              className="px-2.5 py-1.5 text-xs font-mono rounded border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-900 disabled:opacity-40 transition-colors cursor-pointer"
             >
-              Format JSON
+              Format
             </button>
             <button
               type="button"
               onClick={() => setShowRustUsage((v) => !v)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
+              className={`px-2.5 py-1.5 text-xs font-mono rounded border transition-colors cursor-pointer ${
                 showRustUsage
-                  ? 'border-blue-600 bg-blue-600 text-white'
-                  : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  ? 'border-emerald-600 bg-emerald-600 text-white dark:border-emerald-500 dark:bg-emerald-500/20 dark:text-emerald-300'
+                  : 'border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-900'
               }`}
             >
-              {showRustUsage ? 'Hide Rust API' : 'Show Rust API'}
+              {showRustUsage ? 'Hide Rust' : 'Rust API'}
             </button>
           </div>
         </div>
 
         {showRustUsage && (
-          <CodeBlock code={RUST_TERRAIN_SNIPPET} label="rust · lord_gltf::terrain_json" />
+          <CodeBlock code={RUST_TERRAIN_SNIPPET} label="rust · voodoo_gltf::terrain_json" />
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           <div className="lg:col-span-5 space-y-2">
-            <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+            <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400">
               <span className="font-mono">JSON Payload</span>
-              <span className="font-mono tabular-nums">
-                {parsed.doc ? 'Valid blocking-volumes-v1' : 'Validation error'}
+              <span className={`font-mono tabular-nums ${parsed.doc ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>
+                {parsed.doc ? 'valid blocking-volumes-v1' : 'validation error'}
               </span>
             </div>
             <textarea
@@ -328,8 +328,8 @@ export function TerrainSchemaPlayground() {
               spellCheck={false}
               value={jsonInput}
               onChange={(e) => setJsonInput(e.target.value)}
-              rows={18}
-              className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-950 text-slate-100 font-mono text-xs leading-relaxed p-3.5 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              rows={14}
+              className="w-full rounded-lg border border-zinc-200 dark:border-emerald-950/80 bg-zinc-950 dark:bg-[#050806] text-zinc-100 font-mono text-[11px] sm:text-xs leading-relaxed p-3 focus:outline-none focus:ring-1 focus:ring-emerald-500"
             />
             {parsed.error && (
               <p className="text-xs text-rose-600 dark:text-rose-400 font-mono" role="alert">
@@ -338,56 +338,56 @@ export function TerrainSchemaPlayground() {
             )}
           </div>
 
-          <div className="lg:col-span-7 space-y-6">
+          <div className="lg:col-span-7 space-y-4 sm:space-y-5">
             {parsed.doc ? (
               <>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                  <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-3">
-                    <div className="text-xs text-slate-500 dark:text-slate-400">Handedness</div>
-                    <div className="text-xs font-mono font-medium text-slate-900 dark:text-slate-100 mt-1">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  <div className="rounded border border-zinc-200 dark:border-emerald-950/70 bg-zinc-50 dark:bg-[#070b08] p-2.5">
+                    <div className="text-[11px] text-zinc-500 dark:text-zinc-400 font-mono">Handedness</div>
+                    <div className="text-xs font-mono font-medium text-zinc-900 dark:text-zinc-100 mt-0.5 truncate">
                       {parsed.doc.coordinateSpace.handedness}
                     </div>
                   </div>
-                  <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-3">
-                    <div className="text-xs text-slate-500 dark:text-slate-400">Rotation Order</div>
-                    <div className="text-xs font-mono font-medium text-slate-900 dark:text-slate-100 mt-1">
+                  <div className="rounded border border-zinc-200 dark:border-emerald-950/70 bg-zinc-50 dark:bg-[#070b08] p-2.5">
+                    <div className="text-[11px] text-zinc-500 dark:text-zinc-400 font-mono">Rotation</div>
+                    <div className="text-xs font-mono font-medium text-zinc-900 dark:text-zinc-100 mt-0.5">
                       {parsed.doc.coordinateSpace.rotationOrder}
                     </div>
                   </div>
-                  <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-3">
-                    <div className="text-xs text-slate-500 dark:text-slate-400">Volumes</div>
-                    <div className="text-sm font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100 mt-1">
+                  <div className="rounded border border-zinc-200 dark:border-emerald-950/70 bg-zinc-50 dark:bg-[#070b08] p-2.5">
+                    <div className="text-[11px] text-zinc-500 dark:text-zinc-400 font-mono">Volumes</div>
+                    <div className="text-sm font-mono font-semibold tabular-nums text-emerald-600 dark:text-emerald-400 mt-0.5">
                       {parsed.doc.volumes.length}
                     </div>
                   </div>
-                  <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-3">
-                    <div className="text-xs text-slate-500 dark:text-slate-400">Terrains</div>
-                    <div className="text-sm font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100 mt-1">
+                  <div className="rounded border border-zinc-200 dark:border-emerald-950/70 bg-zinc-50 dark:bg-[#070b08] p-2.5">
+                    <div className="text-[11px] text-zinc-500 dark:text-zinc-400 font-mono">Terrains</div>
+                    <div className="text-sm font-mono font-semibold tabular-nums text-emerald-600 dark:text-emerald-400 mt-0.5">
                       {parsed.doc.terrains.length}
                     </div>
                   </div>
                 </div>
 
                 {primaryTerrain && heightStats && (
-                  <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-4 space-y-3">
+                  <div className="rounded border border-zinc-200 dark:border-emerald-950/70 bg-zinc-50 dark:bg-[#070b08] p-3 sm:p-4 space-y-3">
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
                       <div>
-                        <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                        <span className="text-xs sm:text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                           {primaryTerrain.name}
                         </span>
-                        <span className="text-xs text-slate-500 dark:text-slate-400 ml-2 font-mono tabular-nums">
-                          {heightStats.rows}×{heightStats.cols} vertices · {primaryTerrain.width}×{primaryTerrain.depth}m
+                        <span className="text-[11px] text-zinc-500 dark:text-zinc-400 ml-2 font-mono tabular-nums">
+                          {heightStats.rows}×{heightStats.cols} · {primaryTerrain.width}×{primaryTerrain.depth}m
                         </span>
                       </div>
-                      <div className="text-xs font-mono tabular-nums text-slate-600 dark:text-slate-300">
-                        min {heightStats.minVal.toFixed(2)}m · max {heightStats.maxVal.toFixed(2)}m · scale {primaryTerrain.heightScale}
+                      <div className="text-[11px] font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                        min {heightStats.minVal.toFixed(2)}m · max {heightStats.maxVal.toFixed(2)}m
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-4">
+                    <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3 sm:gap-4">
                       <svg
                         viewBox={`0 0 ${heightStats.cols} ${heightStats.rows}`}
-                        className="w-48 h-48 shrink-0 rounded border border-slate-200 dark:border-slate-800 bg-slate-950"
+                        className="w-36 h-36 sm:w-44 sm:h-44 shrink-0 rounded border border-zinc-200 dark:border-emerald-950/80 bg-zinc-950"
                         role="img"
                         aria-label={`Elevation heatmap for ${primaryTerrain.name}`}
                       >
@@ -411,12 +411,12 @@ export function TerrainSchemaPlayground() {
                           })
                         )}
                       </svg>
-                      <div className="space-y-2 text-xs text-slate-600 dark:text-slate-400">
+                      <div className="space-y-1.5 text-xs text-zinc-600 dark:text-zinc-400">
                         <p>
-                          Row-major <span className="font-mono text-slate-800 dark:text-slate-200">heights[]</span> samples are triangulated by{' '}
-                          <span className="font-mono text-slate-800 dark:text-slate-200">terrain_entry_to_geometry()</span> with smooth cross-cell normals and LOD0..LOD3 index buckets.
+                          Row-major <span className="font-mono text-zinc-800 dark:text-zinc-200">heights[]</span> samples are triangulated by{' '}
+                          <span className="font-mono text-zinc-800 dark:text-zinc-200">terrain_entry_to_geometry()</span> with smooth cross-cell normals and LOD0..LOD3 buckets.
                         </p>
-                        <p className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                        <p className="font-mono tabular-nums text-[11px] text-zinc-500 dark:text-zinc-400">
                           cellSizeX: {primaryTerrain.cellSizeX} · cellSizeZ: {primaryTerrain.cellSizeZ} · samples: {primaryTerrain.heights.length}
                         </p>
                       </div>
@@ -424,41 +424,37 @@ export function TerrainSchemaPlayground() {
                   </div>
                 )}
 
-                <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800">
-                  <table className="w-full text-left border-collapse text-xs">
+                <div className="overflow-x-auto rounded border border-zinc-200 dark:border-emerald-950/70">
+                  <table className="w-full text-left border-collapse text-[11px] sm:text-xs">
                     <thead>
-                      <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/70 text-slate-500 dark:text-slate-400">
-                        <th className="py-2.5 px-3 font-medium">Volume</th>
-                        <th className="py-2.5 px-3 font-medium">Category</th>
-                        <th className="py-2.5 px-3 font-medium">Position (XYZ)</th>
-                        <th className="py-2.5 px-3 font-medium">Half Extents</th>
-                        <th className="py-2.5 px-3 font-medium">Physics</th>
+                      <tr className="border-b border-zinc-200 dark:border-emerald-950/70 bg-zinc-50 dark:bg-[#080d09] text-zinc-500 dark:text-zinc-400 font-mono">
+                        <th className="py-2 px-3 font-medium">Volume</th>
+                        <th className="py-2 px-3 font-medium">Category</th>
+                        <th className="py-2 px-3 font-medium">Position</th>
+                        <th className="py-2 px-3 font-medium">Physics</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-200 dark:divide-slate-800 font-mono tabular-nums">
+                    <tbody className="divide-y divide-zinc-200 dark:divide-emerald-950/50 font-mono tabular-nums">
                       {parsed.doc.volumes.length === 0 ? (
                         <tr>
-                          <td colSpan={5} className="py-4 px-3 text-slate-500 dark:text-slate-400 text-center font-sans">
+                          <td colSpan={4} className="py-4 px-3 text-zinc-500 dark:text-zinc-400 text-center font-sans">
                             No blocking volumes defined in this document.
                           </td>
                         </tr>
                       ) : (
                         parsed.doc.volumes.map((vol) => (
-                          <tr key={vol.id} className="text-slate-700 dark:text-slate-300">
-                            <td className="py-2.5 px-3 font-sans font-medium text-slate-900 dark:text-slate-100">
+                          <tr key={vol.id} className="text-zinc-700 dark:text-zinc-300">
+                            <td className="py-2 px-3 font-sans font-medium text-zinc-900 dark:text-zinc-100 whitespace-nowrap">
                               {vol.name}
                             </td>
-                            <td className="py-2.5 px-3">
+                            <td className="py-2 px-3 whitespace-nowrap">
                               {vol.category}
-                              {vol.isBlend ? ` (blend ${vol.blendAlpha})` : ''}
+                              {vol.isBlend ? ` (${vol.blendAlpha})` : ''}
                             </td>
-                            <td className="py-2.5 px-3">
-                              [{vol.position.map((n) => n.toFixed(2)).join(', ')}]
+                            <td className="py-2 px-3 whitespace-nowrap">
+                              [{vol.position.map((n) => n.toFixed(1)).join(', ')}]
                             </td>
-                            <td className="py-2.5 px-3">
-                              [{vol.halfExtents.join(', ')}]
-                            </td>
-                            <td className="py-2.5 px-3">
+                            <td className="py-2 px-3 whitespace-nowrap">
                               {vol.physics.enabled
                                 ? `${vol.physics.meshType} · ${vol.physics.mass}kg`
                                 : 'static'}
@@ -471,8 +467,8 @@ export function TerrainSchemaPlayground() {
                 </div>
               </>
             ) : (
-              <div className="rounded-lg border border-rose-200 dark:border-rose-900/50 bg-rose-50/50 dark:bg-rose-950/20 p-5 text-sm text-rose-700 dark:text-rose-300">
-                Fix the JSON syntax or schema format error on the left to preview heightmap elevation and volume records.
+              <div className="rounded border border-rose-200 dark:border-rose-900/50 bg-rose-50/50 dark:bg-rose-950/20 p-4 text-xs sm:text-sm text-rose-700 dark:text-rose-300">
+                Fix the JSON syntax or schema format error to preview heightmap elevation and volume records.
               </div>
             )}
           </div>

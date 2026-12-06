@@ -1,0 +1,1016 @@
+use crate::script_bytecode::{CompiledProgram, EventKind, OpCode, Value};
+use glam::Vec3;
+
+pub trait EngineScriptHost {
+    fn time_sec(&self) -> f32;
+    fn delta_time(&self) -> f32;
+
+    // Scene Object & Transform Getters
+    fn get_scene_object(&self, _name: &str) -> (usize, bool) {
+        (0, false)
+    }
+    fn get_entity_count(&self) -> usize {
+        0
+    }
+    fn get_position(&self, _slot: usize) -> Vec3 {
+        Vec3::ZERO
+    }
+    fn get_rotation_euler(&self, _slot: usize) -> (Vec3, Vec3) {
+        (Vec3::ZERO, Vec3::ZERO)
+    }
+    fn get_scale(&self, _slot: usize) -> Vec3 {
+        Vec3::ONE
+    }
+    fn get_camera_position(&self) -> Vec3 {
+        Vec3::ZERO
+    }
+    fn get_sun_intensity(&self) -> f32 {
+        4.5
+    }
+
+    // Transform Actions (Position, Rotation, Scale)
+    fn set_position(&mut self, _slot: usize, _pos: Vec3) {}
+    fn translate_entity(&mut self, _slot: usize, _delta: Vec3) {}
+    fn rotate_entity(&mut self, slot: usize, axis: Vec3, angle_rad: f32);
+    fn set_rotation_euler(&mut self, _slot: usize, _deg: Vec3) {}
+    fn rotate_euler(&mut self, _slot: usize, _delta_deg: Vec3) {}
+    fn look_at(&mut self, _slot: usize, _target: Vec3) {}
+    fn set_scale(&mut self, _slot: usize, _scale: Vec3) {}
+    fn scale_entity(&mut self, _slot: usize, _factor: Vec3) {}
+    fn add_scale(&mut self, _slot: usize, _delta: Vec3) {}
+    fn despawn_entity(&mut self, _slot: usize) {}
+
+    // Mesh, Assets Folder (.glb / blocking-volumes-v1), Lights & Probes
+    #[allow(clippy::too_many_arguments)]
+    fn add_mesh(
+        &mut self,
+        _name: &str,
+        _source: &str,
+        _pos: Vec3,
+        _rot_deg: Vec3,
+        _scale: Vec3,
+        _color: Vec3,
+        _metallic: f32,
+        _roughness: f32,
+    ) -> usize {
+        0
+    }
+    fn add_glb(
+        &mut self,
+        _asset_path: &str,
+        _name: &str,
+        _pos: Vec3,
+        _rot_deg: Vec3,
+        _scale: Vec3,
+    ) -> usize {
+        0
+    }
+    fn add_json_terrain(
+        &mut self,
+        _asset_path: &str,
+        _pos: Vec3,
+        _convex_hull_collider: bool,
+    ) -> usize {
+        0
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn add_volumetric_light(
+        &mut self,
+        _kind: u32,
+        _pos: Vec3,
+        _dir: Vec3,
+        _color: Vec3,
+        _intensity: f32,
+        _range: f32,
+        _scattering: f32,
+        _casts_shadows: bool,
+    ) {
+    }
+    fn add_reflection_probe(
+        &mut self,
+        _pos: Vec3,
+        _extents: Vec3,
+        _intensity: f32,
+        _parallax_corrected: bool,
+    ) {
+    }
+
+    // Vertex Animation, Morph & Jolt Physics
+    fn set_vertex_anim(&mut self, _slot: usize, _mode: u32, _speed: f32, _amp: f32, _freq: f32) {}
+    fn set_morph_weight(&mut self, _slot: usize, _weight: f32) {}
+    fn apply_impulse(&mut self, slot: usize, impulse: Vec3);
+    fn add_convex_hull_collider(
+        &mut self,
+        _slot: usize,
+        _motion: u32,
+        _mass: f32,
+        _restitution: f32,
+    ) {
+    }
+    fn physics_switch_to_kinematic(&mut self, _slot: usize) {}
+    fn physics_switch_to_rigidbody(&mut self, _slot: usize) {}
+    fn physics_switch_to_static(&mut self, _slot: usize) {}
+    fn physics_move_kinematic(&mut self, _slot: usize, _pos: Vec3, _euler_deg: Vec3) {}
+    fn physics_get_motion(&self, _slot: usize) -> (u32, bool, bool) {
+        (0, false, false)
+    }
+
+    // Core Non-Physics Custom AABB Collision (KinematicCustomSystem)
+    fn add_kinematic_box(&mut self, _slot: usize, _role: u32, _half_extents: Vec3) {}
+    fn kinematic_move_and_slide(&mut self, _slot: usize, _delta: Vec3) -> (bool, bool) {
+        (false, false)
+    }
+    fn kinematic_raycast(&self, _origin: Vec3, _dir: Vec3, _max_dist: f32) -> (bool, f32, Vec3) {
+        (false, 0.0, Vec3::ZERO)
+    }
+    fn kinematic_overlap_check(
+        &self,
+        _center: Vec3,
+        _half_extents: Vec3,
+        _mask: u32,
+    ) -> (bool, usize) {
+        (false, 0)
+    }
+
+    // Material, MorphTo & Ortho 2D SpriteSheet
+    #[allow(clippy::too_many_arguments)]
+    fn set_material(
+        &mut self,
+        _slot: usize,
+        _color: Vec3,
+        _alpha: f32,
+        _metallic: f32,
+        _roughness: f32,
+        _emissive: Vec3,
+    ) {
+    }
+    fn attach_morph_target(&mut self, _slot: usize, _target_shape: &str) {}
+    fn set_camera_mode(&mut self, _mode: u32, _ortho_height: f32) {}
+    #[allow(clippy::too_many_arguments)]
+    fn set_sprite_anim(
+        &mut self,
+        _slot: usize,
+        _enabled: bool,
+        _cols: u32,
+        _rows: u32,
+        _start_frame: u32,
+        _frame_count: u32,
+        _fps: f32,
+        _flip_x: bool,
+        _billboard_y: bool,
+    ) {
+    }
+
+    // Render Features, Lighting, Water & Camera
+    fn set_hiz_enabled(&mut self, _enabled: bool) {}
+    fn set_ssr_enabled(&mut self, _enabled: bool) {}
+    fn set_contact_shadows_enabled(&mut self, _enabled: bool) {}
+    fn set_bloom_enabled(&mut self, _enabled: bool, _strength: f32) {}
+    fn set_planar_water(&mut self, _enabled: bool, _height: f32, _speed: f32) {}
+    fn set_cull_meshlet64(&mut self, _meshlet64: bool) {}
+    fn set_sun_intensity(&mut self, intensity: f32);
+    fn set_pcss_softness(&mut self, _softness: f32) {}
+    fn set_water_height(&mut self, _height: f32) {}
+    fn set_water_wave_speed(&mut self, _speed: f32) {}
+    fn set_bloom_strength(&mut self, _strength: f32) {}
+    fn set_exposure(&mut self, _exposure: f32) {}
+    fn set_camera_fov(&mut self, _fov_deg: f32) {}
+
+    // Multiplayer Granular Replication & RPCs
+    fn send_impulse_rpc(&mut self, _slot: usize, _impulse: Vec3) {}
+    fn net_connect(&mut self, _url: &str, _room: &str) {}
+    fn net_get_peers(&self) -> (usize, bool) {
+        (0, false)
+    }
+    fn net_activate_full_pos_rot(&mut self, _slot: usize, _enabled: bool, _rate_hz: f32) {}
+    #[allow(clippy::too_many_arguments)]
+    fn net_set_entity_sync(
+        &mut self,
+        _slot: usize,
+        _pos: bool,
+        _rot: bool,
+        _scale: bool,
+        _anim: bool,
+        _sprite: bool,
+        _material: bool,
+        _rate_hz: f32,
+    ) {
+    }
+    fn net_emit_position(&mut self, _slot: usize, _pos: Vec3) {}
+    fn net_emit_rotation(&mut self, _slot: usize, _euler_deg: Vec3) {}
+    fn net_emit_scale(&mut self, _slot: usize, _scale: Vec3) {}
+    fn net_emit_transform(&mut self, _slot: usize, _pos: Vec3, _euler_deg: Vec3) {}
+    fn net_emit_vertex_anim(
+        &mut self,
+        _slot: usize,
+        _mode: u32,
+        _speed: f32,
+        _amp: f32,
+        _freq: f32,
+        _morph_weight: f32,
+    ) {
+    }
+    fn net_emit_sprite_anim(
+        &mut self,
+        _slot: usize,
+        _enabled: bool,
+        _start_frame: u32,
+        _frame_count: u32,
+        _fps: f32,
+        _flip_x: bool,
+    ) {
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn net_emit_material(
+        &mut self,
+        _slot: usize,
+        _color: Vec3,
+        _alpha: f32,
+        _metallic: f32,
+        _roughness: f32,
+        _emissive: Vec3,
+    ) {
+    }
+
+    fn log_message(&mut self, _label: &str, _val: &str) {}
+}
+
+pub struct ScriptVm {
+    registers: Vec<Value>,
+}
+
+impl Default for ScriptVm {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ScriptVm {
+    pub fn new() -> Self {
+        Self {
+            registers: vec![Value::default(); 64],
+        }
+    }
+
+    pub fn execute(
+        &mut self,
+        program: &CompiledProgram,
+        event: EventKind,
+        host: &mut dyn EngineScriptHost,
+    ) {
+        let ops = match event {
+            EventKind::OnStart => &program.on_start,
+            EventKind::OnTick => &program.on_tick,
+            EventKind::OnCollision => &program.on_collision,
+            EventKind::OnNetEvent => &program.on_net_event,
+        };
+        if ops.is_empty() {
+            return;
+        }
+        if self.registers.len() < program.register_count {
+            self.registers.resize(program.register_count, Value::default());
+        }
+
+        let mut ip = 0;
+        let mut guard = 0_usize;
+        while ip < ops.len() && guard < 8192 {
+            guard += 1;
+            match &ops[ip] {
+                OpCode::LoadConst { dst, val } => self.registers[*dst as usize] = val.clone(),
+                OpCode::LoadTime { dst } => {
+                    self.registers[*dst as usize] = Value::Float(host.time_sec());
+                }
+                OpCode::LoadDeltaTime { dst } => {
+                    self.registers[*dst as usize] = Value::Float(host.delta_time());
+                }
+                OpCode::GetSceneObject {
+                    dst_slot,
+                    dst_found,
+                    name_reg,
+                } => {
+                    let name = self.registers[*name_reg as usize].as_str();
+                    let (slot, found) = host.get_scene_object(&name);
+                    self.registers[*dst_slot as usize] = Value::Float(slot as f32);
+                    self.registers[*dst_found as usize] = Value::Bool(found);
+                }
+                OpCode::GetEntityCount { dst } => {
+                    self.registers[*dst as usize] = Value::Float(host.get_entity_count() as f32);
+                }
+                OpCode::GetPosition { dst, slot_reg } => {
+                    let slot = self.registers[*slot_reg as usize].as_usize();
+                    self.registers[*dst as usize] = Value::Vec3(host.get_position(slot));
+                }
+                OpCode::GetRotationEuler {
+                    dst_deg,
+                    dst_rad,
+                    slot_reg,
+                } => {
+                    let slot = self.registers[*slot_reg as usize].as_usize();
+                    let (deg, rad) = host.get_rotation_euler(slot);
+                    self.registers[*dst_deg as usize] = Value::Vec3(deg);
+                    self.registers[*dst_rad as usize] = Value::Vec3(rad);
+                }
+                OpCode::GetScale { dst, slot_reg } => {
+                    let slot = self.registers[*slot_reg as usize].as_usize();
+                    self.registers[*dst as usize] = Value::Vec3(host.get_scale(slot));
+                }
+                OpCode::GetCameraPosition { dst } => {
+                    self.registers[*dst as usize] = Value::Vec3(host.get_camera_position());
+                }
+                OpCode::GetSunIntensity { dst } => {
+                    self.registers[*dst as usize] = Value::Float(host.get_sun_intensity());
+                }
+                OpCode::Add { dst, a, b } => {
+                    let va = &self.registers[*a as usize];
+                    let vb = &self.registers[*b as usize];
+                    self.registers[*dst as usize] = match (va, vb) {
+                        (Value::Vec3(x), Value::Vec3(y)) => Value::Vec3(*x + *y),
+                        _ => Value::Float(va.as_f32() + vb.as_f32()),
+                    };
+                }
+                OpCode::Sub { dst, a, b } => {
+                    let va = &self.registers[*a as usize];
+                    let vb = &self.registers[*b as usize];
+                    self.registers[*dst as usize] = match (va, vb) {
+                        (Value::Vec3(x), Value::Vec3(y)) => Value::Vec3(*x - *y),
+                        _ => Value::Float(va.as_f32() - vb.as_f32()),
+                    };
+                }
+                OpCode::Mul { dst, a, b } => {
+                    let va = &self.registers[*a as usize];
+                    let vb = &self.registers[*b as usize];
+                    self.registers[*dst as usize] = match (va, vb) {
+                        (Value::Vec3(v), Value::Float(s)) | (Value::Float(s), Value::Vec3(v)) => {
+                            Value::Vec3(*v * *s)
+                        }
+                        (Value::Vec3(x), Value::Vec3(y)) => Value::Vec3(*x * *y),
+                        _ => Value::Float(va.as_f32() * vb.as_f32()),
+                    };
+                }
+                OpCode::Div { dst, a, b } => {
+                    let va = self.registers[*a as usize].as_f32();
+                    let vb = self.registers[*b as usize].as_f32();
+                    self.registers[*dst as usize] =
+                        Value::Float(if vb.abs() > 1e-6 { va / vb } else { 0.0 });
+                }
+                OpCode::Sin { dst, src } => {
+                    let x = self.registers[*src as usize].as_f32();
+                    self.registers[*dst as usize] = Value::Float(x.sin());
+                }
+                OpCode::Cos { dst, src } => {
+                    let x = self.registers[*src as usize].as_f32();
+                    self.registers[*dst as usize] = Value::Float(x.cos());
+                }
+                OpCode::Abs { dst, src } => {
+                    let x = self.registers[*src as usize].as_f32();
+                    self.registers[*dst as usize] = Value::Float(x.abs());
+                }
+                OpCode::Min { dst, a, b } => {
+                    let va = self.registers[*a as usize].as_f32();
+                    let vb = self.registers[*b as usize].as_f32();
+                    self.registers[*dst as usize] = Value::Float(va.min(vb));
+                }
+                OpCode::Max { dst, a, b } => {
+                    let va = self.registers[*a as usize].as_f32();
+                    let vb = self.registers[*b as usize].as_f32();
+                    self.registers[*dst as usize] = Value::Float(va.max(vb));
+                }
+                OpCode::Clamp { dst, x, min, max } => {
+                    let vx = self.registers[*x as usize].as_f32();
+                    let lo = self.registers[*min as usize].as_f32();
+                    let hi = self.registers[*max as usize].as_f32();
+                    self.registers[*dst as usize] = Value::Float(vx.clamp(lo.min(hi), lo.max(hi)));
+                }
+                OpCode::Lerp { dst, a, b, t } => {
+                    let va = self.registers[*a as usize].as_f32();
+                    let vb = self.registers[*b as usize].as_f32();
+                    let vt = self.registers[*t as usize].as_f32().clamp(0.0, 1.0);
+                    self.registers[*dst as usize] = Value::Float(va + (vb - va) * vt);
+                }
+                OpCode::ComposeVec3 { dst, x, y, z } => {
+                    let vx = self.registers[*x as usize].as_f32();
+                    let vy = self.registers[*y as usize].as_f32();
+                    let vz = self.registers[*z as usize].as_f32();
+                    self.registers[*dst as usize] = Value::Vec3(Vec3::new(vx, vy, vz));
+                }
+                OpCode::SplitVec3 {
+                    dst_x,
+                    dst_y,
+                    dst_z,
+                    src,
+                } => {
+                    let v = self.registers[*src as usize].as_vec3();
+                    self.registers[*dst_x as usize] = Value::Float(v.x);
+                    self.registers[*dst_y as usize] = Value::Float(v.y);
+                    self.registers[*dst_z as usize] = Value::Float(v.z);
+                }
+                OpCode::Dot { dst, a, b } => {
+                    let va = self.registers[*a as usize].as_vec3();
+                    let vb = self.registers[*b as usize].as_vec3();
+                    self.registers[*dst as usize] = Value::Float(va.dot(vb));
+                }
+                OpCode::Cross { dst, a, b } => {
+                    let va = self.registers[*a as usize].as_vec3();
+                    let vb = self.registers[*b as usize].as_vec3();
+                    self.registers[*dst as usize] = Value::Vec3(va.cross(vb));
+                }
+                OpCode::Normalize { dst, src } => {
+                    let v = self.registers[*src as usize].as_vec3();
+                    self.registers[*dst as usize] = Value::Vec3(v.normalize_or_zero());
+                }
+                OpCode::Length { dst, src } => {
+                    let v = self.registers[*src as usize].as_vec3();
+                    self.registers[*dst as usize] = Value::Float(v.length());
+                }
+                OpCode::Distance { dst, a, b } => {
+                    let va = self.registers[*a as usize].as_vec3();
+                    let vb = self.registers[*b as usize].as_vec3();
+                    self.registers[*dst as usize] = Value::Float(va.distance(vb));
+                }
+                OpCode::CmpGt { dst, a, b } => {
+                    let cond =
+                        self.registers[*a as usize].as_f32() > self.registers[*b as usize].as_f32();
+                    self.registers[*dst as usize] = Value::Bool(cond);
+                }
+                OpCode::CmpLt { dst, a, b } => {
+                    let cond =
+                        self.registers[*a as usize].as_f32() < self.registers[*b as usize].as_f32();
+                    self.registers[*dst as usize] = Value::Bool(cond);
+                }
+                OpCode::CmpEq { dst, a, b } => {
+                    let cond = (self.registers[*a as usize].as_f32()
+                        - self.registers[*b as usize].as_f32())
+                    .abs()
+                        < 1e-4;
+                    self.registers[*dst as usize] = Value::Bool(cond);
+                }
+                OpCode::And { dst, a, b } => {
+                    let c =
+                        self.registers[*a as usize].as_bool() && self.registers[*b as usize].as_bool();
+                    self.registers[*dst as usize] = Value::Bool(c);
+                }
+                OpCode::Or { dst, a, b } => {
+                    let c =
+                        self.registers[*a as usize].as_bool() || self.registers[*b as usize].as_bool();
+                    self.registers[*dst as usize] = Value::Bool(c);
+                }
+                OpCode::Not { dst, src } => {
+                    let c = !self.registers[*src as usize].as_bool();
+                    self.registers[*dst as usize] = Value::Bool(c);
+                }
+                OpCode::JumpIfFalse { cond, target_ip } => {
+                    if !self.registers[*cond as usize].as_bool() {
+                        ip = *target_ip;
+                        continue;
+                    }
+                }
+                OpCode::Jump { target_ip } => {
+                    ip = *target_ip;
+                    continue;
+                }
+                OpCode::SetPosition { slot_reg, pos_reg } => {
+                    let slot = self.registers[*slot_reg as usize].as_usize();
+                    let pos = self.registers[*pos_reg as usize].as_vec3();
+                    host.set_position(slot, pos);
+                }
+                OpCode::TranslateEntity {
+                    slot_reg,
+                    delta_reg,
+                } => {
+                    let slot = self.registers[*slot_reg as usize].as_usize();
+                    let delta = self.registers[*delta_reg as usize].as_vec3();
+                    host.translate_entity(slot, delta);
+                }
+                OpCode::RotateEntity {
+                    slot_reg,
+                    axis_reg,
+                    angle_reg,
+                } => {
+                    let slot = self.registers[*slot_reg as usize].as_usize();
+                    let axis = self.registers[*axis_reg as usize].as_vec3();
+                    let angle = self.registers[*angle_reg as usize].as_f32();
+                    host.rotate_entity(slot, axis, angle);
+                }
+                OpCode::SetRotationEuler { slot_reg, deg_reg } => {
+                    let slot = self.registers[*slot_reg as usize].as_usize();
+                    let deg = self.registers[*deg_reg as usize].as_vec3();
+                    host.set_rotation_euler(slot, deg);
+                }
+                OpCode::RotateEuler {
+                    slot_reg,
+                    delta_deg_reg,
+                } => {
+                    let slot = self.registers[*slot_reg as usize].as_usize();
+                    let delta_deg = self.registers[*delta_deg_reg as usize].as_vec3();
+                    host.rotate_euler(slot, delta_deg);
+                }
+                OpCode::LookAt {
+                    slot_reg,
+                    target_reg,
+                } => {
+                    let slot = self.registers[*slot_reg as usize].as_usize();
+                    let target = self.registers[*target_reg as usize].as_vec3();
+                    host.look_at(slot, target);
+                }
+                OpCode::SetScale {
+                    slot_reg,
+                    scale_reg,
+                } => {
+                    let slot = self.registers[*slot_reg as usize].as_usize();
+                    let scale = self.registers[*scale_reg as usize].as_vec3();
+                    host.set_scale(slot, scale);
+                }
+                OpCode::ScaleEntity {
+                    slot_reg,
+                    factor_reg,
+                } => {
+                    let slot = self.registers[*slot_reg as usize].as_usize();
+                    let factor = self.registers[*factor_reg as usize].as_vec3();
+                    host.scale_entity(slot, factor);
+                }
+                OpCode::AddScale {
+                    slot_reg,
+                    delta_reg,
+                } => {
+                    let slot = self.registers[*slot_reg as usize].as_usize();
+                    let delta = self.registers[*delta_reg as usize].as_vec3();
+                    host.add_scale(slot, delta);
+                }
+                OpCode::DespawnEntity { slot_reg } => {
+                    let slot = self.registers[*slot_reg as usize].as_usize();
+                    host.despawn_entity(slot);
+                }
+                OpCode::AddMesh {
+                    dst_slot,
+                    name_reg,
+                    source_reg,
+                    pos_reg,
+                    rot_deg_reg,
+                    scale_reg,
+                    color_reg,
+                    metallic_reg,
+                    roughness_reg,
+                } => {
+                    let name = self.registers[*name_reg as usize].as_str();
+                    let source = self.registers[*source_reg as usize].as_str();
+                    let pos = self.registers[*pos_reg as usize].as_vec3();
+                    let rot_deg = self.registers[*rot_deg_reg as usize].as_vec3();
+                    let scale = self.registers[*scale_reg as usize].as_vec3();
+                    let color = self.registers[*color_reg as usize].as_vec3();
+                    let metallic = self.registers[*metallic_reg as usize].as_f32();
+                    let roughness = self.registers[*roughness_reg as usize].as_f32();
+                    let slot = host.add_mesh(
+                        &name, &source, pos, rot_deg, scale, color, metallic, roughness,
+                    );
+                    self.registers[*dst_slot as usize] = Value::Float(slot as f32);
+                }
+                OpCode::AddGlb {
+                    dst_slot,
+                    path_reg,
+                    name_reg,
+                    pos_reg,
+                    rot_deg_reg,
+                    scale_reg,
+                } => {
+                    let path = self.registers[*path_reg as usize].as_str();
+                    let name = self.registers[*name_reg as usize].as_str();
+                    let pos = self.registers[*pos_reg as usize].as_vec3();
+                    let rot_deg = self.registers[*rot_deg_reg as usize].as_vec3();
+                    let scale = self.registers[*scale_reg as usize].as_vec3();
+                    let slot = host.add_glb(&path, &name, pos, rot_deg, scale);
+                    self.registers[*dst_slot as usize] = Value::Float(slot as f32);
+                }
+                OpCode::AddJsonTerrain {
+                    dst_slot,
+                    path_reg,
+                    pos_reg,
+                    convex_hull_reg,
+                } => {
+                    let path = self.registers[*path_reg as usize].as_str();
+                    let pos = self.registers[*pos_reg as usize].as_vec3();
+                    let hull = self.registers[*convex_hull_reg as usize].as_bool();
+                    let slot = host.add_json_terrain(&path, pos, hull);
+                    self.registers[*dst_slot as usize] = Value::Float(slot as f32);
+                }
+                OpCode::AddVolumetricLight {
+                    kind_reg,
+                    pos_reg,
+                    dir_reg,
+                    color_reg,
+                    intensity_reg,
+                    range_reg,
+                    scatter_reg,
+                    shadows_reg,
+                } => {
+                    let kind = self.registers[*kind_reg as usize].as_usize() as u32;
+                    let pos = self.registers[*pos_reg as usize].as_vec3();
+                    let dir = self.registers[*dir_reg as usize].as_vec3();
+                    let color = self.registers[*color_reg as usize].as_vec3();
+                    let intensity = self.registers[*intensity_reg as usize].as_f32();
+                    let range = self.registers[*range_reg as usize].as_f32();
+                    let scatter = self.registers[*scatter_reg as usize].as_f32();
+                    let shadows = self.registers[*shadows_reg as usize].as_bool();
+                    host.add_volumetric_light(
+                        kind, pos, dir, color, intensity, range, scatter, shadows,
+                    );
+                }
+                OpCode::AddReflectionProbe {
+                    pos_reg,
+                    extents_reg,
+                    intensity_reg,
+                    parallax_reg,
+                } => {
+                    let pos = self.registers[*pos_reg as usize].as_vec3();
+                    let extents = self.registers[*extents_reg as usize].as_vec3();
+                    let intensity = self.registers[*intensity_reg as usize].as_f32();
+                    let parallax = self.registers[*parallax_reg as usize].as_bool();
+                    host.add_reflection_probe(pos, extents, intensity, parallax);
+                }
+                OpCode::SetVertexAnim {
+                    slot_reg,
+                    mode_reg,
+                    speed_reg,
+                    amp_reg,
+                    freq_reg,
+                } => {
+                    let slot = self.registers[*slot_reg as usize].as_usize();
+                    let mode = self.registers[*mode_reg as usize].as_usize() as u32;
+                    let speed = self.registers[*speed_reg as usize].as_f32();
+                    let amp = self.registers[*amp_reg as usize].as_f32();
+                    let freq = self.registers[*freq_reg as usize].as_f32();
+                    host.set_vertex_anim(slot, mode, speed, amp, freq);
+                }
+                OpCode::SetMorphWeight {
+                    slot_reg,
+                    weight_reg,
+                } => {
+                    let slot = self.registers[*slot_reg as usize].as_usize();
+                    let w = self.registers[*weight_reg as usize].as_f32();
+                    host.set_morph_weight(slot, w);
+                }
+                OpCode::ApplyImpulse {
+                    slot_reg,
+                    impulse_reg,
+                } => {
+                    let slot = self.registers[*slot_reg as usize].as_usize();
+                    let imp = self.registers[*impulse_reg as usize].as_vec3();
+                    host.apply_impulse(slot, imp);
+                }
+                OpCode::AddConvexHullCollider {
+                    slot_reg,
+                    motion_reg,
+                    mass_reg,
+                    restitution_reg,
+                } => {
+                    let slot = self.registers[*slot_reg as usize].as_usize();
+                    let motion = self.registers[*motion_reg as usize].as_usize() as u32;
+                    let mass = self.registers[*mass_reg as usize].as_f32();
+                    let rest = self.registers[*restitution_reg as usize].as_f32();
+                    host.add_convex_hull_collider(slot, motion, mass, rest);
+                }
+                OpCode::PhysicsSwitchToKinematic { slot_reg } => {
+                    let slot = self.registers[*slot_reg as usize].as_usize();
+                    host.physics_switch_to_kinematic(slot);
+                }
+                OpCode::PhysicsSwitchToRigidbody { slot_reg } => {
+                    let slot = self.registers[*slot_reg as usize].as_usize();
+                    host.physics_switch_to_rigidbody(slot);
+                }
+                OpCode::PhysicsSwitchToStatic { slot_reg } => {
+                    let slot = self.registers[*slot_reg as usize].as_usize();
+                    host.physics_switch_to_static(slot);
+                }
+                OpCode::PhysicsMoveKinematic {
+                    slot_reg,
+                    pos_reg,
+                    euler_deg_reg,
+                } => {
+                    let slot = self.registers[*slot_reg as usize].as_usize();
+                    let pos = self.registers[*pos_reg as usize].as_vec3();
+                    let euler_deg = self.registers[*euler_deg_reg as usize].as_vec3();
+                    host.physics_move_kinematic(slot, pos, euler_deg);
+                }
+                OpCode::PhysicsGetMotion {
+                    dst_motion,
+                    dst_is_kinematic,
+                    dst_is_rigidbody,
+                    slot_reg,
+                } => {
+                    let slot = self.registers[*slot_reg as usize].as_usize();
+                    let (m, is_kin, is_rb) = host.physics_get_motion(slot);
+                    self.registers[*dst_motion as usize] = Value::Float(m as f32);
+                    self.registers[*dst_is_kinematic as usize] = Value::Bool(is_kin);
+                    self.registers[*dst_is_rigidbody as usize] = Value::Bool(is_rb);
+                }
+                OpCode::AddKinematicBox {
+                    slot_reg,
+                    role_reg,
+                    half_extents_reg,
+                } => {
+                    let slot = self.registers[*slot_reg as usize].as_usize();
+                    let role = self.registers[*role_reg as usize].as_usize() as u32;
+                    let half = self.registers[*half_extents_reg as usize].as_vec3();
+                    host.add_kinematic_box(slot, role, half);
+                }
+                OpCode::KinematicMoveAndSlide {
+                    dst_grounded,
+                    dst_hit_wall,
+                    slot_reg,
+                    delta_reg,
+                } => {
+                    let slot = self.registers[*slot_reg as usize].as_usize();
+                    let delta = self.registers[*delta_reg as usize].as_vec3();
+                    let (grounded, hit_wall) = host.kinematic_move_and_slide(slot, delta);
+                    self.registers[*dst_grounded as usize] = Value::Bool(grounded);
+                    self.registers[*dst_hit_wall as usize] = Value::Bool(hit_wall);
+                }
+                OpCode::KinematicRaycast {
+                    dst_hit,
+                    dst_dist,
+                    dst_point,
+                    origin_reg,
+                    dir_reg,
+                    max_dist_reg,
+                } => {
+                    let origin = self.registers[*origin_reg as usize].as_vec3();
+                    let dir = self.registers[*dir_reg as usize].as_vec3();
+                    let max_dist = self.registers[*max_dist_reg as usize].as_f32();
+                    let (hit, dist, point) = host.kinematic_raycast(origin, dir, max_dist);
+                    self.registers[*dst_hit as usize] = Value::Bool(hit);
+                    self.registers[*dst_dist as usize] = Value::Float(dist);
+                    self.registers[*dst_point as usize] = Value::Vec3(point);
+                }
+                OpCode::KinematicOverlapCheck {
+                    dst_hit,
+                    dst_count,
+                    center_reg,
+                    half_extents_reg,
+                    mask_reg,
+                } => {
+                    let center = self.registers[*center_reg as usize].as_vec3();
+                    let half = self.registers[*half_extents_reg as usize].as_vec3();
+                    let mask = self.registers[*mask_reg as usize].as_usize() as u32;
+                    let (hit, count) = host.kinematic_overlap_check(center, half, mask);
+                    self.registers[*dst_hit as usize] = Value::Bool(hit);
+                    self.registers[*dst_count as usize] = Value::Float(count as f32);
+                }
+                OpCode::SetMaterial {
+                    slot_reg,
+                    color_reg,
+                    alpha_reg,
+                    metallic_reg,
+                    roughness_reg,
+                    emissive_reg,
+                } => {
+                    let slot = self.registers[*slot_reg as usize].as_usize();
+                    let color = self.registers[*color_reg as usize].as_vec3();
+                    let alpha = self.registers[*alpha_reg as usize].as_f32();
+                    let metallic = self.registers[*metallic_reg as usize].as_f32();
+                    let roughness = self.registers[*roughness_reg as usize].as_f32();
+                    let emissive = self.registers[*emissive_reg as usize].as_vec3();
+                    host.set_material(slot, color, alpha, metallic, roughness, emissive);
+                }
+                OpCode::AttachMorphTarget {
+                    slot_reg,
+                    target_shape_reg,
+                } => {
+                    let slot = self.registers[*slot_reg as usize].as_usize();
+                    let shape = self.registers[*target_shape_reg as usize].as_str();
+                    host.attach_morph_target(slot, &shape);
+                }
+                OpCode::SetCameraMode {
+                    mode_reg,
+                    ortho_height_reg,
+                } => {
+                    let mode = self.registers[*mode_reg as usize].as_usize() as u32;
+                    let ortho_h = self.registers[*ortho_height_reg as usize].as_f32();
+                    host.set_camera_mode(mode, ortho_h);
+                }
+                OpCode::SetSpriteAnim {
+                    slot_reg,
+                    enabled_reg,
+                    cols_reg,
+                    rows_reg,
+                    start_frame_reg,
+                    frame_count_reg,
+                    fps_reg,
+                    flip_x_reg,
+                    billboard_y_reg,
+                } => {
+                    let slot = self.registers[*slot_reg as usize].as_usize();
+                    let enabled = self.registers[*enabled_reg as usize].as_bool();
+                    let cols = self.registers[*cols_reg as usize].as_usize() as u32;
+                    let rows = self.registers[*rows_reg as usize].as_usize() as u32;
+                    let start_frame = self.registers[*start_frame_reg as usize].as_usize() as u32;
+                    let frame_count = self.registers[*frame_count_reg as usize].as_usize() as u32;
+                    let fps = self.registers[*fps_reg as usize].as_f32();
+                    let flip_x = self.registers[*flip_x_reg as usize].as_bool();
+                    let billboard_y = self.registers[*billboard_y_reg as usize].as_bool();
+                    host.set_sprite_anim(
+                        slot,
+                        enabled,
+                        cols,
+                        rows,
+                        start_frame,
+                        frame_count,
+                        fps,
+                        flip_x,
+                        billboard_y,
+                    );
+                }
+                OpCode::AddHZB { enabled_reg } => {
+                    host.set_hiz_enabled(self.registers[*enabled_reg as usize].as_bool());
+                }
+                OpCode::AddBloom {
+                    enabled_reg,
+                    strength_reg,
+                } => {
+                    let en = self.registers[*enabled_reg as usize].as_bool();
+                    let strength = self.registers[*strength_reg as usize].as_f32();
+                    host.set_bloom_enabled(en, strength);
+                }
+                OpCode::AddSSR { enabled_reg } => {
+                    host.set_ssr_enabled(self.registers[*enabled_reg as usize].as_bool());
+                }
+                OpCode::AddContactShadows { enabled_reg } => {
+                    host.set_contact_shadows_enabled(
+                        self.registers[*enabled_reg as usize].as_bool(),
+                    );
+                }
+                OpCode::AddPlanarWater {
+                    enabled_reg,
+                    height_reg,
+                    speed_reg,
+                } => {
+                    let en = self.registers[*enabled_reg as usize].as_bool();
+                    let h = self.registers[*height_reg as usize].as_f32();
+                    let s = self.registers[*speed_reg as usize].as_f32();
+                    host.set_planar_water(en, h, s);
+                }
+                OpCode::SetCullMode { meshlet64_reg } => {
+                    host.set_cull_meshlet64(self.registers[*meshlet64_reg as usize].as_bool());
+                }
+                OpCode::SetLightIntensity { intensity_reg } => {
+                    host.set_sun_intensity(self.registers[*intensity_reg as usize].as_f32());
+                }
+                OpCode::SetPcssSoftness { softness_reg } => {
+                    host.set_pcss_softness(self.registers[*softness_reg as usize].as_f32());
+                }
+                OpCode::SetWaterHeight { height_reg } => {
+                    host.set_water_height(self.registers[*height_reg as usize].as_f32());
+                }
+                OpCode::SetWaterWaveSpeed { speed_reg } => {
+                    host.set_water_wave_speed(self.registers[*speed_reg as usize].as_f32());
+                }
+                OpCode::SetBloomStrength { strength_reg } => {
+                    host.set_bloom_strength(self.registers[*strength_reg as usize].as_f32());
+                }
+                OpCode::SetExposure { exposure_reg } => {
+                    host.set_exposure(self.registers[*exposure_reg as usize].as_f32());
+                }
+                OpCode::SetCameraFov { fov_deg_reg } => {
+                    host.set_camera_fov(self.registers[*fov_deg_reg as usize].as_f32());
+                }
+                OpCode::SendImpulseRpc {
+                    slot_reg,
+                    impulse_reg,
+                } => {
+                    let slot = self.registers[*slot_reg as usize].as_usize();
+                    let imp = self.registers[*impulse_reg as usize].as_vec3();
+                    host.send_impulse_rpc(slot, imp);
+                }
+                OpCode::NetConnect { url_reg, room_reg } => {
+                    let url = self.registers[*url_reg as usize].as_str();
+                    let room = self.registers[*room_reg as usize].as_str();
+                    host.net_connect(&url, &room);
+                }
+                OpCode::NetGetPeers {
+                    dst_peers,
+                    dst_connected,
+                } => {
+                    let (peers, connected) = host.net_get_peers();
+                    self.registers[*dst_peers as usize] = Value::Float(peers as f32);
+                    self.registers[*dst_connected as usize] = Value::Bool(connected);
+                }
+                OpCode::NetActivateFullPosRot {
+                    slot_reg,
+                    enabled_reg,
+                    rate_hz_reg,
+                } => {
+                    let slot = self.registers[*slot_reg as usize].as_usize();
+                    let enabled = self.registers[*enabled_reg as usize].as_bool();
+                    let rate_hz = self.registers[*rate_hz_reg as usize].as_f32();
+                    host.net_activate_full_pos_rot(slot, enabled, rate_hz);
+                }
+                OpCode::NetSetEntitySync {
+                    slot_reg,
+                    pos_reg,
+                    rot_reg,
+                    scale_reg,
+                    anim_reg,
+                    sprite_reg,
+                    material_reg,
+                    rate_hz_reg,
+                } => {
+                    let slot = self.registers[*slot_reg as usize].as_usize();
+                    let pos = self.registers[*pos_reg as usize].as_bool();
+                    let rot = self.registers[*rot_reg as usize].as_bool();
+                    let scale = self.registers[*scale_reg as usize].as_bool();
+                    let anim = self.registers[*anim_reg as usize].as_bool();
+                    let sprite = self.registers[*sprite_reg as usize].as_bool();
+                    let material = self.registers[*material_reg as usize].as_bool();
+                    let rate_hz = self.registers[*rate_hz_reg as usize].as_f32();
+                    host.net_set_entity_sync(
+                        slot, pos, rot, scale, anim, sprite, material, rate_hz,
+                    );
+                }
+                OpCode::NetEmitPosition { slot_reg, pos_reg } => {
+                    let slot = self.registers[*slot_reg as usize].as_usize();
+                    let pos = self.registers[*pos_reg as usize].as_vec3();
+                    host.net_emit_position(slot, pos);
+                }
+                OpCode::NetEmitRotation {
+                    slot_reg,
+                    euler_deg_reg,
+                } => {
+                    let slot = self.registers[*slot_reg as usize].as_usize();
+                    let deg = self.registers[*euler_deg_reg as usize].as_vec3();
+                    host.net_emit_rotation(slot, deg);
+                }
+                OpCode::NetEmitScale {
+                    slot_reg,
+                    scale_reg,
+                } => {
+                    let slot = self.registers[*slot_reg as usize].as_usize();
+                    let scale = self.registers[*scale_reg as usize].as_vec3();
+                    host.net_emit_scale(slot, scale);
+                }
+                OpCode::NetEmitTransform {
+                    slot_reg,
+                    pos_reg,
+                    euler_deg_reg,
+                } => {
+                    let slot = self.registers[*slot_reg as usize].as_usize();
+                    let pos = self.registers[*pos_reg as usize].as_vec3();
+                    let deg = self.registers[*euler_deg_reg as usize].as_vec3();
+                    host.net_emit_transform(slot, pos, deg);
+                }
+                OpCode::NetEmitVertexAnim {
+                    slot_reg,
+                    mode_reg,
+                    speed_reg,
+                    amp_reg,
+                    freq_reg,
+                    morph_weight_reg,
+                } => {
+                    let slot = self.registers[*slot_reg as usize].as_usize();
+                    let mode = self.registers[*mode_reg as usize].as_usize() as u32;
+                    let speed = self.registers[*speed_reg as usize].as_f32();
+                    let amp = self.registers[*amp_reg as usize].as_f32();
+                    let freq = self.registers[*freq_reg as usize].as_f32();
+                    let weight = self.registers[*morph_weight_reg as usize].as_f32();
+                    host.net_emit_vertex_anim(slot, mode, speed, amp, freq, weight);
+                }
+                OpCode::NetEmitSpriteAnim {
+                    slot_reg,
+                    enabled_reg,
+                    start_frame_reg,
+                    frame_count_reg,
+                    fps_reg,
+                    flip_x_reg,
+                } => {
+                    let slot = self.registers[*slot_reg as usize].as_usize();
+                    let enabled = self.registers[*enabled_reg as usize].as_bool();
+                    let start = self.registers[*start_frame_reg as usize].as_usize() as u32;
+                    let count = self.registers[*frame_count_reg as usize].as_usize() as u32;
+                    let fps = self.registers[*fps_reg as usize].as_f32();
+                    let flip_x = self.registers[*flip_x_reg as usize].as_bool();
+                    host.net_emit_sprite_anim(slot, enabled, start, count, fps, flip_x);
+                }
+                OpCode::NetEmitMaterial {
+                    slot_reg,
+                    color_reg,
+                    alpha_reg,
+                    metallic_reg,
+                    roughness_reg,
+                    emissive_reg,
+                } => {
+                    let slot = self.registers[*slot_reg as usize].as_usize();
+                    let color = self.registers[*color_reg as usize].as_vec3();
+                    let alpha = self.registers[*alpha_reg as usize].as_f32();
+                    let metallic = self.registers[*metallic_reg as usize].as_f32();
+                    let roughness = self.registers[*roughness_reg as usize].as_f32();
+                    let emissive = self.registers[*emissive_reg as usize].as_vec3();
+                    host.net_emit_material(slot, color, alpha, metallic, roughness, emissive);
+                }
+                OpCode::PrintLog { msg_reg, val_reg } => {
+                    let label = self.registers[*msg_reg as usize].as_str();
+                    let val = self.registers[*val_reg as usize].as_str();
+                    host.log_message(&label, &val);
+                }
+                OpCode::Halt => break,
+            }
+            ip += 1;
+        }
+    }
+}
