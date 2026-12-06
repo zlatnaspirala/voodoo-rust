@@ -426,7 +426,6 @@ fn draw_graph_nodes<K>(
             node_rect,
             6.0,
             Stroke::new(1.2, Color32::from_rgb(70, 82, 108)),
-            egui::StrokeKind::Inside,
         );
         painter.rect_filled(header_rect, 6.0, Color32::from_rgb(44, 62, 92));
         painter.text(
