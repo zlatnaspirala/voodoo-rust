@@ -304,14 +304,15 @@ impl ReflectionPass {
             return;
         }
         // Clear planar reflection buffer with horizon sky gradient until mirrored pass populates it
+        let clear_attachments = [ColorAttachment {
+            view: self.planar_view,
+            load: LoadOp::Clear([0.24, 0.36, 0.56, 1.0]),
+            store: true,
+        }];
         {
             let _rp = encoder.begin_render_pass(&RenderPassDescriptor {
                 label: "PlanarWaterClear",
-                color_attachments: &[ColorAttachment {
-                    view: self.planar_view,
-                    load: LoadOp::Clear([0.24, 0.36, 0.56, 1.0]),
-                    store: true,
-                }],
+                color_attachments: &clear_attachments,
                 depth_attachment: None,
             });
         }
@@ -364,14 +365,15 @@ impl ReflectionPass {
             ],
         );
 
+        let water_attachments = [ColorAttachment {
+            view: target_hdr_view,
+            load: LoadOp::Load,
+            store: true,
+        }];
         {
             let mut rp = encoder.begin_render_pass(&RenderPassDescriptor {
                 label: "WaterPlanarPass",
-                color_attachments: &[ColorAttachment {
-                    view: target_hdr_view,
-                    load: LoadOp::Load,
-                    store: true,
-                }],
+                color_attachments: &water_attachments,
                 depth_attachment: Some(DepthAttachment {
                     view: depth_view,
                     depth_load: LoadOp::Load,
