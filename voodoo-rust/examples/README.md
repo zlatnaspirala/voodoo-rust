@@ -1,4 +1,4 @@
-# Voodoo Engine — Examples & Demos
+# Voodoo Rust — Examples & Demos
 
 Single-source Rust WebGPU examples that compile natively (Linux/macOS/Windows/Android/iOS) and to WebAssembly via Emscripten (`wasm32-unknown-emscripten` + `emdawnwebgpu`).
 

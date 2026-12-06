@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowRight, ChevronDown, ChevronRight, Search } from 'lucide-react';
+import { ArrowRight, ChevronDown, ChevronRight, Download, Search } from 'lucide-react';
 import { CRATE_SECTIONS, PLATFORM_BUILDS, type PlatformBuildSpec } from '../data/apiDocsData';
 import {
   CRATE_OVERVIEW,
@@ -7,6 +7,7 @@ import {
   INSTALL_GUIDES,
   NETWORK_SIGNALS,
   RHI_TIER_MATRIX,
+  WINDOWS_INSTALL_BAT,
   type DocPageId,
   type InstallGuideSection,
 } from '../data/docsPagesData';
@@ -15,8 +16,8 @@ import { CodeBlock } from './CodeBlock';
 import { NodeCatalogTable } from './NodeCatalogTable';
 import { TerrainSchemaPlayground } from './TerrainSchemaPlayground';
 
-const QUICKSTART_RUN = `git clone https://github.com/your-org/voodoo-engine.git
-cd voodoo-engine
+const QUICKSTART_RUN = `git clone https://github.com/your-org/voodoo-rust.git
+cd voodoo-rust
 cargo run -p voodoo-editor --release`;
 
 const PHYSICS_SWITCH_SNIPPET = `use voodoo_physics::world::{BodyDesc, MotionType, PhysicsWorld};
@@ -59,6 +60,8 @@ export function GeneralOverviewPage({ onNavigate }: PageNavProps) {
     <div className="space-y-6 sm:space-y-8">
       <div className="rounded-lg border border-zinc-200 dark:border-emerald-950/70 bg-white dark:bg-[#0b120d] p-4 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-emerald-700 dark:text-emerald-400">
+          <span>ALIAS: voodoo</span>
+          <span aria-hidden="true">/</span>
           <span>RUST EDITION 2024</span>
           <span aria-hidden="true">/</span>
           <span>11 CRATES</span>
@@ -67,11 +70,11 @@ export function GeneralOverviewPage({ onNavigate }: PageNavProps) {
         </div>
 
         <h1 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
-          Voodoo Engine — Architecture &amp; Systems Manual
+          Voodoo Rust — Architecture &amp; Systems Manual
         </h1>
 
         <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-300 leading-relaxed max-w-3xl">
-          Single-source pure-Rust 3D scene graph, core non-physics <span className="font-mono text-emerald-700 dark:text-emerald-400">kinematicCustomSystem</span> AABB solver, dual-backend RHI (Vulkan/DX12/Metal/GLES3 + Emscripten WebGPU with WebGL 2.0 Android TV fallback), GPU-driven Forward+ PBR, Jolt Physics + XPBD softbodies, register Visual Script VM, and WebRTC DataChannel replication.
+          General project name <strong>Voodoo Rust</strong> (crate &amp; CLI alias <span className="font-mono text-emerald-700 dark:text-emerald-400">voodoo</span>): single-source pure-Rust 3D scene graph, core non-physics <span className="font-mono text-emerald-700 dark:text-emerald-400">kinematicCustomSystem</span> AABB solver, dual-backend RHI (Vulkan/DX12/Metal/GLES3 + Emscripten WebGPU with WebGL 2.0 Android TV fallback), GPU-driven Forward+ PBR, Jolt Physics + XPBD softbodies, register Visual Script VM, and WebRTC DataChannel replication.
         </p>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 border border-zinc-200 dark:border-emerald-950/80 rounded divide-y sm:divide-y-0 sm:divide-x divide-zinc-200 dark:divide-emerald-950/70 bg-zinc-50 dark:bg-[#070b08]">
@@ -215,6 +218,7 @@ export function GeneralOverviewPage({ onNavigate }: PageNavProps) {
 
 export function InstallRequirementsPage() {
   const [groupFilter, setGroupFilter] = useState<'All' | InstallGuideSection['group']>('All');
+  const [showBatSource, setShowBatSource] = useState<boolean>(false);
 
   const visibleGuides = useMemo(
     () =>
@@ -226,6 +230,7 @@ export function InstallRequirementsPage() {
 
   const groups: Array<'All' | InstallGuideSection['group']> = [
     'All',
+    'Auto Batch (.bat)',
     'Base',
     'Desktop',
     'WebAssembly',
@@ -233,8 +238,60 @@ export function InstallRequirementsPage() {
     'Optional C++ Physics',
   ];
 
+  const handleDownloadBat = () => {
+    const blob = new Blob([WINDOWS_INSTALL_BAT.replace(/\n/g, '\r\n')], {
+      type: 'application/x-bat;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'install_all.bat';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="space-y-5 sm:space-y-6">
+      <div className="rounded-lg border border-emerald-500/40 dark:border-emerald-500/35 bg-emerald-50/70 dark:bg-[#0b170f] p-4 sm:p-5 space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div className="text-[11px] font-mono text-emerald-700 dark:text-emerald-400">
+              BONUS INSTALLER · WINDOWS BATCH (.BAT)
+            </div>
+            <h2 className="font-display text-base sm:text-lg font-semibold text-zinc-900 dark:text-zinc-100 mt-0.5">
+              Automatic Environment Setup (<span className="font-mono">install_all.bat</span>)
+            </h2>
+            <p className="text-xs text-zinc-600 dark:text-zinc-300 mt-1">
+              Auto-installs Git, CMake, Python 3, VS 2022 C++ Build Tools, Rustup + Edition 2024, Emscripten SDK, and builds JoltPhysics C++ via <span className="font-mono">winget</span>.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleDownloadBat}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-mono font-semibold rounded border border-emerald-600 bg-emerald-600 hover:bg-emerald-700 text-white dark:border-emerald-500 dark:bg-emerald-500 dark:text-zinc-950 dark:hover:bg-emerald-400 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Download install_all.bat</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowBatSource((v) => !v)}
+              className="px-3 py-2 text-xs font-mono rounded border border-zinc-300 dark:border-emerald-900/70 bg-white dark:bg-[#070b08] text-zinc-800 dark:text-emerald-300 hover:bg-zinc-100 dark:hover:bg-emerald-950/30 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              {showBatSource ? 'Hide .bat Source' : 'Inspect .bat Script'}
+            </button>
+          </div>
+        </div>
+
+        {showBatSource && (
+          <CodeBlock code={WINDOWS_INSTALL_BAT} label="batch · scripts/install_all.bat" />
+        )}
+      </div>
+
       <div className="flex flex-wrap gap-1.5">
         {groups.map((grp) => {
           const active = grp === groupFilter;

@@ -28,7 +28,7 @@ pub struct WinitAppRunner {
 
 impl Default for WinitAppRunner {
     fn default() -> Self {
-        Self::new("Voodoo Engine — Rust WebGPU", |rhi| {
+        Self::new("Voodoo Rust — Rust WebGPU", |rhi| {
             VoodooEditorApp::new(rhi)
         })
     }
@@ -246,7 +246,7 @@ pub fn run_standard_with_setup<F>(setup: F)
 where
     F: FnOnce(&mut dyn RhiDevice) -> VoodooEditorApp + 'static,
 {
-    run_with_title_and_setup("Voodoo Engine — Rust WebGPU", setup);
+    run_with_title_and_setup("Voodoo Rust — Rust WebGPU", setup);
 }
 
 pub fn run_with_title_and_setup<F>(title: impl Into<String>, setup: F)

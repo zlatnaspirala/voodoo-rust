@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Build Voodoo Engine for Raspberry Pi (Pi 5, Pi 4, Pi 3, Zero 2 W)
+# Build Voodoo Rust for Raspberry Pi (Pi 5, Pi 4, Pi 3, Zero 2 W)
 # Automatically uses Mesa V3DV Vulkan 1.2 (Tier 2 Indirect) on Pi 4/5 or falls back
 # to OpenGL ES 3.0 (Tier 3 Compat) on VC4 / headless EGL drivers.
 

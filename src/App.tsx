@@ -92,7 +92,7 @@ export default function App() {
               className="inline-flex items-center gap-2 font-display font-bold text-sm sm:text-base tracking-tight text-zinc-900 dark:text-emerald-400 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Terminal className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-              <span>VOODOO ENGINE</span>
+              <span>VOODOO RUST</span>
             </button>
           </div>
 
@@ -283,7 +283,7 @@ export default function App() {
           </nav>
 
           <footer className="pt-4 pb-6 border-t border-zinc-200/70 dark:border-emerald-950/50 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-[11px] font-mono text-zinc-500 dark:text-zinc-400">
-            <span>Voodoo Engine · Pure-Rust WebGPU Documentation</span>
+            <span>Voodoo Rust (alias: voodoo) · Pure-Rust WebGPU Documentation</span>
             <div className="flex flex-wrap items-center gap-4">
               <button type="button" onClick={() => navigateTo('general')} className="hover:text-emerald-400 cursor-pointer">
                 General

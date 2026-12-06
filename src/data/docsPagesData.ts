@@ -19,7 +19,7 @@ export interface DocPageMeta {
 
 export interface InstallGuideSection {
   id: string;
-  group: 'Base' | 'Desktop' | 'WebAssembly' | 'Mobile & SBC' | 'Optional C++ Physics';
+  group: 'Auto Batch (.bat)' | 'Base' | 'Desktop' | 'WebAssembly' | 'Mobile & SBC' | 'Optional C++ Physics';
   title: string;
   target: string;
   summary: string;
@@ -189,7 +189,73 @@ export const CRATE_OVERVIEW: CrateOverviewEntry[] = [
   },
 ];
 
+export const WINDOWS_INSTALL_BAT = `@echo off
+setlocal enabledelayedexpansion
+:: Voodoo Rust (alias: voodoo) - Windows Automatic Dependency Installer (.bat)
+:: Usage: install_all.bat [--all | --minimal]
+
+set "MODE=ASK"
+if /I "%~1"=="--all" set "MODE=ALL"
+if /I "%~1"=="--minimal" set "MODE=MINIMAL"
+
+if "%MODE%"=="ASK" (
+    echo   [1] Full Stack (Git, Rust, VS C++ Build Tools, CMake, Python, Emscripten, JoltPhysics)
+    echo   [2] Core Desktop Only (Git, Rust 1.85+, VS C++ Build Tools, CMake)
+    set /p "CHOICE=Enter 1 or 2 [default 1]: "
+    if "!CHOICE!"=="2" ( set "MODE=MINIMAL" ) else ( set "MODE=ALL" )
+)
+
+where winget >nul 2>&1 || (echo winget missing & exit /b 1)
+where git >nul 2>&1 || winget install --id Git.Git -e --source winget --accept-package-agreements --accept-source-agreements
+where cmake >nul 2>&1 || winget install --id Kitware.CMake -e --source winget --accept-package-agreements --accept-source-agreements
+where python >nul 2>&1 || winget install --id Python.Python.3.12 -e --source winget --accept-package-agreements --accept-source-agreements
+
+if not exist "%ProgramFiles(x86)%\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Auxiliary\\Build\\vcvars64.bat" (
+    winget install --id Microsoft.VisualStudio.2022.BuildTools -e --source winget --accept-package-agreements --accept-source-agreements --override "--quiet --wait --norestart --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+)
+
+where rustup >nul 2>&1 || winget install --id Rustlang.Rustup -e --source winget --accept-package-agreements --accept-source-agreements
+set "PATH=%USERPROFILE%\\.cargo\\bin;%PATH%"
+call rustup default stable
+call rustup update stable
+call rustup target add wasm32-unknown-emscripten aarch64-linux-android
+
+if /I "%MODE%"=="MINIMAL" goto :DONE
+
+if not exist "%USERPROFILE%\\emsdk\\emsdk.bat" git clone https://github.com/emscripten-core/emsdk.git "%USERPROFILE%\\emsdk"
+pushd "%USERPROFILE%\\emsdk" && call emsdk.bat install latest && call emsdk.bat activate latest && popd
+
+if not exist "%USERPROFILE%\\JoltPhysics\\Build\\CMakeLists.txt" git clone https://github.com/jrouwe/JoltPhysics.git "%USERPROFILE%\\JoltPhysics"
+cmake -S "%USERPROFILE%\\JoltPhysics\\Build" -B "%USERPROFILE%\\JoltPhysics\\Build\\out" -DCMAKE_BUILD_TYPE=Release -DCROSS_PLATFORM_DETERMINISTIC=ON -DENABLE_ALL_WARNINGS=OFF
+cmake --build "%USERPROFILE%\\JoltPhysics\\Build\\out" --config Release -j
+setx JOLT_PHYSICS_DIR "%USERPROFILE%\\JoltPhysics" >nul
+
+:DONE
+echo Done! Open a new terminal and run: cargo run -p voodoo-editor --release
+endlocal`;
+
 export const INSTALL_GUIDES: InstallGuideSection[] = [
+  {
+    id: 'auto-batch-installer',
+    group: 'Auto Batch (.bat)',
+    title: 'Bonus: One-Command Automatic Installer (.bat & .sh)',
+    target: 'Windows 10/11 (winget) · Linux · macOS',
+    summary:
+      'Automatically installs Git, Rust 1.85+ (Edition 2024 + wasm32/android targets), VS 2022 C++ Build Tools, CMake, Python, Emscripten emsdk, and builds JoltPhysics C++ with JOLT_PHYSICS_DIR configured.',
+    steps: [
+      'Windows: Run scripts\\install_all.bat (choose Full Stack or Core Desktop Only, or pass --all for unattended setup).',
+      'Pass --minimal if you only want native desktop Rust + MSVC without Emscripten or Jolt C++.',
+      'Linux / macOS: Run ./scripts/install_all.sh --all for equivalent automated apt/dnf/brew + rustup + emsdk + Jolt setup.',
+    ],
+    commands: `REM Windows (Command Prompt / PowerShell)
+scripts\\install_all.bat --all
+
+REM Core desktop only (no Emscripten / Jolt C++)
+scripts\\install_all.bat --minimal
+
+# Linux / macOS companion script
+chmod +x scripts/install_all.sh && ./scripts/install_all.sh --all`,
+  },
   {
     id: 'rust-toolchain',
     group: 'Base',

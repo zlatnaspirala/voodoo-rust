@@ -1,4 +1,4 @@
-# Assets Directory (`voodoo-engine/assets/`)
+# Assets Directory (`voodoo-rust/assets/`)
 
 Drop `.glb`, `.gltf`, or `blocking-volumes-v1` `.json` files anywhere inside this folder.
 

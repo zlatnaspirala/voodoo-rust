@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.voodooengine.tv">
+    package="com.voodoorust.tv">
 
     <!-- Android TV Leanback + Gamepad / D-Pad support without requiring touchscreen -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
@@ -13,7 +13,7 @@
     <application
         android:allowBackup="true"
         android:banner="@drawable/tv_banner"
-        android:label="Voodoo Engine">
+        android:label="Voodoo Rust">
         <activity
             android:name="android.app.NativeActivity"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|uiMode|navigation"
