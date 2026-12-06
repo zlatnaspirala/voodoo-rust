@@ -91,6 +91,7 @@ impl ApplicationHandler for WinitAppRunner {
             Some(f) => f(&mut rhi),
             None => VoodooEditorApp::new(&mut rhi),
         };
+        win.request_redraw();
         self.window = Some(win);
         self.rhi = Some(rhi);
         self.app = Some(app);
@@ -104,7 +105,10 @@ impl ApplicationHandler for WinitAppRunner {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(sz) => {
                 if let (Some(rhi), Some(app)) = (self.rhi.as_mut(), self.app.as_mut()) {
-                    app.renderer.resize(rhi, sz.width, sz.height);
+                    if sz.width > 0 && sz.height > 0 {
+                        rhi.resize_surface(sz.width, sz.height);
+                        app.renderer.resize(rhi, sz.width, sz.height);
+                    }
                 }
             }
             WindowEvent::KeyboardInput { event, .. } => {
@@ -225,15 +229,17 @@ impl ApplicationHandler for WinitAppRunner {
                     (self.rhi.as_mut(), self.app.as_mut(), self.window.as_ref())
                 {
                     let (w, h) = rhi.surface_size();
-                    let raw = egui::RawInput {
-                        screen_rect: Some(egui::Rect::from_min_size(
-                            egui::Pos2::ZERO,
-                            egui::vec2(w as f32, h as f32),
-                        )),
-                        events: std::mem::take(&mut self.events),
-                        ..Default::default()
-                    };
-                    app.update_and_render(rhi, dt, raw);
+                    if w > 0 && h > 0 {
+                        let raw = egui::RawInput {
+                            screen_rect: Some(egui::Rect::from_min_size(
+                                egui::Pos2::ZERO,
+                                egui::vec2(w as f32, h as f32),
+                            )),
+                            events: std::mem::take(&mut self.events),
+                            ..Default::default()
+                        };
+                        app.update_and_render(rhi, dt, raw);
+                    }
                     win.request_redraw();
                 }
             }

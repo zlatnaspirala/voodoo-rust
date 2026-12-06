@@ -19,7 +19,7 @@ export interface DocPageMeta {
 
 export interface InstallGuideSection {
   id: string;
-  group: 'Auto Batch (.bat)' | 'Base' | 'Desktop' | 'WebAssembly' | 'Mobile & SBC' | 'Optional C++ Physics';
+  group: 'Base' | 'Desktop' | 'WebAssembly' | 'Mobile & SBC' | 'Optional C++ Physics';
   title: string;
   target: string;
   summary: string;
@@ -234,28 +234,106 @@ setx JOLT_PHYSICS_DIR "%USERPROFILE%\\JoltPhysics" >nul
 echo Done! Open a new terminal and run: cargo run -p voodoo-editor --release
 endlocal`;
 
-export const INSTALL_GUIDES: InstallGuideSection[] = [
+export const UNIX_INSTALL_SH = `#!/usr/bin/env bash
+set -euo pipefail
+
+# Voodoo Rust (alias: voodoo) - Linux / macOS Automatic Dependency Installer
+# Usage: ./scripts/install_all.sh [--all | --minimal]
+
+MODE="\${1:---all}"
+echo "=== Voodoo Rust (alias: voodoo) - Unix Setup ($MODE) ==="
+
+if [[ "$(uname -s)" == "Linux" ]]; then
+  if command -v apt-get >/dev/null 2>&1; then
+    sudo apt-get update
+    sudo apt-get install -y build-essential pkg-config cmake git curl python3 \\
+      libvulkan-dev vulkan-tools libx11-dev libxcursor-dev libxrandr-dev \\
+      libxi-dev libxkbcommon-dev libwayland-dev libasound2-dev \\
+      libegl1-mesa-dev libgles2-mesa-dev
+  elif command -v dnf >/dev/null 2>&1; then
+    sudo dnf install -y gcc gcc-c++ cmake pkg-config git curl python3 vulkan-loader-devel \\
+      libX11-devel libXcursor-devel libXrandr-devel libXi-devel libxkbcommon-devel wayland-devel
+  fi
+elif [[ "$(uname -s)" == "Darwin" ]]; then
+  xcode-select -p >/dev/null 2>&1 || xcode-select --install || true
+  if command -v brew >/dev/null 2>&1; then
+    brew install cmake git python3
+  fi
+fi
+
+if ! command -v rustup >/dev/null 2>&1; then
+  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+  source "$HOME/.cargo/env"
+fi
+
+rustup default stable
+rustup update stable
+rustup target add wasm32-unknown-emscripten aarch64-linux-android
+
+if [[ "$MODE" == "--all" ]]; then
+  if [[ ! -d "$HOME/emsdk" ]]; then
+    git clone https://github.com/emscripten-core/emsdk.git "$HOME/emsdk"
+  fi
+  (cd "$HOME/emsdk" && ./emsdk install latest && ./emsdk activate latest)
+
+  if [[ ! -d "$HOME/JoltPhysics" ]]; then
+    git clone https://github.com/jrouwe/JoltPhysics.git "$HOME/JoltPhysics"
+  fi
+  cmake -S "$HOME/JoltPhysics/Build" -B "$HOME/JoltPhysics/Build/out" \\
+    -DCMAKE_BUILD_TYPE=Release \\
+    -DCROSS_PLATFORM_DETERMINISTIC=ON \\
+    -DENABLE_ALL_WARNINGS=OFF
+  cmake --build "$HOME/JoltPhysics/Build/out" -j
+
+  echo "Export in your shell profile:"
+  echo "  export JOLT_PHYSICS_DIR=\\"$HOME/JoltPhysics\\""
+  echo "  source \\"$HOME/emsdk/emsdk_env.sh\\""
+fi
+
+echo "Setup complete. Run: cargo run -p voodoo-editor --release"`;
+
+export interface AutoInstallMethod {
+  os: string;
+  filename: string;
+  commandAll: string;
+  commandMinimal: string;
+  sourceCode: string;
+  language: string;
+  notes: string[];
+}
+
+export const AUTOMATIC_INSTALL_METHODS: AutoInstallMethod[] = [
   {
-    id: 'auto-batch-installer',
-    group: 'Auto Batch (.bat)',
-    title: 'Bonus: One-Command Automatic Installer (.bat & .sh)',
-    target: 'Windows 10/11 (winget) · Linux · macOS',
-    summary:
-      'Automatically installs Git, Rust 1.85+ (Edition 2024 + wasm32/android targets), VS 2022 C++ Build Tools, CMake, Python, Emscripten emsdk, and builds JoltPhysics C++ with JOLT_PHYSICS_DIR configured.',
-    steps: [
-      'Windows: Run scripts\\install_all.bat (choose Full Stack or Core Desktop Only, or pass --all for unattended setup).',
-      'Pass --minimal if you only want native desktop Rust + MSVC without Emscripten or Jolt C++.',
-      'Linux / macOS: Run ./scripts/install_all.sh --all for equivalent automated apt/dnf/brew + rustup + emsdk + Jolt setup.',
+    os: 'Windows 10 / 11',
+    filename: 'install_all.bat',
+    commandAll: 'scripts\\install_all.bat --all',
+    commandMinimal: 'scripts\\install_all.bat --minimal',
+    sourceCode: WINDOWS_INSTALL_BAT,
+    language: 'batch',
+    notes: [
+      'Uses winget for silent, unattended native dependency setup.',
+      '--all: Full Stack (Git, CMake, Python 3.12, VS 2022 C++ Build Tools, Rust 1.85+, Emscripten SDK, JoltPhysics C++).',
+      '--minimal: Core Desktop Only (Git, CMake, VS 2022 C++ Build Tools, Rust 1.85+ without Emscripten or Jolt).',
+      'Configures JOLT_PHYSICS_DIR user environment variable automatically.',
     ],
-    commands: `REM Windows (Command Prompt / PowerShell)
-scripts\\install_all.bat --all
-
-REM Core desktop only (no Emscripten / Jolt C++)
-scripts\\install_all.bat --minimal
-
-# Linux / macOS companion script
-chmod +x scripts/install_all.sh && ./scripts/install_all.sh --all`,
   },
+  {
+    os: 'Linux (Ubuntu/Debian/Fedora) & macOS',
+    filename: 'install_all.sh',
+    commandAll: 'chmod +x scripts/install_all.sh && ./scripts/install_all.sh --all',
+    commandMinimal: 'chmod +x scripts/install_all.sh && ./scripts/install_all.sh --minimal',
+    sourceCode: UNIX_INSTALL_SH,
+    language: 'bash',
+    notes: [
+      'Detects native system package manager (apt-get, dnf, or Homebrew on macOS).',
+      'Installs Vulkan headers, X11, Wayland, build-essential, CMake, Python 3.',
+      'Installs rustup, Edition 2024 compiler, wasm32-unknown-emscripten target.',
+      'Clones and builds emsdk and JoltPhysics C++ library.',
+    ],
+  },
+];
+
+export const INSTALL_GUIDES: InstallGuideSection[] = [
   {
     id: 'rust-toolchain',
     group: 'Base',

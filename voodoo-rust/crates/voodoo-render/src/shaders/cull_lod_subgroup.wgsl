@@ -1,3 +1,4 @@
+enable subgroups;
 
 struct CullUniforms {
     instance_count: u32,

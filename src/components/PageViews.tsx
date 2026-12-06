@@ -1,12 +1,23 @@
 import { useMemo, useState } from 'react';
-import { ArrowRight, ChevronDown, ChevronRight, Download, Search } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowRight,
+  ChevronDown,
+  ChevronRight,
+  Download,
+  Search,
+  Terminal,
+  Wrench,
+} from 'lucide-react';
 import { CRATE_SECTIONS, PLATFORM_BUILDS, type PlatformBuildSpec } from '../data/apiDocsData';
 import {
+  AUTOMATIC_INSTALL_METHODS,
   CRATE_OVERVIEW,
   DOC_PAGES,
   INSTALL_GUIDES,
   NETWORK_SIGNALS,
   RHI_TIER_MATRIX,
+  UNIX_INSTALL_SH,
   WINDOWS_INSTALL_BAT,
   type DocPageId,
   type InstallGuideSection,
@@ -217,8 +228,10 @@ export function GeneralOverviewPage({ onNavigate }: PageNavProps) {
 }
 
 export function InstallRequirementsPage() {
+  const [installMode, setInstallMode] = useState<'automatic' | 'manual'>('automatic');
   const [groupFilter, setGroupFilter] = useState<'All' | InstallGuideSection['group']>('All');
   const [showBatSource, setShowBatSource] = useState<boolean>(false);
+  const [showShSource, setShowShSource] = useState<boolean>(false);
 
   const visibleGuides = useMemo(
     () =>
@@ -230,7 +243,6 @@ export function InstallRequirementsPage() {
 
   const groups: Array<'All' | InstallGuideSection['group']> = [
     'All',
-    'Auto Batch (.bat)',
     'Base',
     'Desktop',
     'WebAssembly',
@@ -252,92 +264,257 @@ export function InstallRequirementsPage() {
     URL.revokeObjectURL(url);
   };
 
+  const handleDownloadSh = () => {
+    const blob = new Blob([UNIX_INSTALL_SH], {
+      type: 'application/x-sh;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'install_all.sh';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
   return (
-    <div className="space-y-5 sm:space-y-6">
-      <div className="rounded-lg border border-emerald-500/40 dark:border-emerald-500/35 bg-emerald-50/70 dark:bg-[#0b170f] p-4 sm:p-5 space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <div className="text-[11px] font-mono text-emerald-700 dark:text-emerald-400">
-              BONUS INSTALLER · WINDOWS BATCH (.BAT)
+    <div className="space-y-6">
+      {/* Mutually Exclusive Mode Switcher */}
+      <div className="rounded-lg border border-zinc-200 dark:border-emerald-950/70 bg-white dark:bg-[#0b120d] p-3 sm:p-4 space-y-3">
+        <div className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">
+          Step 1: Choose Installation Path (Mutually Exclusive)
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            onClick={() => setInstallMode('automatic')}
+            className={`p-3 sm:p-4 rounded-md border text-left transition-all cursor-pointer ${
+              installMode === 'automatic'
+                ? 'border-emerald-500 bg-emerald-50/80 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-100 shadow-xs'
+                : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/40 text-zinc-700 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-zinc-700'
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              <Terminal className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <div className="font-mono text-xs font-semibold uppercase tracking-wider">
+                Option A: Automatic 1-Click Installer
+              </div>
             </div>
-            <h2 className="font-display text-base sm:text-lg font-semibold text-zinc-900 dark:text-zinc-100 mt-0.5">
-              Automatic Environment Setup (<span className="font-mono">install_all.bat</span>)
-            </h2>
-            <p className="text-xs text-zinc-600 dark:text-zinc-300 mt-1">
-              Auto-installs Git, CMake, Python 3, VS 2022 C++ Build Tools, Rustup + Edition 2024, Emscripten SDK, and builds JoltPhysics C++ via <span className="font-mono">winget</span>.
-            </p>
+            <div className="text-xs text-zinc-600 dark:text-zinc-400 mt-1.5 leading-relaxed">
+              Run <span className="font-mono font-medium">install_all.bat</span> (Windows) or <span className="font-mono font-medium">install_all.sh</span> (Unix). Installs Git, CMake, Python, VS C++ Build Tools, Rust 1.85+, Emscripten, and JoltPhysics C++ automatically.
+            </div>
+            <div className="mt-2 text-[10px] font-mono text-emerald-700 dark:text-emerald-400 font-semibold">
+              ★ Recommended for new environments
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setInstallMode('manual')}
+            className={`p-3 sm:p-4 rounded-md border text-left transition-all cursor-pointer ${
+              installMode === 'manual'
+                ? 'border-emerald-500 bg-emerald-50/80 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-100 shadow-xs'
+                : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/40 text-zinc-700 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-zinc-700'
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              <Wrench className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <div className="font-mono text-xs font-semibold uppercase tracking-wider">
+                Option B: Manual Step-by-Step Setup
+              </div>
+            </div>
+            <div className="text-xs text-zinc-600 dark:text-zinc-400 mt-1.5 leading-relaxed">
+              Step-by-step instructions for existing toolchains: individual Rustup targets, native Linux Vulkan/X11 dev packages, Emscripten emsdk, mobile NDKs, and Raspberry Pi OS.
+            </div>
+            <div className="mt-2 text-[10px] font-mono text-zinc-500 dark:text-zinc-400 font-semibold">
+              For custom setups & existing toolchains
+            </div>
+          </button>
+        </div>
+      </div>
+
+      {/* Critical Anti-Double-Install Callout */}
+      <div className="rounded-lg border border-amber-500/40 bg-amber-50/70 dark:bg-amber-950/20 p-3.5 sm:p-4 flex items-start gap-3">
+        <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+        <div className="text-xs space-y-1">
+          <div className="font-semibold text-amber-800 dark:text-amber-300 font-mono uppercase tracking-wider">
+            Important: Choose EITHER Automatic OR Manual (Do Not Do Both!)
+          </div>
+          <p className="text-zinc-700 dark:text-zinc-300 leading-relaxed">
+            Running both the automatic script and manually installing tools will result in a <strong>double installation</strong> and duplicate PATH entries. If you use the automatic script, you do <strong>not</strong> need to follow the manual steps below.
+          </p>
+        </div>
+      </div>
+
+      {/* OPTION A: AUTOMATIC 1-CLICK INSTALLER */}
+      {installMode === 'automatic' && (
+        <div className="space-y-5">
+          {/* Windows 10/11 Batch Card */}
+          <div className="rounded-lg border border-emerald-500/40 dark:border-emerald-500/35 bg-emerald-50/70 dark:bg-[#0b170f] p-4 sm:p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div className="text-[11px] font-mono text-emerald-700 dark:text-emerald-400">
+                  WINDOWS AUTOMATIC INSTALLER (.BAT)
+                </div>
+                <h2 className="font-display text-base sm:text-lg font-semibold text-zinc-900 dark:text-zinc-100 mt-0.5">
+                  Windows 10 / 11 One-Click Setup (<span className="font-mono">scripts\install_all.bat</span>)
+                </h2>
+                <p className="text-xs text-zinc-600 dark:text-zinc-300 mt-1">
+                  Uses native <span className="font-mono">winget</span> to silently install Git, CMake, Python 3, VS 2022 C++ Build Tools, Rustup + Edition 2024, Emscripten, and builds JoltPhysics C++.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleDownloadBat}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-mono font-semibold rounded border border-emerald-600 bg-emerald-600 hover:bg-emerald-700 text-white dark:border-emerald-500 dark:bg-emerald-500 dark:text-zinc-950 dark:hover:bg-emerald-400 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download install_all.bat</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowBatSource((v) => !v)}
+                  className="px-3 py-2 text-xs font-mono rounded border border-zinc-300 dark:border-emerald-900/70 bg-white dark:bg-[#070b08] text-zinc-800 dark:text-emerald-300 hover:bg-zinc-100 dark:hover:bg-emerald-950/30 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  {showBatSource ? 'Hide Source' : 'Inspect .bat Script'}
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-xs font-mono text-zinc-700 dark:text-zinc-300 font-semibold">
+                Run in Command Prompt or PowerShell:
+              </div>
+              <CodeBlock
+                code={`REM Full Stack (Git, CMake, Python, VS C++ Build Tools, Rust 1.85+, Emscripten, Jolt C++)
+scripts\\install_all.bat --all
+
+REM Or Core Desktop Only (Git, CMake, VS C++ Tools, Rust 1.85+ without Emscripten or Jolt)
+scripts\\install_all.bat --minimal`}
+                label="cmd · scripts/install_all.bat"
+              />
+            </div>
+
+            <ul className="text-xs text-zinc-600 dark:text-zinc-300 space-y-1 list-disc pl-4">
+              <li>Configures <span className="font-mono">JOLT_PHYSICS_DIR</span> environment variable automatically via setx.</li>
+              <li>Adds <span className="font-mono">wasm32-unknown-emscripten</span> and <span className="font-mono">aarch64-linux-android</span> Rust compilation targets.</li>
+              <li>After completion, open a new terminal and run: <span className="font-mono font-semibold text-emerald-600 dark:text-emerald-400">cargo run -p voodoo-editor --release</span></li>
+            </ul>
+
+            {showBatSource && (
+              <CodeBlock code={WINDOWS_INSTALL_BAT} label="batch · scripts/install_all.bat" />
+            )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={handleDownloadBat}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-mono font-semibold rounded border border-emerald-600 bg-emerald-600 hover:bg-emerald-700 text-white dark:border-emerald-500 dark:bg-emerald-500 dark:text-zinc-950 dark:hover:bg-emerald-400 transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Download install_all.bat</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowBatSource((v) => !v)}
-              className="px-3 py-2 text-xs font-mono rounded border border-zinc-300 dark:border-emerald-900/70 bg-white dark:bg-[#070b08] text-zinc-800 dark:text-emerald-300 hover:bg-zinc-100 dark:hover:bg-emerald-950/30 transition-colors cursor-pointer whitespace-nowrap"
-            >
-              {showBatSource ? 'Hide .bat Source' : 'Inspect .bat Script'}
-            </button>
+          {/* Linux & macOS Shell Card */}
+          <div className="rounded-lg border border-zinc-200 dark:border-emerald-950/70 bg-white dark:bg-[#0b120d] p-4 sm:p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div className="text-[11px] font-mono text-emerald-700 dark:text-emerald-400">
+                  LINUX & MACOS AUTOMATIC INSTALLER (.SH)
+                </div>
+                <h2 className="font-display text-base sm:text-lg font-semibold text-zinc-900 dark:text-zinc-100 mt-0.5">
+                  Unix Automated Setup (<span className="font-mono">scripts/install_all.sh</span>)
+                </h2>
+                <p className="text-xs text-zinc-600 dark:text-zinc-300 mt-1">
+                  Detects apt, dnf, or Homebrew; installs Vulkan loader, X11/Wayland dev libs, rustup, emsdk, and compiles JoltPhysics C++.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleDownloadSh}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-mono font-semibold rounded border border-zinc-300 dark:border-emerald-800 bg-zinc-100 dark:bg-emerald-950/50 hover:bg-zinc-200 dark:hover:bg-emerald-900/50 text-zinc-900 dark:text-emerald-200 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download install_all.sh</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowShSource((v) => !v)}
+                  className="px-3 py-2 text-xs font-mono rounded border border-zinc-300 dark:border-emerald-900/70 bg-white dark:bg-[#070b08] text-zinc-800 dark:text-emerald-300 hover:bg-zinc-100 dark:hover:bg-emerald-950/30 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  {showShSource ? 'Hide Source' : 'Inspect .sh Script'}
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-xs font-mono text-zinc-700 dark:text-zinc-300 font-semibold">
+                Run in Bash or Zsh:
+              </div>
+              <CodeBlock
+                code={`# Full Stack (apt/dnf/brew packages + rustup + emsdk + JoltPhysics C++)
+chmod +x scripts/install_all.sh && ./scripts/install_all.sh --all
+
+# Or Core Desktop Only (no Emscripten or Jolt C++)
+chmod +x scripts/install_all.sh && ./scripts/install_all.sh --minimal`}
+                label="bash · scripts/install_all.sh"
+              />
+            </div>
+
+            {showShSource && (
+              <CodeBlock code={UNIX_INSTALL_SH} label="bash · scripts/install_all.sh" />
+            )}
           </div>
         </div>
+      )}
 
-        {showBatSource && (
-          <CodeBlock code={WINDOWS_INSTALL_BAT} label="batch · scripts/install_all.bat" />
-        )}
-      </div>
+      {/* OPTION B: MANUAL STEP-BY-STEP SETUP */}
+      {installMode === 'manual' && (
+        <div className="space-y-5">
+          <div className="flex flex-wrap gap-1.5">
+            {groups.map((grp) => {
+              const active = grp === groupFilter;
+              return (
+                <button
+                  key={grp}
+                  type="button"
+                  onClick={() => setGroupFilter(grp)}
+                  className={`px-2.5 py-1.5 text-xs font-mono rounded border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    active
+                      ? 'border-emerald-600 bg-emerald-600 text-white dark:border-emerald-500 dark:bg-emerald-500/20 dark:text-emerald-300'
+                      : 'border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-900'
+                  }`}
+                >
+                  {grp}
+                </button>
+              );
+            })}
+          </div>
 
-      <div className="flex flex-wrap gap-1.5">
-        {groups.map((grp) => {
-          const active = grp === groupFilter;
-          return (
-            <button
-              key={grp}
-              type="button"
-              onClick={() => setGroupFilter(grp)}
-              className={`px-2.5 py-1.5 text-xs font-mono rounded border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                active
-                  ? 'border-emerald-600 bg-emerald-600 text-white dark:border-emerald-500 dark:bg-emerald-500/20 dark:text-emerald-300'
-                  : 'border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-900'
-              }`}
-            >
-              {grp}
-            </button>
-          );
-        })}
-      </div>
-
-      <div className="space-y-4 sm:space-y-5">
-        {visibleGuides.map((guide, idx) => (
-          <section
-            key={guide.id}
-            className="rounded-lg border border-zinc-200 dark:border-emerald-950/70 bg-white dark:bg-[#0b120d] p-4 sm:p-5 space-y-3"
-          >
-            <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-1">
-              <h2 className="font-display text-base sm:text-lg font-semibold text-zinc-900 dark:text-zinc-100">
-                {String(idx + 1).padStart(2, '0')}. {guide.title}
-              </h2>
-              <span className="text-[11px] font-mono text-emerald-700 dark:text-emerald-400">
-                {guide.group} · {guide.target}
-              </span>
-            </div>
-            <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-300">
-              {guide.summary}
-            </p>
-            <ul className="space-y-1 text-xs text-zinc-700 dark:text-zinc-300 list-disc pl-4">
-              {guide.steps.map((step) => (
-                <li key={step}>{step}</li>
-              ))}
-            </ul>
-            <CodeBlock code={guide.commands} label={`shell · ${guide.id}`} />
-          </section>
-        ))}
-      </div>
+          <div className="space-y-4 sm:space-y-5">
+            {visibleGuides.map((guide, idx) => (
+              <section
+                key={guide.id}
+                className="rounded-lg border border-zinc-200 dark:border-emerald-950/70 bg-white dark:bg-[#0b120d] p-4 sm:p-5 space-y-3"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-1">
+                  <h2 className="font-display text-base sm:text-lg font-semibold text-zinc-900 dark:text-zinc-100">
+                    {String(idx + 1).padStart(2, '0')}. {guide.title}
+                  </h2>
+                  <span className="text-[11px] font-mono text-emerald-700 dark:text-emerald-400">
+                    {guide.group} · {guide.target}
+                  </span>
+                </div>
+                <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-300">
+                  {guide.summary}
+                </p>
+                <ul className="space-y-1 text-xs text-zinc-700 dark:text-zinc-300 list-disc pl-4">
+                  {guide.steps.map((step) => (
+                    <li key={step}>{step}</li>
+                  ))}
+                </ul>
+                <CodeBlock code={guide.commands} label={`shell · ${guide.id}`} />
+              </section>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

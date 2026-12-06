@@ -1,20 +1,27 @@
 use crate::convert;
-use voodoo_rhi::*;
 use slotmap::SlotMap;
+use std::sync::{Arc, RwLock};
+use voodoo_rhi::*;
 use wgpu::util::DeviceExt;
 
-#[derive(Clone, Default)]
-struct WgpuResources {
-    buffers: SlotMap<BufferHandle, wgpu::Buffer>,
-    textures: SlotMap<TextureHandle, wgpu::Texture>,
-    views: SlotMap<TextureViewHandle, wgpu::TextureView>,
-    samplers: SlotMap<SamplerHandle, wgpu::Sampler>,
-    shaders: SlotMap<ShaderHandle, wgpu::ShaderModule>,
-    bg_layouts: SlotMap<BindGroupLayoutHandle, wgpu::BindGroupLayout>,
-    bind_groups: SlotMap<BindGroupHandle, wgpu::BindGroup>,
-    render_pipelines: SlotMap<RenderPipelineHandle, wgpu::RenderPipeline>,
-    compute_pipelines: SlotMap<ComputePipelineHandle, wgpu::ComputePipeline>,
+#[derive(Default)]
+struct WgpuResourcesInner {
+    buffers: SlotMap<BufferHandle, Arc<wgpu::Buffer>>,
+    textures: SlotMap<TextureHandle, Arc<wgpu::Texture>>,
+    views: SlotMap<TextureViewHandle, Arc<wgpu::TextureView>>,
+    samplers: SlotMap<SamplerHandle, Arc<wgpu::Sampler>>,
+    shaders: SlotMap<ShaderHandle, Arc<wgpu::ShaderModule>>,
+    bg_layouts: SlotMap<BindGroupLayoutHandle, Arc<wgpu::BindGroupLayout>>,
+    bind_groups: SlotMap<BindGroupHandle, Arc<wgpu::BindGroup>>,
+    render_pipelines: SlotMap<RenderPipelineHandle, Arc<wgpu::RenderPipeline>>,
+    compute_pipelines: SlotMap<ComputePipelineHandle, Arc<wgpu::ComputePipeline>>,
+    retired_bind_groups: Vec<Arc<wgpu::BindGroup>>,
+    retired_views: Vec<Arc<wgpu::TextureView>>,
+    retired_textures: Vec<Arc<wgpu::Texture>>,
+    retired_buffers: Vec<Arc<wgpu::Buffer>>,
 }
+
+type SharedResources = Arc<RwLock<WgpuResourcesInner>>;
 
 pub struct WgpuRhiDevice {
     device: wgpu::Device,
@@ -22,7 +29,7 @@ pub struct WgpuRhiDevice {
     surface: wgpu::Surface<'static>,
     surface_config: wgpu::SurfaceConfiguration,
     caps: DeviceCaps,
-    resources: WgpuResources,
+    resources: SharedResources,
     pending_surface_frame: Option<(TextureViewHandle, wgpu::SurfaceTexture)>,
 }
 
@@ -55,10 +62,6 @@ impl WgpuRhiDevice {
         width: u32,
         height: u32,
     ) -> Result<Self, RhiError> {
-        // Notice: SurfaceTarget is consumed once; on desktop/mobile `Arc<Window>` is cloneable via Window handle,
-        // so probing `Backends::PRIMARY | Backends::GL` in a single Instance cleanly ranks Vulkan/Metal/DX12
-        // ahead of OpenGL ES 3 / WebGL2 while still guaranteeing an automatic fallback adapter on Android TV
-        // boxes or Raspberry Pi boards lacking full Vulkan drivers.
         let (surface, adapter) = Self::try_create_with_backends(
             window.into(),
             wgpu::Backends::PRIMARY | wgpu::Backends::GL,
@@ -170,7 +173,7 @@ impl WgpuRhiDevice {
             surface,
             surface_config,
             caps,
-            resources: WgpuResources::default(),
+            resources: Arc::new(RwLock::new(WgpuResourcesInner::default())),
             pending_surface_frame: None,
         })
     }
@@ -178,7 +181,7 @@ impl WgpuRhiDevice {
 
 struct WgpuCommandEncoder {
     encoder: Option<wgpu::CommandEncoder>,
-    resources: WgpuResources,
+    resources: SharedResources,
 }
 
 impl WgpuCommandEncoder {
@@ -189,32 +192,55 @@ impl WgpuCommandEncoder {
 
 struct WgpuRenderPass<'a> {
     pass: wgpu::RenderPass<'a>,
-    resources: &'a WgpuResources,
+    resources: SharedResources,
+    held_bind_groups: Vec<Arc<wgpu::BindGroup>>,
+    held_buffers: Vec<Arc<wgpu::Buffer>>,
+    held_pipelines: Vec<Arc<wgpu::RenderPipeline>>,
 }
 
 impl<'a> RhiRenderPass for WgpuRenderPass<'a> {
     fn set_pipeline(&mut self, pipeline: RenderPipelineHandle) {
-        if let Some(p) = self.resources.render_pipelines.get(pipeline) {
-            self.pass.set_pipeline(p);
+        let res = self.resources.read().unwrap();
+        if let Some(p) = res.render_pipelines.get(pipeline) {
+            let p_arc = Arc::clone(p);
+            let p_ref: &'a wgpu::RenderPipeline =
+                unsafe { &*(&*p_arc as *const wgpu::RenderPipeline) };
+            self.held_pipelines.push(p_arc);
+            self.pass.set_pipeline(p_ref);
         }
     }
 
     fn set_bind_group(&mut self, index: u32, bind_group: BindGroupHandle) {
-        if let Some(bg) = self.resources.bind_groups.get(bind_group) {
-            self.pass.set_bind_group(index, bg, &[]);
+        let res = self.resources.read().unwrap();
+        if let Some(bg) = res.bind_groups.get(bind_group) {
+            let bg_arc = Arc::clone(bg);
+            let bg_ref: &'a wgpu::BindGroup =
+                unsafe { &*(&*bg_arc as *const wgpu::BindGroup) };
+            self.held_bind_groups.push(bg_arc);
+            self.pass.set_bind_group(index, bg_ref, &[]);
         }
     }
 
     fn set_vertex_buffer(&mut self, slot: u32, buffer: BufferHandle, offset: u64) {
-        if let Some(buf) = self.resources.buffers.get(buffer) {
-            self.pass.set_vertex_buffer(slot, buf.slice(offset..));
+        let res = self.resources.read().unwrap();
+        if let Some(buf) = res.buffers.get(buffer) {
+            let buf_arc = Arc::clone(buf);
+            let buf_ref: &'a wgpu::Buffer =
+                unsafe { &*(&*buf_arc as *const wgpu::Buffer) };
+            self.held_buffers.push(buf_arc);
+            self.pass.set_vertex_buffer(slot, buf_ref.slice(offset..));
         }
     }
 
     fn set_index_buffer_u32(&mut self, buffer: BufferHandle, offset: u64) {
-        if let Some(buf) = self.resources.buffers.get(buffer) {
+        let res = self.resources.read().unwrap();
+        if let Some(buf) = res.buffers.get(buffer) {
+            let buf_arc = Arc::clone(buf);
+            let buf_ref: &'a wgpu::Buffer =
+                unsafe { &*(&*buf_arc as *const wgpu::Buffer) };
+            self.held_buffers.push(buf_arc);
             self.pass
-                .set_index_buffer(buf.slice(offset..), wgpu::IndexFormat::Uint32);
+                .set_index_buffer(buf_ref.slice(offset..), wgpu::IndexFormat::Uint32);
         }
     }
 
@@ -239,8 +265,13 @@ impl<'a> RhiRenderPass for WgpuRenderPass<'a> {
     }
 
     fn draw_indexed_indirect(&mut self, indirect_buffer: BufferHandle, indirect_offset: u64) {
-        if let Some(buf) = self.resources.buffers.get(indirect_buffer) {
-            self.pass.draw_indexed_indirect(buf, indirect_offset);
+        let res = self.resources.read().unwrap();
+        if let Some(buf) = res.buffers.get(indirect_buffer) {
+            let buf_arc = Arc::clone(buf);
+            let buf_ref: &'a wgpu::Buffer =
+                unsafe { &*(&*buf_arc as *const wgpu::Buffer) };
+            self.held_buffers.push(buf_arc);
+            self.pass.draw_indexed_indirect(buf_ref, indirect_offset);
         }
     }
 
@@ -252,31 +283,52 @@ impl<'a> RhiRenderPass for WgpuRenderPass<'a> {
         count_offset: u64,
         max_count: u32,
     ) {
+        let res = self.resources.read().unwrap();
         if let (Some(ib), Some(cb)) = (
-            self.resources.buffers.get(indirect_buffer),
-            self.resources.buffers.get(count_buffer),
+            res.buffers.get(indirect_buffer),
+            res.buffers.get(count_buffer),
         ) {
+            let ib_arc = Arc::clone(ib);
+            let cb_arc = Arc::clone(cb);
+            let ib_ref: &'a wgpu::Buffer =
+                unsafe { &*(&*ib_arc as *const wgpu::Buffer) };
+            let cb_ref: &'a wgpu::Buffer =
+                unsafe { &*(&*cb_arc as *const wgpu::Buffer) };
+            self.held_buffers.push(ib_arc);
+            self.held_buffers.push(cb_arc);
             self.pass
-                .multi_draw_indexed_indirect_count(ib, indirect_offset, cb, count_offset, max_count);
+                .multi_draw_indexed_indirect_count(ib_ref, indirect_offset, cb_ref, count_offset, max_count);
         }
     }
 }
 
 struct WgpuComputePass<'a> {
     pass: wgpu::ComputePass<'a>,
-    resources: &'a WgpuResources,
+    resources: SharedResources,
+    held_bind_groups: Vec<Arc<wgpu::BindGroup>>,
+    held_pipelines: Vec<Arc<wgpu::ComputePipeline>>,
 }
 
 impl<'a> RhiComputePass for WgpuComputePass<'a> {
     fn set_pipeline(&mut self, pipeline: ComputePipelineHandle) {
-        if let Some(p) = self.resources.compute_pipelines.get(pipeline) {
-            self.pass.set_pipeline(p);
+        let res = self.resources.read().unwrap();
+        if let Some(p) = res.compute_pipelines.get(pipeline) {
+            let p_arc = Arc::clone(p);
+            let p_ref: &'a wgpu::ComputePipeline =
+                unsafe { &*(&*p_arc as *const wgpu::ComputePipeline) };
+            self.held_pipelines.push(p_arc);
+            self.pass.set_pipeline(p_ref);
         }
     }
 
     fn set_bind_group(&mut self, index: u32, bind_group: BindGroupHandle) {
-        if let Some(bg) = self.resources.bind_groups.get(bind_group) {
-            self.pass.set_bind_group(index, bg, &[]);
+        let res = self.resources.read().unwrap();
+        if let Some(bg) = res.bind_groups.get(bind_group) {
+            let bg_arc = Arc::clone(bg);
+            let bg_ref: &'a wgpu::BindGroup =
+                unsafe { &*(&*bg_arc as *const wgpu::BindGroup) };
+            self.held_bind_groups.push(bg_arc);
+            self.pass.set_bind_group(index, bg_ref, &[]);
         }
     }
 
@@ -290,13 +342,16 @@ impl RhiCommandEncoder for WgpuCommandEncoder {
         &'a mut self,
         desc: &RenderPassDescriptor<'a>,
     ) -> Box<dyn RhiRenderPass + 'a> {
+        let res = self.resources.read().unwrap();
         let color_attachments: Vec<Option<wgpu::RenderPassColorAttachment<'a>>> = desc
             .color_attachments
             .iter()
             .map(|att| {
-                self.resources.views.get(att.view).map(|view| {
+                res.views.get(att.view).map(|view_arc| {
+                    let view_ref: &'a wgpu::TextureView =
+                        unsafe { &*(&**view_arc as *const wgpu::TextureView) };
                     wgpu::RenderPassColorAttachment {
-                        view,
+                        view: view_ref,
                         resolve_target: None,
                         ops: wgpu::Operations {
                             load: match att.load {
@@ -320,11 +375,11 @@ impl RhiCommandEncoder for WgpuCommandEncoder {
             .collect();
 
         let depth_attachment = desc.depth_attachment.and_then(|da| {
-            self.resources
-                .views
-                .get(da.view)
-                .map(|view| wgpu::RenderPassDepthStencilAttachment {
-                    view,
+            res.views.get(da.view).map(|view_arc| {
+                let view_ref: &'a wgpu::TextureView =
+                    unsafe { &*(&**view_arc as *const wgpu::TextureView) };
+                wgpu::RenderPassDepthStencilAttachment {
+                    view: view_ref,
                     depth_ops: Some(wgpu::Operations {
                         load: match da.depth_load {
                             LoadOp::Load => wgpu::LoadOp::Load,
@@ -337,8 +392,11 @@ impl RhiCommandEncoder for WgpuCommandEncoder {
                         },
                     }),
                     stencil_ops: None,
-                })
+                }
+            })
         });
+
+        drop(res);
 
         let encoder = self.encoder.as_mut().expect("encoder finished");
         let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -351,7 +409,10 @@ impl RhiCommandEncoder for WgpuCommandEncoder {
 
         Box::new(WgpuRenderPass {
             pass,
-            resources: &self.resources,
+            resources: Arc::clone(&self.resources),
+            held_bind_groups: Vec::new(),
+            held_buffers: Vec::new(),
+            held_pipelines: Vec::new(),
         })
     }
 
@@ -363,12 +424,15 @@ impl RhiCommandEncoder for WgpuCommandEncoder {
         });
         Box::new(WgpuComputePass {
             pass,
-            resources: &self.resources,
+            resources: Arc::clone(&self.resources),
+            held_bind_groups: Vec::new(),
+            held_pipelines: Vec::new(),
         })
     }
 
     fn clear_buffer(&mut self, buffer: BufferHandle, offset: u64, size: Option<u64>) {
-        if let (Some(enc), Some(buf)) = (self.encoder.as_mut(), self.resources.buffers.get(buffer)) {
+        let res = self.resources.read().unwrap();
+        if let (Some(enc), Some(buf)) = (self.encoder.as_mut(), res.buffers.get(buffer)) {
             enc.clear_buffer(buf, offset, size);
         }
     }
@@ -381,10 +445,11 @@ impl RhiCommandEncoder for WgpuCommandEncoder {
         dst_offset: u64,
         size: u64,
     ) {
+        let res = self.resources.read().unwrap();
         if let (Some(enc), Some(s), Some(d)) = (
             self.encoder.as_mut(),
-            self.resources.buffers.get(src),
-            self.resources.buffers.get(dst),
+            res.buffers.get(src),
+            res.buffers.get(dst),
         ) {
             enc.copy_buffer_to_buffer(s, src_offset, d, dst_offset, size);
         }
@@ -427,17 +492,21 @@ impl RhiDevice for WgpuRhiDevice {
                 mapped_at_creation: false,
             }),
         };
-        self.resources.buffers.insert(buf)
+        self.resources.write().unwrap().buffers.insert(Arc::new(buf))
     }
 
     fn write_buffer(&mut self, buffer: BufferHandle, offset: u64, data: &[u8]) {
-        if let Some(buf) = self.resources.buffers.get(buffer) {
+        let res = self.resources.read().unwrap();
+        if let Some(buf) = res.buffers.get(buffer) {
             self.queue.write_buffer(buf, offset, data);
         }
     }
 
     fn destroy_buffer(&mut self, buffer: BufferHandle) {
-        self.resources.buffers.remove(buffer);
+        let mut res = self.resources.write().unwrap();
+        if let Some(b) = res.buffers.remove(buffer) {
+            res.retired_buffers.push(b);
+        }
     }
 
     fn create_texture(&mut self, desc: &TextureDescriptor<'_>) -> TextureHandle {
@@ -455,7 +524,7 @@ impl RhiDevice for WgpuRhiDevice {
             usage: convert::texture_usage(desc.usage),
             view_formats: &[],
         });
-        self.resources.textures.insert(tex)
+        self.resources.write().unwrap().textures.insert(Arc::new(tex))
     }
 
     fn write_texture_2d(
@@ -468,7 +537,8 @@ impl RhiDevice for WgpuRhiDevice {
         bytes_per_row: u32,
         data: &[u8],
     ) {
-        if let Some(tex) = self.resources.textures.get(texture) {
+        let res = self.resources.read().unwrap();
+        if let Some(tex) = res.textures.get(texture) {
             self.queue.write_texture(
                 wgpu::TexelCopyTextureInfo {
                     texture: tex,
@@ -492,7 +562,8 @@ impl RhiDevice for WgpuRhiDevice {
     }
 
     fn create_texture_view(&mut self, desc: &TextureViewDescriptor<'_>) -> TextureViewHandle {
-        let tex = &self.resources.textures[desc.texture];
+        let res = self.resources.read().unwrap();
+        let tex = &res.textures[desc.texture];
         let view = tex.create_view(&wgpu::TextureViewDescriptor {
             label: Some(desc.label),
             format: None,
@@ -504,15 +575,22 @@ impl RhiDevice for WgpuRhiDevice {
             array_layer_count: Some(desc.array_layer_count),
             usage: None,
         });
-        self.resources.views.insert(view)
+        drop(res);
+        self.resources.write().unwrap().views.insert(Arc::new(view))
     }
 
     fn destroy_texture(&mut self, texture: TextureHandle) {
-        self.resources.textures.remove(texture);
+        let mut res = self.resources.write().unwrap();
+        if let Some(t) = res.textures.remove(texture) {
+            res.retired_textures.push(t);
+        }
     }
 
     fn destroy_texture_view(&mut self, view: TextureViewHandle) {
-        self.resources.views.remove(view);
+        let mut res = self.resources.write().unwrap();
+        if let Some(v) = res.views.remove(view) {
+            res.retired_views.push(v);
+        }
     }
 
     fn create_sampler(&mut self, desc: &SamplerDescriptor<'_>) -> SamplerHandle {
@@ -527,7 +605,7 @@ impl RhiDevice for WgpuRhiDevice {
             compare: desc.compare.map(convert::compare_func),
             ..Default::default()
         });
-        self.resources.samplers.insert(sampler)
+        self.resources.write().unwrap().samplers.insert(Arc::new(sampler))
     }
 
     fn create_shader_wgsl(&mut self, label: &str, wgsl: &str) -> Result<ShaderHandle, RhiError> {
@@ -535,7 +613,7 @@ impl RhiDevice for WgpuRhiDevice {
             label: Some(label),
             source: wgpu::ShaderSource::Wgsl(wgsl.into()),
         });
-        Ok(self.resources.shaders.insert(module))
+        Ok(self.resources.write().unwrap().shaders.insert(Arc::new(module)))
     }
 
     fn create_bind_group_layout(
@@ -593,7 +671,7 @@ impl RhiDevice for WgpuRhiDevice {
             label: Some(label),
             entries: &wgpu_entries,
         });
-        self.resources.bg_layouts.insert(bgl)
+        self.resources.write().unwrap().bg_layouts.insert(Arc::new(bgl))
     }
 
     fn create_bind_group(
@@ -602,7 +680,8 @@ impl RhiDevice for WgpuRhiDevice {
         layout: BindGroupLayoutHandle,
         entries: &[BindGroupEntry],
     ) -> BindGroupHandle {
-        let wgpu_layout = &self.resources.bg_layouts[layout];
+        let res = self.resources.read().unwrap();
+        let wgpu_layout = &res.bg_layouts[layout];
         let wgpu_entries: Vec<wgpu::BindGroupEntry<'_>> = entries
             .iter()
             .map(|e| wgpu::BindGroupEntry {
@@ -613,15 +692,15 @@ impl RhiDevice for WgpuRhiDevice {
                         offset,
                         size,
                     } => wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: &self.resources.buffers[buffer],
+                        buffer: &res.buffers[buffer],
                         offset,
                         size: size.and_then(std::num::NonZeroU64::new),
                     }),
                     BindingResource::TextureView(v) => {
-                        wgpu::BindingResource::TextureView(&self.resources.views[v])
+                        wgpu::BindingResource::TextureView(&res.views[v])
                     }
                     BindingResource::Sampler(s) => {
-                        wgpu::BindingResource::Sampler(&self.resources.samplers[s])
+                        wgpu::BindingResource::Sampler(&res.samplers[s])
                     }
                 },
             })
@@ -632,18 +711,23 @@ impl RhiDevice for WgpuRhiDevice {
             layout: wgpu_layout,
             entries: &wgpu_entries,
         });
-        self.resources.bind_groups.insert(bg)
+        drop(res);
+        self.resources.write().unwrap().bind_groups.insert(Arc::new(bg))
     }
 
     fn destroy_bind_group(&mut self, bg: BindGroupHandle) {
-        self.resources.bind_groups.remove(bg);
+        let mut res = self.resources.write().unwrap();
+        if let Some(b) = res.bind_groups.remove(bg) {
+            res.retired_bind_groups.push(b);
+        }
     }
 
     fn create_render_pipeline(&mut self, desc: &RenderPipelineDescriptor<'_>) -> RenderPipelineHandle {
+        let res = self.resources.read().unwrap();
         let layouts: Vec<&wgpu::BindGroupLayout> = desc
             .layouts
             .iter()
-            .map(|l| &self.resources.bg_layouts[*l])
+            .map(|l| &*res.bg_layouts[*l])
             .collect();
         let pipeline_layout = self
             .device
@@ -691,9 +775,9 @@ impl RhiDevice for WgpuRhiDevice {
             })
             .collect();
 
-        let vs = &self.resources.shaders[desc.vertex_shader];
+        let vs = &res.shaders[desc.vertex_shader];
         let frag_state = desc.fragment_shader.map(|fs| wgpu::FragmentState {
-            module: &self.resources.shaders[fs],
+            module: &res.shaders[fs],
             entry_point: desc.fragment_entry,
             compilation_options: Default::default(),
             targets: &targets,
@@ -726,17 +810,19 @@ impl RhiDevice for WgpuRhiDevice {
             multiview: None,
             cache: None,
         });
-        self.resources.render_pipelines.insert(rp)
+        drop(res);
+        self.resources.write().unwrap().render_pipelines.insert(Arc::new(rp))
     }
 
     fn create_compute_pipeline(
         &mut self,
         desc: &ComputePipelineDescriptor<'_>,
     ) -> ComputePipelineHandle {
+        let res = self.resources.read().unwrap();
         let layouts: Vec<&wgpu::BindGroupLayout> = desc
             .layouts
             .iter()
-            .map(|l| &self.resources.bg_layouts[*l])
+            .map(|l| &*res.bg_layouts[*l])
             .collect();
         let pipeline_layout = self
             .device
@@ -750,23 +836,38 @@ impl RhiDevice for WgpuRhiDevice {
             .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(desc.label),
                 layout: Some(&pipeline_layout),
-                module: &self.resources.shaders[desc.shader],
+                module: &res.shaders[desc.shader],
                 entry_point: Some(desc.entry_point),
                 compilation_options: Default::default(),
                 cache: None,
             });
-        self.resources.compute_pipelines.insert(cp)
+        drop(res);
+        self.resources.write().unwrap().compute_pipelines.insert(Arc::new(cp))
     }
 
     fn acquire_surface_view(&mut self) -> Result<TextureViewHandle, RhiError> {
-        let frame = self
-            .surface
-            .get_current_texture()
-            .map_err(|e| RhiError::Surface(e.to_string()))?;
+        let frame_res = self.surface.get_current_texture();
+        let frame = match frame_res {
+            Ok(f) => f,
+            Err(wgpu::SurfaceError::Outdated) | Err(wgpu::SurfaceError::Lost) => {
+                log::warn!("Surface lost or outdated, reconfiguring surface...");
+                self.surface.configure(&self.device, &self.surface_config);
+                self.surface
+                    .get_current_texture()
+                    .map_err(|e| RhiError::Surface(e.to_string()))?
+            }
+            Err(wgpu::SurfaceError::Timeout) => {
+                return Err(RhiError::Surface("Surface acquire timed out".into()));
+            }
+            Err(wgpu::SurfaceError::OutOfMemory) => {
+                return Err(RhiError::Surface("Surface out of memory".into()));
+            }
+            Err(e) => return Err(RhiError::Surface(e.to_string())),
+        };
         let view = frame
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
-        let handle = self.resources.views.insert(view);
+        let handle = self.resources.write().unwrap().views.insert(Arc::new(view));
         self.pending_surface_frame = Some((handle, frame));
         Ok(handle)
     }
@@ -777,7 +878,7 @@ impl RhiDevice for WgpuRhiDevice {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some(label) });
         Box::new(WgpuCommandEncoder {
             encoder: Some(encoder),
-            resources: self.resources.clone(),
+            resources: Arc::clone(&self.resources),
         })
     }
 
@@ -786,16 +887,20 @@ impl RhiDevice for WgpuRhiDevice {
         encoder: Box<dyn RhiCommandEncoder>,
         surface_view: TextureViewHandle,
     ) {
-        // Safety/Downcast: WgpuRhiDevice only accepts encoders it created.
         let raw = Box::into_raw(encoder) as *mut WgpuCommandEncoder;
         let wgpu_enc = unsafe { Box::from_raw(raw) };
         let cmd = wgpu_enc.into_command_buffer();
         self.queue.submit(std::iter::once(cmd));
         if let Some((handle, frame)) = self.pending_surface_frame.take() {
             if handle == surface_view {
-                self.resources.views.remove(handle);
+                self.resources.write().unwrap().views.remove(handle);
                 frame.present();
             }
         }
+        let mut res = self.resources.write().unwrap();
+        res.retired_bind_groups.clear();
+        res.retired_views.clear();
+        res.retired_textures.clear();
+        res.retired_buffers.clear();
     }
 }
