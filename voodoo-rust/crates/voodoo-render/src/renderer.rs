@@ -247,6 +247,7 @@ struct GpuDrivenPipeline {
     lights_buf: BufferHandle,
     probes_buf: BufferHandle,
     targets: Option<FrameTargets>,
+    hiz_valid: bool,
     cull_pass: CullPass,
     prepass: PrePass,
     hiz_pass: HiZPass,
@@ -403,6 +404,7 @@ impl VoodooRenderer {
                 lights_buf,
                 probes_buf,
                 targets: Some(FrameTargets::create(rhi, w, h)),
+                hiz_valid: false,
                 cull_pass: CullPass::new(rhi, 16384),
                 prepass: PrePass::new(rhi),
                 hiz_pass: HiZPass::new(rhi),
@@ -538,6 +540,7 @@ impl VoodooRenderer {
                     old.destroy(rhi);
                 }
                 gpu.targets = Some(FrameTargets::create(rhi, width, height));
+                gpu.hiz_valid = false;
                 gpu.shadow_pass.resize(rhi, width, height);
                 gpu.reflection_pass.resize(rhi, width, height);
             }
@@ -743,7 +746,7 @@ impl VoodooRenderer {
                         targets.hiz_full_view,
                         instance_count,
                         targets.hiz_mip_views.len() as u32,
-                        self.settings.enable_hiz_occlusion,
+                        self.settings.enable_hiz_occlusion && gpu.hiz_valid,
                         self.settings.cull_mode,
                     );
                 });
@@ -778,6 +781,7 @@ impl VoodooRenderer {
                         targets.height,
                     );
                 });
+                gpu.hiz_valid = true;
 
                 self.graph.record("SdsmAndCsmShadows", encoder, |enc| {
                     gpu.shadow_pass.execute_sdsm_and_csm(
