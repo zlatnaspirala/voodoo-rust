@@ -177,21 +177,22 @@ impl PrePass {
         );
 
         let caps = rhi.caps();
+        let color_attachments = [
+            ColorAttachment {
+                view: normal_rough_view,
+                load: LoadOp::Clear([0.5, 0.5, 0.5, 0.0]),
+                store: true,
+            },
+            ColorAttachment {
+                view: motion_view,
+                load: LoadOp::Clear([0.0, 0.0, 0.0, 0.0]),
+                store: true,
+            },
+        ];
         {
             let mut rp = encoder.begin_render_pass(&RenderPassDescriptor {
                 label: "DepthNormalMotionPrePass",
-                color_attachments: &[
-                    ColorAttachment {
-                        view: normal_rough_view,
-                        load: LoadOp::Clear([0.5, 0.5, 0.5, 0.0]),
-                        store: true,
-                    },
-                    ColorAttachment {
-                        view: motion_view,
-                        load: LoadOp::Clear([0.0, 0.0, 0.0, 0.0]),
-                        store: true,
-                    },
-                ],
+                color_attachments: &color_attachments,
                 depth_attachment: Some(DepthAttachment {
                     view: depth_view,
                     depth_load: LoadOp::Clear(1.0),
