@@ -277,13 +277,14 @@ impl EguiRhiRenderer {
         rhi.write_buffer(self.vb, 0, cast_slice(&all_verts));
         rhi.write_buffer(self.ib, 0, cast_slice(&all_indices));
 
+        let color_attachments = [ColorAttachment {
+            view: surface_view,
+            load: LoadOp::Load,
+            store: true,
+        }];
         let mut rp = encoder.begin_render_pass(&RenderPassDescriptor {
             label: "EguiOverlayPass",
-            color_attachments: &[ColorAttachment {
-                view: surface_view,
-                load: LoadOp::Load,
-                store: true,
-            }],
+            color_attachments: &color_attachments,
             depth_attachment: None,
         });
         rp.set_pipeline(self.pipeline);
