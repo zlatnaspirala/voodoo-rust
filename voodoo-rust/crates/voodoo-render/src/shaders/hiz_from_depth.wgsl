@@ -1,0 +1,25 @@
+@group(0) @binding(0) var src_depth: texture_depth_2d;
+@group(0) @binding(1) var dst_hiz: texture_storage_2d<rg32float, write>;
+
+@compute @workgroup_size(8, 8, 1)
+fn cs_from_depth(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let dst_dims = textureDimensions(dst_hiz);
+    if (gid.x >= dst_dims.x || gid.y >= dst_dims.y) {
+        return;
+    }
+    let src_dims = textureDimensions(src_depth);
+    let p = gid.xy * 2u;
+    let p0 = min(p + vec2<u32>(0u, 0u), src_dims - 1u);
+    let p1 = min(p + vec2<u32>(1u, 0u), src_dims - 1u);
+    let p2 = min(p + vec2<u32>(0u, 1u), src_dims - 1u);
+    let p3 = min(p + vec2<u32>(1u, 1u), src_dims - 1u);
+
+    let d0 = textureLoad(src_depth, p0, 0);
+    let d1 = textureLoad(src_depth, p1, 0);
+    let d2 = textureLoad(src_depth, p2, 0);
+    let d3 = textureLoad(src_depth, p3, 0);
+
+    let min_d = min(min(d0, d1), min(d2, d3));
+    let max_d = max(max(d0, d1), max(d2, d3));
+    textureStore(dst_hiz, gid.xy, vec4<f32>(min_d, max_d, 0.0, 0.0));
+}
