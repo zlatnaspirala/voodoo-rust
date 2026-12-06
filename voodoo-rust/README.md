@@ -1,5 +1,9 @@
 # Voodoo Rust (alias: `voodoo`)
 
+<p align="center">
+  <img src="assets/voodoo-rust-logo.svg" alt="Voodoo Rust logo" width="612" />
+</p>
+
 High-performance 3D scene graph, GPU-driven WebGPU renderer, Jolt Physics simulation, WebRTC multiplayer, and pure-Rust canvas shader/visual scripting editor — written in idiomatic Rust (crate prefix `voodoo-*`, general project name **Voodoo Rust**) and compiled natively, to the browser via **Emscripten (`wasm32-unknown-emscripten` + `emdawnwebgpu`)**, and adaptable to **Android (Vulkan)**.
 
 > **Bonus Auto-Installer:** Windows users can install Git, Rust 1.85+, VS C++ Build Tools, CMake, Python, Emscripten (`emsdk`), and `JoltPhysics` in one click via `scripts/install_all.bat` (or `./scripts/install_all.sh` on Linux/macOS).
