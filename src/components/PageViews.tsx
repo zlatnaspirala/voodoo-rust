@@ -16,8 +16,8 @@ import { CodeBlock } from './CodeBlock';
 import { NodeCatalogTable } from './NodeCatalogTable';
 import { TerrainSchemaPlayground } from './TerrainSchemaPlayground';
 
-const QUICKSTART_RUN = `git clone https://github.com/your-org/voodoo-rust.git
-cd voodoo-rust
+const QUICKSTART_RUN = `git clone https://github.com/zlatnaspirala/voodoo-rust.git
+cd voodoo-rust/voodoo-rust
 cargo run -p voodoo-editor --release`;
 
 const PHYSICS_SWITCH_SNIPPET = `use voodoo_physics::world::{BodyDesc, MotionType, PhysicsWorld};

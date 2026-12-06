@@ -52,20 +52,23 @@ impl HiZPass {
             ],
         );
 
-        let shader = rhi
-            .create_shader_wgsl("hiz_build", include_str!("../shaders/hiz_build.wgsl"))
-            .expect("hiz_build.wgsl compile");
+        let depth_shader = rhi
+            .create_shader_wgsl("hiz_from_depth", include_str!("../shaders/hiz_from_depth.wgsl"))
+            .expect("hiz_from_depth.wgsl compile");
+        let downsample_shader = rhi
+            .create_shader_wgsl("hiz_downsample", include_str!("../shaders/hiz_downsample.wgsl"))
+            .expect("hiz_downsample.wgsl compile");
 
         let pipe_from_depth = rhi.create_compute_pipeline(&ComputePipelineDescriptor {
             label: "HiZFromDepth",
             layouts: &[bgl_from_depth],
-            shader,
+            shader: depth_shader,
             entry_point: "cs_from_depth",
         });
         let pipe_downsample = rhi.create_compute_pipeline(&ComputePipelineDescriptor {
             label: "HiZDownsample",
             layouts: &[bgl_downsample],
-            shader,
+            shader: downsample_shader,
             entry_point: "cs_downsample",
         });
 
