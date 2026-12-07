@@ -285,7 +285,7 @@ impl Default for Scene {
 
 fn direction_to_quat(dir: Vec3) -> Quat {
     let d = dir.normalize_or_zero();
-    if d.length_sq() < 1e-6 {
+    if d.length_squared() < 1e-6 {
         return Quat::IDENTITY;
     }
     if d.dot(Vec3::NEG_Z) < -0.9999 {
@@ -472,7 +472,7 @@ impl Scene {
             ) {
                 light.position = tr.translation;
                 let dir = (tr.rotation * Vec3::NEG_Z).normalize_or_zero();
-                if dir.length_sq() > 1e-6 {
+                if dir.length_squared() > 1e-6 {
                     light.direction = dir;
                 }
                 if !meta.active {

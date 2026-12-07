@@ -25,6 +25,7 @@ pub struct WinitAppRunner {
     orbit_dragging: bool,
     fps_left_dragging: bool,
     active_touch_id: Option<u64>,
+    modifiers: winit::keyboard::Modifiers,
 }
 
 impl Default for WinitAppRunner {
@@ -54,6 +55,18 @@ impl WinitAppRunner {
             orbit_dragging: false,
             fps_left_dragging: false,
             active_touch_id: None,
+            modifiers: winit::keyboard::Modifiers::default(),
+        }
+    }
+
+    fn egui_modifiers(&self) -> egui::Modifiers {
+        let s = self.modifiers.state();
+        egui::Modifiers {
+            alt: s.alt_key(),
+            ctrl: s.control_key(),
+            shift: s.shift_key(),
+            mac_cmd: cfg!(target_os = "macos") && s.super_key(),
+            command: s.control_key() || (cfg!(target_os = "macos") && s.super_key()),
         }
     }
 }
@@ -95,6 +108,8 @@ fn winit_to_egui_key(code: KeyCode) -> Option<egui::Key> {
         KeyCode::End => Some(egui::Key::End),
         KeyCode::PageUp => Some(egui::Key::PageUp),
         KeyCode::PageDown => Some(egui::Key::PageDown),
+        KeyCode::KeyZ => Some(egui::Key::Z),
+        KeyCode::KeyY => Some(egui::Key::Y),
         _ => None,
     }
 }
@@ -138,8 +153,12 @@ impl ApplicationHandler for WinitAppRunner {
                     }
                 }
             }
+            WindowEvent::ModifiersChanged(mods) => {
+                self.modifiers = mods;
+            }
             WindowEvent::KeyboardInput { event, .. } => {
                 let pressed = event.state == ElementState::Pressed;
+                let mods = self.egui_modifiers();
                 if let PhysicalKey::Code(code) = event.physical_key {
                     if let Some(egui_key) = winit_to_egui_key(code) {
                         self.events.push(egui::Event::Key {
@@ -147,7 +166,7 @@ impl ApplicationHandler for WinitAppRunner {
                             physical_key: None,
                             pressed,
                             repeat: event.repeat,
-                            modifiers: egui::Modifiers::default(),
+                            modifiers: mods,
                         });
                     }
                     if pressed {
@@ -287,6 +306,7 @@ impl ApplicationHandler for WinitAppRunner {
                 let now = Instant::now();
                 let dt = (now - self.last_frame).as_secs_f32().clamp(0.001, 0.1);
                 self.last_frame = now;
+                let mods = self.egui_modifiers();
                 if let (Some(rhi), Some(app), Some(win)) =
                     (self.rhi.as_mut(), self.app.as_mut(), self.window.as_ref())
                 {
@@ -297,10 +317,15 @@ impl ApplicationHandler for WinitAppRunner {
                                 egui::Pos2::ZERO,
                                 egui::vec2(w as f32, h as f32),
                             )),
+                            modifiers: mods,
                             events: std::mem::take(&mut self.events),
                             ..Default::default()
                         };
                         app.update_and_render(rhi, dt, raw);
+                        if app.should_exit {
+                            event_loop.exit();
+                            return;
+                        }
                         let next_title = app.window_title();
                         if next_title != self.last_window_title {
                             win.set_title(&next_title);

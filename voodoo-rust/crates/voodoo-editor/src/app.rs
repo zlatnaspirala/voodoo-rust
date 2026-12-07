@@ -1,13 +1,14 @@
-use crate::assets::AssetRegistry;
+use crate::assets::{AssetKind, AssetRegistry};
 use crate::egui_rhi::EguiRhiRenderer;
 use crate::input::{CameraControlMode, FpsControllerState, KeyboardState};
 use crate::project::{
     ProjectState, SavedEntity, SavedMaterial, SavedPhysics, SavedPrimitiveKind, SavedProjectFile,
     SavedRenderSettings,
 };
+use crate::ui::assets_panel::{AssetsPanelAction, AssetsPanelState};
 use crate::ui::gizmo::{GizmoMode, GizmoState};
 use crate::ui::hierarchy::{HierarchyUiState, PendingSpawnKind};
-use crate::ui::node_canvas::NodeCanvasState;
+use crate::ui::node_canvas::{GraphEditorTab, NodeCanvasState};
 use crate::ui::viewport::draw_render_debugger;
 use glam::{EulerRot, Mat4, Quat, Vec3};
 use voodoo_core::{
@@ -1207,6 +1208,7 @@ pub struct VoodooEditorApp {
     pub script_vm: ScriptVm,
     pub node_canvas: NodeCanvasState,
     pub hierarchy: HierarchyUiState,
+    pub assets_panel: AssetsPanelState,
     pub gizmo: GizmoState,
     pub project: ProjectState,
     pub assets: AssetRegistry,
@@ -1225,6 +1227,24 @@ pub struct VoodooEditorApp {
     pub camera_dist: f32,
     pub camera_target: Vec3,
     pub show_panels: bool,
+    pub show_hierarchy: bool,
+    pub show_render_panel: bool,
+    pub show_node_canvas: bool,
+    pub show_assets_panel: bool,
+    pub show_about_popup: bool,
+    pub show_package_popup: bool,
+    pub should_exit: bool,
+    pub package_output_dir: String,
+    pub package_include_assets: bool,
+    pub package_status: String,
+    undo_stack: Vec<SavedProjectFile>,
+    redo_stack: Vec<SavedProjectFile>,
+    undo_baseline: Option<SavedProjectFile>,
+    has_uncommitted_edit: bool,
+    pending_undo: bool,
+    pending_redo: bool,
+    pending_build_package: bool,
+    pending_asset_action: AssetsPanelAction,
     pub on_start_dispatched: bool,
     pub pending_new_project: bool,
     pub pending_save_project: bool,
@@ -1278,6 +1298,7 @@ impl VoodooEditorApp {
             script_vm: ScriptVm::new(),
             node_canvas: NodeCanvasState::default(),
             hierarchy: HierarchyUiState::default(),
+            assets_panel: AssetsPanelState::default(),
             gizmo: GizmoState::default(),
             project: ProjectState::default(),
             assets: AssetRegistry::new(),
@@ -1296,6 +1317,24 @@ impl VoodooEditorApp {
             camera_dist: 13.5,
             camera_target: Vec3::new(0.0, 1.5, 0.0),
             show_panels: true,
+            show_hierarchy: true,
+            show_render_panel: true,
+            show_node_canvas: true,
+            show_assets_panel: true,
+            show_about_popup: false,
+            show_package_popup: false,
+            should_exit: false,
+            package_output_dir: "packages".into(),
+            package_include_assets: true,
+            package_status: String::new(),
+            undo_stack: Vec::new(),
+            redo_stack: Vec::new(),
+            undo_baseline: None,
+            has_uncommitted_edit: false,
+            pending_undo: false,
+            pending_redo: false,
+            pending_build_package: false,
+            pending_asset_action: AssetsPanelAction::None,
             on_start_dispatched: false,
             pending_new_project: false,
             pending_save_project: false,
@@ -1423,6 +1462,7 @@ impl VoodooEditorApp {
             .insert(sun_eid, SavedPrimitiveKind::Light);
 
         app.hierarchy.selected_entity = Some(hero);
+        app.undo_baseline = Some(app.capture_snapshot());
         app
     }
 
@@ -1765,12 +1805,173 @@ impl VoodooEditorApp {
             }
         }
 
+        if self.undo_baseline.is_none() {
+            self.undo_baseline = Some(self.capture_snapshot());
+        }
+
         // 3. Build pure-Rust egui UI
         let mut hud_hook = self.hud_hook.take();
         let full_output = self.egui_ctx.clone().run(raw_input, |ctx| {
+            if !ctx.wants_keyboard_input() {
+                let (cmd_z, cmd_y, cmd_shift_z) = ctx.input(|i| {
+                    (
+                        i.modifiers.command && !i.modifiers.shift && i.key_pressed(egui::Key::Z),
+                        i.modifiers.command && i.key_pressed(egui::Key::Y),
+                        i.modifiers.command && i.modifiers.shift && i.key_pressed(egui::Key::Z),
+                    )
+                });
+                if cmd_z {
+                    self.pending_undo = true;
+                } else if cmd_y || cmd_shift_z {
+                    self.pending_redo = true;
+                }
+            }
+
             egui::TopBottomPanel::top("top_bar").show(ctx, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.strong("VOODOO RUST");
+                    ui.separator();
+
+                    ui.menu_button("File", |ui| {
+                        if ui.button("New Project").clicked() {
+                            self.pending_new_project = true;
+                            ui.close_menu();
+                        }
+                        ui.menu_button("Load", |ui| {
+                            if ui.button("Rescan projects/").clicked() {
+                                self.project.rescan_projects();
+                            }
+                            ui.separator();
+                            if self.project.available_projects.is_empty() {
+                                ui.label("No saved projects in projects/");
+                            } else {
+                                let paths = self.project.available_projects.clone();
+                                for p in &paths {
+                                    let label = p
+                                        .strip_prefix("projects/")
+                                        .and_then(|s| s.strip_suffix(".voodoo.json"))
+                                        .unwrap_or(p);
+                                    if ui.button(label).clicked() {
+                                        self.pending_load_path = Some(p.clone());
+                                        ui.close_menu();
+                                    }
+                                }
+                            }
+                        });
+                        if ui.button("Save Project").clicked() {
+                            self.pending_save_project = true;
+                            ui.close_menu();
+                        }
+                        ui.separator();
+                        if ui.button("Open Package...").clicked() {
+                            self.show_package_popup = true;
+                            ui.close_menu();
+                        }
+                        ui.separator();
+                        if ui.button("Save & Exit").clicked() {
+                            self.pending_save_project = true;
+                            self.should_exit = true;
+                            ui.close_menu();
+                        }
+                        if ui.button("Exit").clicked() {
+                            self.should_exit = true;
+                            ui.close_menu();
+                        }
+                    });
+
+                    ui.menu_button("Edit", |ui| {
+                        let can_undo = !self.undo_stack.is_empty() || self.has_uncommitted_edit;
+                        let undo_label = format!("Undo ({})   Ctrl+Z", self.undo_stack.len());
+                        if ui
+                            .add_enabled(can_undo, egui::Button::new(undo_label))
+                            .clicked()
+                        {
+                            self.pending_undo = true;
+                            ui.close_menu();
+                        }
+                        let can_redo = !self.redo_stack.is_empty();
+                        let redo_label = format!("Redo ({})   Ctrl+Y", self.redo_stack.len());
+                        if ui
+                            .add_enabled(can_redo, egui::Button::new(redo_label))
+                            .clicked()
+                        {
+                            self.pending_redo = true;
+                            ui.close_menu();
+                        }
+                        ui.separator();
+                        if ui.button("Rescan assets/").clicked() {
+                            self.assets.rescan();
+                            self.assets_panel.invalidate_cache();
+                            ui.close_menu();
+                        }
+                        if ui
+                            .add_enabled(
+                                !self.undo_stack.is_empty() || !self.redo_stack.is_empty(),
+                                egui::Button::new("Clear Undo History"),
+                            )
+                            .clicked()
+                        {
+                            self.undo_stack.clear();
+                            self.redo_stack.clear();
+                            self.undo_baseline = Some(self.capture_snapshot());
+                            self.has_uncommitted_edit = false;
+                            ui.close_menu();
+                        }
+                    });
+
+                    ui.menu_button("View", |ui| {
+                        ui.checkbox(&mut self.show_panels, "Master Editor Panels");
+                        ui.separator();
+                        if ui
+                            .checkbox(&mut self.show_hierarchy, "Scene Hierarchy")
+                            .changed()
+                            && self.show_hierarchy
+                        {
+                            self.show_panels = true;
+                        }
+                        if ui
+                            .checkbox(&mut self.show_render_panel, "Render Pipeline")
+                            .changed()
+                            && self.show_render_panel
+                        {
+                            self.show_panels = true;
+                        }
+                        if ui
+                            .checkbox(&mut self.show_node_canvas, "Visual Scripting & Shaders")
+                            .changed()
+                            && self.show_node_canvas
+                        {
+                            self.show_panels = true;
+                        }
+                        if ui
+                            .checkbox(&mut self.show_assets_panel, "Assets Preview")
+                            .changed()
+                            && self.show_assets_panel
+                        {
+                            self.show_panels = true;
+                        }
+                        ui.separator();
+                        if ui.button("Show All Panels").clicked() {
+                            self.show_panels = true;
+                            self.show_hierarchy = true;
+                            self.show_render_panel = true;
+                            self.show_node_canvas = true;
+                            self.show_assets_panel = true;
+                            ui.close_menu();
+                        }
+                        if ui.button("Hide All Panels").clicked() {
+                            self.show_hierarchy = false;
+                            self.show_render_panel = false;
+                            self.show_node_canvas = false;
+                            self.show_assets_panel = false;
+                            ui.close_menu();
+                        }
+                    });
+
+                    if ui.button("About").clicked() {
+                        self.show_about_popup = !self.show_about_popup;
+                    }
+
                     ui.separator();
 
                     ui.label("Project:");
@@ -1800,33 +2001,6 @@ impl VoodooEditorApp {
                         "Saved"
                     };
                     ui.colored_label(status_col, status_text);
-
-                    if ui.button("New").clicked() {
-                        self.pending_new_project = true;
-                    }
-                    if ui.button("Save").clicked() {
-                        self.pending_save_project = true;
-                    }
-                    ui.menu_button("Load", |ui| {
-                        if ui.button("Rescan projects/").clicked() {
-                            self.project.rescan_projects();
-                        }
-                        ui.separator();
-                        if self.project.available_projects.is_empty() {
-                            ui.label("No saved projects in projects/");
-                        } else {
-                            for p in &self.project.available_projects {
-                                let label = p
-                                    .strip_prefix("projects/")
-                                    .and_then(|s| s.strip_suffix(".voodoo.json"))
-                                    .unwrap_or(p);
-                                if ui.button(label).clicked() {
-                                    self.pending_load_path = Some(p.clone());
-                                    ui.close_menu();
-                                }
-                            }
-                        }
-                    });
                     if !self.project.status_message.is_empty() {
                         ui.small(&self.project.status_message);
                     }
@@ -1837,8 +2011,6 @@ impl VoodooEditorApp {
                     ui.selectable_value(&mut self.gizmo.mode, GizmoMode::Rotate, "Rotate");
                     ui.selectable_value(&mut self.gizmo.mode, GizmoMode::Scale, "Scale");
 
-                    ui.separator();
-                    ui.checkbox(&mut self.show_panels, "Editor Panels");
                     ui.separator();
                     ui.label("Cam:");
                     if ui
@@ -1865,33 +2037,165 @@ impl VoodooEditorApp {
             });
 
             if self.show_panels {
-                egui::SidePanel::left("hierarchy_panel")
-                    .default_width(275.0)
-                    .show(ctx, |ui| {
-                        self.hierarchy.draw(
-                            ui,
-                            &mut self.scene,
-                            &mut self.physics,
-                            &mut self.net,
-                        );
-                    });
+                if self.show_hierarchy {
+                    egui::SidePanel::left("hierarchy_panel")
+                        .default_width(275.0)
+                        .show(ctx, |ui| {
+                            self.hierarchy.draw(
+                                ui,
+                                &mut self.scene,
+                                &mut self.physics,
+                                &mut self.net,
+                            );
+                        });
+                }
 
-                egui::SidePanel::right("render_debug_panel")
-                    .default_width(275.0)
-                    .show(ctx, |ui| {
-                        draw_render_debugger(
-                            ui,
-                            &mut self.renderer.settings,
-                            &self.renderer.stats,
-                        );
-                    });
+                if self.show_render_panel || self.show_assets_panel {
+                    egui::SidePanel::right("right_inspector_panel")
+                        .default_width(290.0)
+                        .show(ctx, |ui| {
+                            egui::ScrollArea::vertical()
+                                .id_salt("right_panel_scroll")
+                                .show(ui, |ui| {
+                                    if self.show_render_panel {
+                                        let before_render = (
+                                            self.renderer.settings.enable_hiz_occlusion,
+                                            self.renderer.settings.enable_ssr,
+                                            self.renderer.settings.enable_contact_shadows,
+                                            self.renderer.settings.enable_bloom,
+                                            self.renderer.settings.pcss_softness.to_bits(),
+                                            self.renderer.settings.bloom_strength.to_bits(),
+                                            self.renderer.settings.exposure.to_bits(),
+                                            self.renderer.settings.cull_mode,
+                                        );
+                                        draw_render_debugger(
+                                            ui,
+                                            &mut self.renderer.settings,
+                                            &self.renderer.stats,
+                                        );
+                                        let after_render = (
+                                            self.renderer.settings.enable_hiz_occlusion,
+                                            self.renderer.settings.enable_ssr,
+                                            self.renderer.settings.enable_contact_shadows,
+                                            self.renderer.settings.enable_bloom,
+                                            self.renderer.settings.pcss_softness.to_bits(),
+                                            self.renderer.settings.bloom_strength.to_bits(),
+                                            self.renderer.settings.exposure.to_bits(),
+                                            self.renderer.settings.cull_mode,
+                                        );
+                                        if before_render != after_render {
+                                            self.project.dirty = true;
+                                            self.has_uncommitted_edit = true;
+                                        }
+                                        if self.show_assets_panel {
+                                            ui.separator();
+                                        }
+                                    }
+                                    if self.show_assets_panel {
+                                        let act = self.assets_panel.draw(ui, &mut self.assets);
+                                        if !matches!(act, AssetsPanelAction::None) {
+                                            self.pending_asset_action = act;
+                                        }
+                                    }
+                                });
+                        });
+                }
 
-                egui::TopBottomPanel::bottom("node_graph_panel")
-                    .default_height(285.0)
+                if self.show_node_canvas {
+                    egui::TopBottomPanel::bottom("node_graph_panel")
+                        .default_height(285.0)
+                        .resizable(true)
+                        .show(ctx, |ui| {
+                            self.node_canvas.draw(ui, &mut self.assets);
+                        });
+                }
+            }
+
+            if self.show_package_popup {
+                let mut open = self.show_package_popup;
+                let mut close_clicked = false;
+                egui::Window::new("Package & Export Project")
+                    .open(&mut open)
                     .resizable(true)
+                    .default_width(410.0)
                     .show(ctx, |ui| {
-                        self.node_canvas.draw(ui, &mut self.assets);
+                        ui.label("Export a standalone project bundle (.voodoo.json + manifest + assets).");
+                        ui.separator();
+                        ui.horizontal(|ui| {
+                            ui.label("Project Name:");
+                            if ui
+                                .add(
+                                    egui::TextEdit::singleline(&mut self.project.name)
+                                        .desired_width(180.0),
+                                )
+                                .changed()
+                            {
+                                self.project.dirty = true;
+                            }
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label("Output Folder:");
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.package_output_dir)
+                                    .desired_width(180.0),
+                            );
+                        });
+                        ui.checkbox(&mut self.package_include_assets, "Copy assets/ into package");
+                        ui.separator();
+                        ui.label(format!(
+                            "Bundle Summary: {} entities | {} lights | {} shader nodes | {} script nodes | {} assets",
+                            self.scene.entities.len(),
+                            self.scene.lights.len(),
+                            self.node_canvas.shader_graph.nodes.len(),
+                            self.node_canvas.script_graph.nodes.len(),
+                            self.assets.entries.len()
+                        ));
+                        if !self.package_status.is_empty() {
+                            ui.colored_label(
+                                egui::Color32::from_rgb(120, 225, 155),
+                                &self.package_status,
+                            );
+                        }
+                        ui.separator();
+                        ui.horizontal(|ui| {
+                            if ui.button("Build Package").clicked() {
+                                self.pending_build_package = true;
+                            }
+                            if ui.button("Close").clicked() {
+                                close_clicked = true;
+                            }
+                        });
                     });
+                self.show_package_popup = open && !close_clicked;
+            }
+
+            if self.show_about_popup {
+                let mut open = self.show_about_popup;
+                let mut close_clicked = false;
+                egui::Window::new("About Voodoo Rust")
+                    .open(&mut open)
+                    .resizable(false)
+                    .default_width(370.0)
+                    .show(ctx, |ui| {
+                        ui.heading("Voodoo Rust (voodoo)");
+                        ui.label("Version 0.1.0 — Rust + WebGPU / Emdawn 3D Engine & Editor");
+                        ui.separator();
+                        ui.label("Architecture:");
+                        ui.small("• Flat SoA ECS Scene, Lights & Planar Water entities");
+                        ui.small("• RHI GPU-Driven Forward/Deferred Pipeline (Hi-Z, PCSS, SSR, Bloom)");
+                        ui.small("• Visual Scripting Bytecode VM & WGSL Node Graph (naga)");
+                        ui.small("• Custom Kinematic AABB Solver & Rigid-Body Physics");
+                        ui.separator();
+                        ui.label("Controls:");
+                        ui.small("• Right-Drag: Orbit Camera | Scroll: Zoom");
+                        ui.small("• Gizmo: Select entity in Scene Hierarchy, drag X/Y/Z handles");
+                        ui.small("• Undo / Redo: Ctrl+Z / Ctrl+Y (or Edit menu)");
+                        ui.separator();
+                        if ui.button("Close").clicked() {
+                            close_clicked = true;
+                        }
+                    });
+                self.show_about_popup = open && !close_clicked;
             }
 
             let viewport_rect = ctx.available_rect();
@@ -1905,6 +2209,7 @@ impl VoodooEditorApp {
                 &mut self.physics,
             ) {
                 self.project.dirty = true;
+                self.has_uncommitted_edit = true;
             }
 
             if let Some(ref mut h) = hud_hook {
@@ -1917,15 +2222,61 @@ impl VoodooEditorApp {
         if self.hierarchy.scene_modified {
             self.hierarchy.scene_modified = false;
             self.project.dirty = true;
+            self.has_uncommitted_edit = true;
         }
         if self.node_canvas.modified {
             self.node_canvas.modified = false;
             self.project.dirty = true;
+            self.has_uncommitted_edit = true;
         }
 
         if let Some(kind) = self.hierarchy.pending_spawn_object.take() {
             self.spawn_editor_primitive(rhi, kind);
             self.project.dirty = true;
+            self.has_uncommitted_edit = true;
+        }
+
+        match std::mem::replace(&mut self.pending_asset_action, AssetsPanelAction::None) {
+            AssetsPanelAction::None => {}
+            AssetsPanelAction::SpawnAsset(rel_path) => {
+                self.spawn_asset_into_scene(rhi, &rel_path);
+                self.project.dirty = true;
+                self.has_uncommitted_edit = true;
+            }
+            AssetsPanelAction::AddScriptNode(rel_path, kind) => {
+                let offset = self.node_canvas.script_graph.nodes.len() as f32 * 26.0;
+                let pos = [240.0 + (offset % 300.0), 80.0 + (offset % 160.0)];
+                let sk = match kind {
+                    AssetKind::TerrainJson => voodoo_graph::ScriptNodeKind::AddJsonTerrain,
+                    _ => voodoo_graph::ScriptNodeKind::AddGlb,
+                };
+                let nid = voodoo_graph::add_script_node(&mut self.node_canvas.script_graph, sk, pos);
+                if let Some(n) = self.node_canvas.script_graph.node_mut(nid) {
+                    if n.inputs.len() > 1 {
+                        n.inputs[1].default_value = voodoo_graph::PinDefault::String(rel_path);
+                    }
+                }
+                self.node_canvas.active_tab = GraphEditorTab::VisualScript;
+                self.node_canvas.recompile_script();
+                self.show_panels = true;
+                self.show_node_canvas = true;
+                self.project.dirty = true;
+                self.has_uncommitted_edit = true;
+            }
+        }
+
+        if self.has_uncommitted_edit && !self.gizmo.is_dragging() && !self.egui_ctx.is_using_pointer()
+        {
+            self.commit_undo_step();
+        }
+
+        if self.pending_undo {
+            self.pending_undo = false;
+            self.perform_undo(rhi);
+        }
+        if self.pending_redo {
+            self.pending_redo = false;
+            self.perform_redo(rhi);
         }
         if self.pending_new_project {
             self.pending_new_project = false;
@@ -1934,6 +2285,10 @@ impl VoodooEditorApp {
         if self.pending_save_project {
             self.pending_save_project = false;
             self.save_current_project();
+        }
+        if self.pending_build_package {
+            self.pending_build_package = false;
+            self.build_package_bundle();
         }
         if let Some(path) = self.pending_load_path.take() {
             self.load_project_from_path(rhi, &path);
@@ -2128,9 +2483,161 @@ impl VoodooEditorApp {
         self.project.file_path = None;
         self.project.dirty = false;
         self.project.status_message = "New unsaved project".into();
+        self.undo_stack.clear();
+        self.redo_stack.clear();
+        self.undo_baseline = Some(self.capture_snapshot());
+        self.has_uncommitted_edit = false;
     }
 
-    fn save_current_project(&mut self) {
+    fn spawn_asset_into_scene(&mut self, rhi: &mut dyn RhiDevice, rel_path: &str) {
+        let lower = rel_path.to_ascii_lowercase();
+        if lower.ends_with(".json") {
+            let Some(json_str) = self.assets.read_text(rel_path) else {
+                self.project.status_message = format!("Failed reading assets/{rel_path}");
+                return;
+            };
+            let Ok(doc) = import_blocking_volumes_json(&json_str) else {
+                self.project.status_message = format!("Invalid terrain JSON: {rel_path}");
+                return;
+            };
+            let slot = spawn_blocking_volumes_document(
+                rhi,
+                &mut self.renderer,
+                &mut self.scene,
+                &mut self.physics,
+                &mut self.mesh_hull_points,
+                &doc,
+            );
+            if slot < self.scene.transforms.len() {
+                self.hierarchy.selected_entity = Some(self.scene.transforms.entity_at_slot(slot));
+            }
+            self.project.status_message = format!("Spawned {rel_path}");
+            return;
+        }
+
+        let Some(bytes) = self.assets.read_bytes(rel_path) else {
+            self.project.status_message = format!("Failed reading assets/{rel_path}");
+            return;
+        };
+        self.import_glb(rhi, &bytes);
+        if let Some((last_id, _)) = self.scene.entities.iter().last() {
+            self.hierarchy.selected_entity = Some(last_id);
+        }
+        self.project.status_message = format!("Spawned {rel_path}");
+    }
+
+    fn commit_undo_step(&mut self) {
+        let current = self.capture_snapshot();
+        if let Some(prev) = self.undo_baseline.replace(current) {
+            self.undo_stack.push(prev);
+            if self.undo_stack.len() > 40 {
+                self.undo_stack.remove(0);
+            }
+            self.redo_stack.clear();
+        }
+        self.has_uncommitted_edit = false;
+    }
+
+    fn perform_undo(&mut self, rhi: &mut dyn RhiDevice) {
+        if self.has_uncommitted_edit {
+            self.commit_undo_step();
+        }
+        let Some(prev) = self.undo_stack.pop() else {
+            return;
+        };
+        let current = self.capture_snapshot();
+        self.redo_stack.push(current);
+        self.restore_snapshot(rhi, &prev, true);
+        self.undo_baseline = Some(prev);
+        self.has_uncommitted_edit = false;
+        self.project.status_message = format!("Undo ({} left)", self.undo_stack.len());
+    }
+
+    fn perform_redo(&mut self, rhi: &mut dyn RhiDevice) {
+        let Some(next) = self.redo_stack.pop() else {
+            return;
+        };
+        let current = self.capture_snapshot();
+        self.undo_stack.push(current);
+        self.restore_snapshot(rhi, &next, true);
+        self.undo_baseline = Some(next);
+        self.has_uncommitted_edit = false;
+        self.project.status_message = format!("Redo ({} left)", self.redo_stack.len());
+    }
+
+    fn build_package_bundle(&mut self) {
+        let doc = self.capture_snapshot();
+        let safe_name = ProjectState::sanitize_name(&doc.project_name);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let base = if self.package_output_dir.trim().is_empty() {
+                "packages"
+            } else {
+                self.package_output_dir.trim()
+            };
+            let pkg_dir = std::path::PathBuf::from(base).join(&safe_name);
+            if let Err(e) = std::fs::create_dir_all(&pkg_dir) {
+                self.package_status = format!("Failed creating {}: {e}", pkg_dir.display());
+                return;
+            }
+            let proj_file = pkg_dir.join(format!("{safe_name}.voodoo.json"));
+            match serde_json::to_string_pretty(&doc) {
+                Ok(json) => {
+                    if let Err(e) = std::fs::write(&proj_file, json) {
+                        self.package_status = format!("Failed writing {}: {e}", proj_file.display());
+                        return;
+                    }
+                }
+                Err(e) => {
+                    self.package_status = format!("Serialize error: {e}");
+                    return;
+                }
+            }
+            let mut copied_assets = 0usize;
+            let mut asset_list = Vec::new();
+            if self.package_include_assets {
+                let assets_root = pkg_dir.join("assets");
+                for entry in &self.assets.entries {
+                    if let Some(bytes) = self.assets.read_bytes(&entry.rel_path) {
+                        let dst = assets_root.join(&entry.rel_path);
+                        if let Some(parent) = dst.parent() {
+                            let _ = std::fs::create_dir_all(parent);
+                        }
+                        if std::fs::write(&dst, bytes).is_ok() {
+                            copied_assets += 1;
+                            asset_list.push(entry.rel_path.clone());
+                        }
+                    }
+                }
+            }
+            let manifest = serde_json::json!({
+                "engine": "voodoo-rust",
+                "version": env!("CARGO_PKG_VERSION"),
+                "project_name": safe_name,
+                "project_file": format!("{safe_name}.voodoo.json"),
+                "entity_count": doc.entities.len(),
+                "light_count": doc.lights.len(),
+                "bundled_assets": asset_list,
+            });
+            if let Ok(m_json) = serde_json::to_string_pretty(&manifest) {
+                let _ = std::fs::write(pkg_dir.join("package.manifest.json"), m_json);
+            }
+            self.package_status = format!(
+                "Packaged '{}' ({} assets) to {}",
+                safe_name,
+                copied_assets,
+                pkg_dir.display()
+            );
+            self.project.status_message = format!("Packaged to {}", pkg_dir.display());
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = safe_name;
+            self.package_status = "Desktop build required to write package files to disk.".into();
+        }
+    }
+
+    pub fn capture_snapshot(&self) -> SavedProjectFile {
         let mut saved_entities = Vec::new();
         let mut linked_lights = Vec::new();
         for (eid, meta) in &self.scene.entities {
@@ -2205,7 +2712,7 @@ impl VoodooEditorApp {
             .map(|(_, l)| *l)
             .collect();
 
-        let doc = SavedProjectFile {
+        SavedProjectFile {
             version: 1,
             project_name: self.project.name.clone(),
             camera_mode: match self.camera_mode {
@@ -2234,8 +2741,11 @@ impl VoodooEditorApp {
             probes: self.scene.probes.values().copied().collect(),
             shader_graph: self.node_canvas.shader_graph.clone(),
             script_graph: self.node_canvas.script_graph.clone(),
-        };
+        }
+    }
 
+    fn save_current_project(&mut self) {
+        let doc = self.capture_snapshot();
         match serde_json::to_string_pretty(&doc) {
             Ok(json) => {
                 if let Err(err) = self.project.save_json(&json) {
@@ -2248,22 +2758,12 @@ impl VoodooEditorApp {
         }
     }
 
-    fn load_project_from_path(&mut self, rhi: &mut dyn RhiDevice, path: &str) {
-        let json = match self.project.load_json_from_path(path) {
-            Ok(s) => s,
-            Err(e) => {
-                self.project.status_message = e;
-                return;
-            }
-        };
-        let doc: SavedProjectFile = match serde_json::from_str(&json) {
-            Ok(d) => d,
-            Err(e) => {
-                self.project.status_message = format!("Parse error: {e}");
-                return;
-            }
-        };
-
+    fn restore_snapshot(
+        &mut self,
+        rhi: &mut dyn RhiDevice,
+        doc: &SavedProjectFile,
+        preserve_project_meta: bool,
+    ) {
         self.scene = Scene::new();
         self.scene.lights.clear();
         self.scene.probes.clear();
@@ -2418,16 +2918,43 @@ impl VoodooEditorApp {
             CullModeKind::LodBuckets
         };
 
-        self.node_canvas.set_shader_graph(doc.shader_graph);
-        self.node_canvas.set_script_graph(doc.script_graph);
+        self.node_canvas.set_shader_graph(doc.shader_graph.clone());
+        self.node_canvas.set_script_graph(doc.script_graph.clone());
         self.node_canvas.modified = false;
         self.on_start_dispatched = false;
         self.hierarchy.selected_entity = first_entity;
 
-        self.project.name = doc.project_name;
+        if preserve_project_meta {
+            self.project.name = doc.project_name.clone();
+            self.project.dirty = true;
+        }
+    }
+
+    fn load_project_from_path(&mut self, rhi: &mut dyn RhiDevice, path: &str) {
+        let json = match self.project.load_json_from_path(path) {
+            Ok(s) => s,
+            Err(e) => {
+                self.project.status_message = e;
+                return;
+            }
+        };
+        let doc: SavedProjectFile = match serde_json::from_str(&json) {
+            Ok(d) => d,
+            Err(e) => {
+                self.project.status_message = format!("Parse error: {e}");
+                return;
+            }
+        };
+
+        self.restore_snapshot(rhi, &doc, false);
+        self.project.name = doc.project_name.clone();
         self.project.file_path = Some(path.to_string());
         self.project.dirty = false;
         self.project.status_message = format!("Loaded {path}");
         self.project.rescan_projects();
+        self.undo_stack.clear();
+        self.redo_stack.clear();
+        self.undo_baseline = Some(doc);
+        self.has_uncommitted_edit = false;
     }
 }
