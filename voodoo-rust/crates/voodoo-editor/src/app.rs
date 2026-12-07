@@ -29,6 +29,392 @@ use voodoo_physics::{BodyDesc, BodyShape, MotionType, PhysicsWorld};
 use voodoo_render::{CullModeKind, VoodooRenderer};
 use voodoo_rhi::RhiDevice;
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::mpsc::{self, Receiver};
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+struct PackageConfig {
+    android_ndk_path: String,
+    jolt_physics_path: String,
+    emsdk_path: String,
+    android_gradle_project: String,
+    android_keystore_path: String,
+    android_key_alias: String,
+}
+
+impl Default for PackageConfig {
+    fn default() -> Self {
+        Self {
+            android_ndk_path: std::env::var("ANDROID_NDK_HOME")
+                .or_else(|_| std::env::var("ANDROID_NDK_ROOT"))
+                .unwrap_or_default(),
+            jolt_physics_path: std::env::var("JOLT_PHYSICS_DIR").unwrap_or_default(),
+            emsdk_path: std::env::var("EMSDK").unwrap_or_default(),
+            android_gradle_project: String::new(),
+            android_keystore_path: String::new(),
+            android_key_alias: String::new(),
+        }
+    }
+}
+
+impl PackageConfig {
+    fn load() -> Self {
+        let path = package_workspace_root().join("voodoo.package.config.json");
+        std::fs::read_to_string(path)
+            .ok()
+            .and_then(|json| serde_json::from_str(&json).ok())
+            .unwrap_or_default()
+    }
+
+    fn save(&self) -> Result<(), String> {
+        let path = package_workspace_root().join("voodoo.package.config.json");
+        let json = serde_json::to_string_pretty(self)
+            .map_err(|e| format!("Config serialization failed: {e}"))?;
+        std::fs::write(&path, json)
+            .map_err(|e| format!("Could not save {}: {e}", path.display()))
+    }
+
+    fn validate_ndk(&self) -> Result<PathBuf, String> {
+        let path = PathBuf::from(self.android_ndk_path.trim());
+        if !path.is_absolute() {
+            return Err("Enter an absolute NDK path".into());
+        }
+        if !path.join("source.properties").is_file()
+            || !path.join("toolchains/llvm/prebuilt").is_dir()
+        {
+            return Err("Not a valid Android NDK root (source.properties / LLVM toolchain missing)".into());
+        }
+        Ok(path)
+    }
+
+    fn validate_jolt(&self) -> Result<PathBuf, String> {
+        let path = PathBuf::from(self.jolt_physics_path.trim());
+        if !path.is_absolute() {
+            return Err("Enter an absolute Jolt repository path".into());
+        }
+        if !path.join("Build/CMakeLists.txt").is_file()
+            || !path.join("Jolt/Jolt.h").is_file()
+        {
+            return Err("Jolt root must contain Build/CMakeLists.txt and Jolt/Jolt.h".into());
+        }
+        Ok(path)
+    }
+
+    fn validate_emsdk(&self) -> Result<PathBuf, String> {
+        let path = PathBuf::from(self.emsdk_path.trim());
+        if !path.is_absolute() {
+            return Err("Enter an absolute Emscripten SDK path".into());
+        }
+        if !path.join("upstream/emscripten/emcc").exists()
+            && !path.join("upstream/emscripten/emcc.bat").exists()
+        {
+            return Err("Emscripten SDK not found at upstream/emscripten".into());
+        }
+        Ok(path)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PackageTarget {
+    Windows,
+    Android,
+    Web,
+}
+
+#[derive(Debug, Clone)]
+struct PackageBuildOptions {
+    output_dir: String,
+    use_jolt: bool,
+    android_arm64: bool,
+    android_armv7: bool,
+    android_signing: bool,
+    android_keystore_password: String,
+}
+
+fn package_workspace_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+fn package_path_status(path: &str) -> Result<(), String> {
+    if path.trim().is_empty() {
+        return Err("Choose an output folder".into());
+    }
+    let candidate = PathBuf::from(path.trim());
+    let mut existing = candidate.as_path();
+    while !existing.exists() {
+        existing = existing.parent().ok_or_else(|| "Invalid output path".to_string())?;
+    }
+    if !existing.is_dir() {
+        return Err("The output path parent is not a directory".into());
+    }
+    Ok(())
+}
+
+fn copy_package_directory(source: &Path, destination: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(destination)
+        .map_err(|e| format!("Could not create {}: {e}", destination.display()))?;
+    for entry in std::fs::read_dir(source)
+        .map_err(|e| format!("Could not read {}: {e}", source.display()))?
+    {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let src = entry.path();
+        let dst = destination.join(entry.file_name());
+        if src.is_dir() {
+            copy_package_directory(&src, &dst)?;
+        } else {
+            std::fs::copy(&src, &dst)
+                .map_err(|e| format!("Could not copy {}: {e}", src.display()))?;
+        }
+    }
+    Ok(())
+}
+
+fn run_package_command(command: &mut Command, label: &str) -> Result<(), String> {
+    let output = command.output().map_err(|e| format!("{label}: could not start command: {e}"))?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        Err(format!("{label} failed ({}).\n{}\n{}", output.status, stdout, stderr))
+    }
+}
+
+fn run_platform_package_build(
+    target: PackageTarget,
+    options: PackageBuildOptions,
+    config: PackageConfig,
+) -> String {
+    let workspace = package_workspace_root();
+    let output_dir = {
+        let p = PathBuf::from(options.output_dir.trim());
+        if p.is_absolute() { p } else { workspace.join(p) }
+    };
+    if let Err(e) = package_path_status(&output_dir.to_string_lossy()) {
+        return format!("Invalid output folder: {e}");
+    }
+    if let Err(e) = std::fs::create_dir_all(&output_dir) {
+        return format!("Could not create output folder: {e}");
+    }
+    let target_name = match target {
+        PackageTarget::Windows => "windows",
+        PackageTarget::Android => "android",
+        PackageTarget::Web => "web",
+    };
+    let target_dir = output_dir.join(".voodoo-build").join(target_name);
+    let mut command = Command::new("cargo");
+    command.current_dir(&workspace);
+    command.env("CARGO_TARGET_DIR", &target_dir);
+
+    if options.use_jolt {
+        let jolt = match config.validate_jolt() {
+            Ok(path) => path,
+            Err(e) => return format!("Jolt path validation failed: {e}"),
+        };
+        command.env("JOLT_PHYSICS_DIR", jolt);
+        command.args(["--features", "voodoo-physics/jolt-cpp"]);
+    }
+
+    match target {
+        PackageTarget::Windows => {
+            command.args(["build", "-p", "voodoo-editor", "--release"]);
+            if let Err(e) = run_package_command(&mut command, "Windows release build") {
+                return e;
+            }
+            let exe = target_dir.join("release").join(if cfg!(windows) {
+                "voodoo-editor.exe"
+            } else {
+                "voodoo-editor"
+            });
+            if !exe.is_file() {
+                return format!("Build succeeded, but executable was not found: {}", exe.display());
+            }
+            let destination = output_dir.join(if cfg!(windows) { "voodoo-editor.exe" } else { "voodoo-editor" });
+            if let Err(e) = std::fs::copy(&exe, &destination) {
+                return format!("Could not copy executable: {e}");
+            }
+            let assets = workspace.join("assets");
+            if assets.is_dir() {
+                if let Err(e) = copy_package_directory(&assets, &output_dir.join("assets")) {
+                    return e;
+                }
+            }
+            format!("Windows build completed: {}", destination.display())
+        }
+        PackageTarget::Android => {
+            let ndk = match config.validate_ndk() {
+                Ok(path) => path,
+                Err(e) => return format!("Android NDK validation failed: {e}"),
+            };
+            if !options.android_arm64 && !options.android_armv7 {
+                return "Select at least one Android ABI".into();
+            }
+            command.env("ANDROID_NDK_HOME", &ndk);
+            command.env("ANDROID_NDK_ROOT", &ndk);
+            command.env("NDK_HOME", &ndk);
+            let mut ndk_command = Command::new("cargo");
+            ndk_command.current_dir(&workspace);
+            ndk_command.env("CARGO_TARGET_DIR", &target_dir);
+            ndk_command.env("ANDROID_NDK_HOME", &ndk);
+            ndk_command.env("ANDROID_NDK_ROOT", &ndk);
+            ndk_command.env("NDK_HOME", &ndk);
+            if options.use_jolt {
+                let jolt = match config.validate_jolt() {
+                    Ok(path) => path,
+                    Err(e) => return format!("Jolt path validation failed: {e}"),
+                };
+                ndk_command.env("JOLT_PHYSICS_DIR", jolt);
+                ndk_command.args(["--features", "voodoo-physics/jolt-cpp"]);
+            }
+            let mut args: Vec<String> = Vec::new();
+            if options.android_arm64 {
+                args.extend(["-t".into(), "arm64-v8a".into()]);
+            }
+            if options.android_armv7 {
+                args.extend(["-t".into(), "armeabi-v7a".into()]);
+            }
+            args.extend([
+                "-o".into(),
+                output_dir.join("jniLibs").to_string_lossy().into_owned(),
+                "build".into(),
+                "-p".into(),
+                "voodoo-editor".into(),
+                "--lib".into(),
+                "--release".into(),
+            ]);
+            ndk_command.args(args);
+            if let Err(e) = run_package_command(&mut ndk_command, "Android native library build (cargo-ndk)") {
+                return e;
+            }
+
+            if !options.android_signing {
+                return format!(
+                    "Android native libraries built in {}. For a Google Play AAB, configure an Android Gradle project and enable signing.",
+                    output_dir.join("jniLibs").display()
+                );
+            }
+            let gradle_root = PathBuf::from(config.android_gradle_project.trim());
+            if !gradle_root.is_absolute() || !gradle_root.join("app").is_dir() {
+                return "Signing requested, but the Android Gradle project path is invalid (expected an absolute path containing app/).".into();
+            }
+            if config.android_keystore_path.trim().is_empty()
+                || !Path::new(config.android_keystore_path.trim()).is_file()
+                || config.android_key_alias.trim().is_empty()
+                || options.android_keystore_password.is_empty()
+            {
+                return "Signing requires an existing keystore file, key alias, and keystore password.".into();
+            }
+            if let Err(e) = copy_package_directory(
+                &output_dir.join("jniLibs"),
+                &gradle_root.join("app/src/main/jniLibs"),
+            ) {
+                return e;
+            }
+            let gradle = if cfg!(windows) { "gradlew.bat" } else { "gradlew" };
+            let mut gradle_cmd = if cfg!(windows) {
+                let mut c = Command::new("cmd");
+                c.args(["/C", gradle, "bundleRelease"]);
+                c
+            } else {
+                let mut c = Command::new("./gradlew");
+                c.arg("bundleRelease");
+                c
+            };
+            gradle_cmd.current_dir(&gradle_root);
+            if let Err(e) = run_package_command(&mut gradle_cmd, "Android Gradle bundleRelease") {
+                return e;
+            }
+            let unsigned_aab = gradle_root.join("app/build/outputs/bundle/release/app-release.aab");
+            if !unsigned_aab.is_file() {
+                return format!("Gradle completed, but AAB was not found at {}", unsigned_aab.display());
+            }
+            let signed_aab = output_dir.join("voodoo-release.aab");
+            let mut signer = Command::new("jarsigner");
+            signer
+                .arg("-keystore")
+                .arg(config.android_keystore_path.trim())
+                .arg("-storepass:env")
+                .arg("VOODOO_KEYSTORE_PASSWORD")
+                .arg("-keypass:env")
+                .arg("VOODOO_KEYSTORE_PASSWORD")
+                .arg("-signedjar")
+                .arg(&signed_aab)
+                .arg(&unsigned_aab)
+                .arg(config.android_key_alias.trim())
+                .env("VOODOO_KEYSTORE_PASSWORD", &options.android_keystore_password);
+            if let Err(e) = run_package_command(&mut signer, "Google Play AAB signing") {
+                return e;
+            }
+            let mut verify = Command::new("jarsigner");
+            verify.arg("-verify").arg(&signed_aab);
+            if let Err(e) = run_package_command(&mut verify, "AAB signature verification") {
+                return e;
+            }
+            format!("Signed Android App Bundle ready for Play Console: {}", signed_aab.display())
+        }
+        PackageTarget::Web => {
+            let emsdk = match config.validate_emsdk() {
+                Ok(path) => path,
+                Err(e) => return format!("Emscripten SDK validation failed: {e}"),
+            };
+            command.env("EMSDK", &emsdk);
+            let emscripten_bin = emsdk.join("upstream/emscripten");
+            let old_path = std::env::var_os("PATH").unwrap_or_default();
+            let mut paths = vec![emscripten_bin];
+            if let Some(node_bin) = std::fs::read_dir(emsdk.join("node"))
+                .ok()
+                .and_then(|mut entries| entries.find_map(Result::ok))
+                .map(|entry| entry.path())
+            {
+                paths.push(node_bin);
+            }
+            paths.extend(std::env::split_paths(&old_path));
+            if let Ok(joined) = std::env::join_paths(paths) {
+                command.env("PATH", joined);
+            }
+            command.args([
+                "build",
+                "-p",
+                "voodoo-editor",
+                "--target",
+                "wasm32-unknown-emscripten",
+                "--profile",
+                "wasm-release",
+            ]);
+            if let Err(e) = run_package_command(&mut command, "WebAssembly release build") {
+                return e;
+            }
+            let web_dir = target_dir.join("wasm32-unknown-emscripten").join("wasm-release");
+            let mut copied = 0usize;
+            for entry in match std::fs::read_dir(&web_dir) {
+                Ok(entries) => entries,
+                Err(e) => return format!("Could not read WebAssembly output {}: {e}", web_dir.display()),
+            } {
+                let Ok(entry) = entry else { continue };
+                let src = entry.path();
+                let extension = src.extension().and_then(|x| x.to_str()).unwrap_or("");
+                if matches!(extension, "js" | "wasm" | "data" | "html") {
+                    if let Err(e) = std::fs::copy(&src, output_dir.join(entry.file_name())) {
+                        return format!("Could not copy {}: {e}", src.display());
+                    }
+                    copied += 1;
+                }
+            }
+            if copied == 0 {
+                return format!("Build completed, but no web artifacts were found in {}", web_dir.display());
+            }
+            let shell = workspace.join("web");
+            if shell.is_dir() {
+                if let Err(e) = copy_package_directory(&shell, &output_dir.join("web")) {
+                    return e;
+                }
+            }
+            format!("Web build completed: {copied} artifacts copied to {}", output_dir.display())
+        }
+    }
+}
 
 struct AppScriptHost<'a> {
     scene: &'a mut Scene,
@@ -1340,6 +1726,20 @@ pub struct VoodooEditorApp {
     pub package_output_dir: String,
     pub package_include_assets: bool,
     pub package_status: String,
+    package_config: PackageConfig,
+    show_package_config_popup: bool,
+    package_target_popup: Option<PackageTarget>,
+    package_windows_output: String,
+    package_android_output: String,
+    package_web_output: String,
+    package_use_jolt: bool,
+    package_android_arm64: bool,
+    package_android_armv7: bool,
+    package_android_signing: bool,
+    package_android_password: String,
+    package_build_running: bool,
+    package_build_rx: Option<Receiver<String>>,
+    pending_package_build: Option<PackageTarget>,
     undo_stack: Vec<SavedProjectFile>,
     redo_stack: Vec<SavedProjectFile>,
     undo_baseline: Option<SavedProjectFile>,
@@ -1391,6 +1791,74 @@ impl VoodooEditorApp {
             dt,
         };
         self.script_vm.execute(&program, event, &mut host);
+    }
+
+    fn start_platform_package_build(&mut self, target: PackageTarget) {
+        if self.package_build_running {
+            return;
+        }
+        let options = PackageBuildOptions {
+            output_dir: match target {
+                PackageTarget::Windows => self.package_windows_output.clone(),
+                PackageTarget::Android => self.package_android_output.clone(),
+                PackageTarget::Web => self.package_web_output.clone(),
+            },
+            use_jolt: self.package_use_jolt,
+            android_arm64: self.package_android_arm64,
+            android_armv7: self.package_android_armv7,
+            android_signing: self.package_android_signing,
+            android_keystore_password: std::mem::take(&mut self.package_android_password),
+        };
+        if let Err(e) = package_path_status(&options.output_dir) {
+            self.package_status = format!("Output path: {e}");
+            return;
+        }
+        if target == PackageTarget::Android {
+            if let Err(e) = self.package_config.validate_ndk() {
+                self.package_status = format!("Android NDK: {e}");
+                return;
+            }
+        }
+        if target == PackageTarget::Web {
+            if let Err(e) = self.package_config.validate_emsdk() {
+                self.package_status = format!("Emscripten SDK: {e}");
+                return;
+            }
+        }
+        if options.use_jolt {
+            if let Err(e) = self.package_config.validate_jolt() {
+                self.package_status = format!("Jolt Physics: {e}");
+                return;
+            }
+        }
+        if options.android_signing {
+            if self.package_config.android_gradle_project.trim().is_empty()
+                || self.package_config.android_keystore_path.trim().is_empty()
+                || self.package_config.android_key_alias.trim().is_empty()
+                || options.android_keystore_password.is_empty()
+            {
+                self.package_status = "Android signing needs a Gradle project, keystore, alias and password.".into();
+                return;
+            }
+        }
+        let config = self.package_config.clone();
+        let (tx, rx) = mpsc::channel();
+        self.package_build_running = true;
+        self.package_status = format!("Building {:?} package…", target);
+        self.package_build_rx = Some(rx);
+        std::thread::spawn(move || {
+            let result = run_platform_package_build(target, options, config);
+            let _ = tx.send(result);
+        });
+    }
+
+    fn poll_platform_package_build(&mut self) {
+        let result = self.package_build_rx.as_ref().and_then(|rx| rx.try_recv().ok());
+        if let Some(message) = result {
+            self.package_status = message;
+            self.package_build_running = false;
+            self.package_build_rx = None;
+        }
     }
 
     pub fn is_pointer_over_ui(&self) -> bool {
@@ -1465,6 +1933,20 @@ impl VoodooEditorApp {
             package_output_dir: "packages".into(),
             package_include_assets: true,
             package_status: String::new(),
+            package_config: PackageConfig::load(),
+            show_package_config_popup: false,
+            package_target_popup: None,
+            package_windows_output: "packages/windows".into(),
+            package_android_output: "packages/android".into(),
+            package_web_output: "packages/web".into(),
+            package_use_jolt: false,
+            package_android_arm64: true,
+            package_android_armv7: false,
+            package_android_signing: false,
+            package_android_password: String::new(),
+            package_build_running: false,
+            package_build_rx: None,
+            pending_package_build: None,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             undo_baseline: None,
@@ -1676,6 +2158,7 @@ impl VoodooEditorApp {
         raw_input: egui::RawInput,
     ) {
         let pointer_events = raw_input.events.clone();
+        self.poll_platform_package_build();
         if let Some(mut hook) = self.tick_hook.take() {
             hook(self, dt);
             self.tick_hook = Some(hook);
@@ -2021,7 +2504,7 @@ impl VoodooEditorApp {
                             ui.close_menu();
                         }
                         ui.separator();
-                        if ui.button("Open Package...").clicked() {
+                        if ui.button("Export Project Bundle...").clicked() {
                             self.show_package_popup = true;
                             ui.close_menu();
                         }
@@ -2073,6 +2556,26 @@ impl VoodooEditorApp {
                             self.redo_stack.clear();
                             self.undo_baseline = Some(self.capture_snapshot());
                             self.has_uncommitted_edit = false;
+                            ui.close_menu();
+                        }
+                    });
+
+                    ui.menu_button("Packages", |ui| {
+                        if ui.button("Config…").clicked() {
+                            self.show_package_config_popup = true;
+                            ui.close_menu();
+                        }
+                        ui.separator();
+                        if ui.button("Build Windows…").clicked() {
+                            self.package_target_popup = Some(PackageTarget::Windows);
+                            ui.close_menu();
+                        }
+                        if ui.button("Build Android…").clicked() {
+                            self.package_target_popup = Some(PackageTarget::Android);
+                            ui.close_menu();
+                        }
+                        if ui.button("Build Web…").clicked() {
+                            self.package_target_popup = Some(PackageTarget::Web);
                             ui.close_menu();
                         }
                     });
@@ -2269,10 +2772,81 @@ impl VoodooEditorApp {
                 }
             }
 
+            if self.show_package_config_popup {
+                let mut open = self.show_package_config_popup;
+                let mut close_clicked = false;
+                egui::Window::new("Package Toolchain Configuration")
+                    .open(&mut open)
+                    .resizable(true)
+                    .default_width(560.0)
+                    .show(ctx, |ui| {
+                        ui.label("Set up the external toolchains used by platform packaging.");
+                        ui.separator();
+                        ui.label("Android NDK root");
+                        ui.add(egui::TextEdit::singleline(&mut self.package_config.android_ndk_path)
+                            .desired_width(f32::INFINITY));
+                        match self.package_config.validate_ndk() {
+                            Ok(_) => ui.colored_label(egui::Color32::LIGHT_GREEN, "Valid Android NDK"),
+                            Err(e) => ui.colored_label(egui::Color32::YELLOW, e),
+                        };
+                        ui.separator();
+                        ui.label("Jolt Physics repository (absolute path)");
+                        ui.add(egui::TextEdit::singleline(&mut self.package_config.jolt_physics_path)
+                            .desired_width(f32::INFINITY));
+                        match self.package_config.validate_jolt() {
+                            Ok(_) => ui.colored_label(egui::Color32::LIGHT_GREEN, "Valid Jolt source tree"),
+                            Err(e) => ui.colored_label(egui::Color32::YELLOW, e),
+                        };
+                        ui.separator();
+                        ui.label("Emscripten SDK root");
+                        ui.add(egui::TextEdit::singleline(&mut self.package_config.emsdk_path)
+                            .desired_width(f32::INFINITY));
+                        match self.package_config.validate_emsdk() {
+                            Ok(_) => ui.colored_label(egui::Color32::LIGHT_GREEN, "Valid Emscripten SDK"),
+                            Err(e) => ui.colored_label(egui::Color32::YELLOW, e),
+                        };
+                        ui.separator();
+                        ui.label("Android Gradle project (optional; needed for signed AAB)");
+                        ui.add(egui::TextEdit::singleline(&mut self.package_config.android_gradle_project)
+                            .desired_width(f32::INFINITY));
+                        let gradle_path = Path::new(self.package_config.android_gradle_project.trim());
+                        if self.package_config.android_gradle_project.trim().is_empty() {
+                            ui.colored_label(egui::Color32::GRAY, "Not configured — Android native .so builds remain available");
+                        } else if gradle_path.is_absolute() && gradle_path.join("app").is_dir() {
+                            ui.colored_label(egui::Color32::LIGHT_GREEN, "Android Gradle app folder found");
+                        } else {
+                            ui.colored_label(egui::Color32::YELLOW, "Expected an absolute path containing app/");
+                        }
+                        ui.separator();
+                        ui.label("Google Play upload keystore");
+                        ui.add(egui::TextEdit::singleline(&mut self.package_config.android_keystore_path)
+                            .desired_width(f32::INFINITY));
+                        ui.horizontal(|ui| {
+                            ui.label("Key alias");
+                            ui.add(egui::TextEdit::singleline(&mut self.package_config.android_key_alias)
+                                .desired_width(220.0));
+                        });
+                        ui.small("Keystore passwords are entered in the Android build popup and are never saved in this config.");
+                        ui.separator();
+                        ui.horizontal(|ui| {
+                            if ui.button("Save Configuration").clicked() {
+                                match self.package_config.save() {
+                                    Ok(()) => self.package_status = "Package configuration saved.".into(),
+                                    Err(e) => self.package_status = e,
+                                }
+                            }
+                            if ui.button("Close").clicked() {
+                                close_clicked = true;
+                            }
+                        });
+                    });
+                self.show_package_config_popup = open && !close_clicked;
+            }
+
             if self.show_package_popup {
                 let mut open = self.show_package_popup;
                 let mut close_clicked = false;
-                egui::Window::new("Package & Export Project")
+                egui::Window::new("Export Project Bundle")
                     .open(&mut open)
                     .resizable(true)
                     .default_width(410.0)
@@ -2325,6 +2899,104 @@ impl VoodooEditorApp {
                         });
                     });
                 self.show_package_popup = open && !close_clicked;
+            }
+
+            if let Some(target) = self.package_target_popup {
+                let mut open = true;
+                let mut close_clicked = false;
+                let title = match target {
+                    PackageTarget::Windows => "Build Windows Package",
+                    PackageTarget::Android => "Build Android Package",
+                    PackageTarget::Web => "Build Web Package",
+                };
+                egui::Window::new(title)
+                    .open(&mut open)
+                    .resizable(true)
+                    .default_width(490.0)
+                    .show(ctx, |ui| {
+                        let output = match target {
+                            PackageTarget::Windows => &mut self.package_windows_output,
+                            PackageTarget::Android => &mut self.package_android_output,
+                            PackageTarget::Web => &mut self.package_web_output,
+                        };
+                        ui.label("Output folder");
+                        ui.add(egui::TextEdit::singleline(output).desired_width(f32::INFINITY));
+                        ui.small("Relative paths are resolved from the Voodoo Rust workspace root.");
+                        if let Err(e) = package_path_status(output) {
+                            ui.colored_label(egui::Color32::YELLOW, e);
+                        } else {
+                            ui.colored_label(egui::Color32::LIGHT_GREEN, "Output path is writable (or can be created)");
+                        }
+                        ui.separator();
+                        match target {
+                            PackageTarget::Windows => {
+                                ui.label("Windows x64 · Cargo release profile");
+                                ui.checkbox(&mut self.package_use_jolt, "Compile with Jolt Physics (jolt-cpp)");
+                                if self.package_use_jolt {
+                                    if let Err(e) = self.package_config.validate_jolt() {
+                                        ui.colored_label(egui::Color32::YELLOW, e);
+                                    } else {
+                                        ui.colored_label(egui::Color32::LIGHT_GREEN, "Jolt path valid");
+                                    }
+                                }
+                            }
+                            PackageTarget::Android => {
+                                ui.label("Android native libraries · cargo-ndk");
+                                match self.package_config.validate_ndk() {
+                                    Ok(_) => { ui.colored_label(egui::Color32::LIGHT_GREEN, "Android NDK ready"); }
+                                    Err(e) => { ui.colored_label(egui::Color32::YELLOW, e); }
+                                }
+                                ui.horizontal(|ui| {
+                                    ui.checkbox(&mut self.package_android_arm64, "arm64-v8a");
+                                    ui.checkbox(&mut self.package_android_armv7, "armeabi-v7a");
+                                });
+                                ui.checkbox(&mut self.package_use_jolt, "Compile with Jolt Physics (jolt-cpp)");
+                                ui.separator();
+                                ui.checkbox(&mut self.package_android_signing, "Create and sign Google Play AAB");
+                                if self.package_android_signing {
+                                    ui.label(format!("Gradle project: {}", self.package_config.android_gradle_project));
+                                    ui.label(format!("Keystore: {}", self.package_config.android_keystore_path));
+                                    ui.label(format!("Alias: {}", self.package_config.android_key_alias));
+                                    ui.horizontal(|ui| {
+                                        ui.label("Keystore password");
+                                        ui.add(egui::TextEdit::singleline(&mut self.package_android_password)
+                                            .password(true)
+                                            .desired_width(190.0));
+                                    });
+                                    ui.small("Builds app:bundleRelease and signs the resulting .aab for Google Play.");
+                                } else {
+                                    ui.small("Builds Android .so libraries. Configure a Gradle project and enable signing for a Play Store .aab.");
+                                }
+                            }
+                            PackageTarget::Web => {
+                                ui.label("WebAssembly · wasm32-unknown-emscripten · wasm-release");
+                                match self.package_config.validate_emsdk() {
+                                    Ok(_) => { ui.colored_label(egui::Color32::LIGHT_GREEN, "Emscripten SDK ready"); }
+                                    Err(e) => { ui.colored_label(egui::Color32::YELLOW, e); }
+                                }
+                            }
+                        }
+                        if !self.package_status.is_empty() {
+                            ui.separator();
+                            ui.label(&self.package_status);
+                        }
+                        ui.separator();
+                        ui.horizontal(|ui| {
+                            if ui.add_enabled(!self.package_build_running, egui::Button::new("Build")).clicked() {
+                                self.pending_package_build = Some(target);
+                            }
+                            if self.package_build_running {
+                                ui.spinner();
+                                ui.label("Build running…");
+                            }
+                            if ui.button("Close").clicked() {
+                                close_clicked = true;
+                            }
+                        });
+                    });
+                if !open || close_clicked {
+                    self.package_target_popup = None;
+                }
             }
 
             if self.show_about_popup {
@@ -2503,6 +3175,9 @@ impl VoodooEditorApp {
         if self.pending_build_package {
             self.pending_build_package = false;
             self.build_package_bundle();
+        }
+        if let Some(target) = self.pending_package_build.take() {
+            self.start_platform_package_build(target);
         }
         if let Some(path) = self.pending_load_path.take() {
             self.load_project_from_path(rhi, &path);
