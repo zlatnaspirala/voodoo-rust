@@ -1,5 +1,14 @@
 use crate::script_bytecode::{CompiledProgram, EventKind, OpCode, Value};
-use glam::Vec3;
+use glam::{Vec2, Vec3, Vec4};
+
+fn parse_components(text: &str, expected: usize) -> Option<Vec<f32>> {
+    let trimmed = text.trim().trim_start_matches('(').trim_end_matches(')')
+        .trim_start_matches('[').trim_end_matches(']');
+    let parts: Vec<&str> = trimmed.split(|c: char| c == ',' || c == ';' || c.is_whitespace())
+        .filter(|part| !part.is_empty()).collect();
+    if parts.len() != expected { return None; }
+    parts.into_iter().map(|part| part.parse::<f32>().ok().filter(|v| v.is_finite())).collect()
+}
 
 pub trait EngineScriptHost {
     fn time_sec(&self) -> f32;
@@ -1019,6 +1028,73 @@ impl ScriptVm {
                     let roughness = self.registers[*roughness_reg as usize].as_f32();
                     let emissive = self.registers[*emissive_reg as usize].as_vec3();
                     host.net_emit_material(slot, color, alpha, metallic, roughness, emissive);
+                }
+                OpCode::StringToNumber { dst, success, src } => {
+                    let text = self.registers[*src as usize].as_str();
+                    match text.trim().parse::<f32>().ok().filter(|v| v.is_finite()) {
+                        Some(value) => {
+                            self.registers[*dst as usize] = Value::Float(value);
+                            self.registers[*success as usize] = Value::Bool(true);
+                        }
+                        None => {
+                            self.registers[*dst as usize] = Value::Float(0.0);
+                            self.registers[*success as usize] = Value::Bool(false);
+                        }
+                    }
+                }
+                OpCode::NumberToString { dst, src, decimals } => {
+                    let value = self.registers[*src as usize].as_f32();
+                    let precision = self.registers[*decimals as usize].as_f32().round().clamp(0.0, 9.0) as usize;
+                    self.registers[*dst as usize] = Value::Str(format!("{value:.precision$}"));
+                }
+                OpCode::StringToBool { dst, success, src } => {
+                    let text = self.registers[*src as usize].as_str();
+                    let parsed = match text.trim().to_ascii_lowercase().as_str() {
+                        "true" | "1" | "yes" | "on" => Some(true),
+                        "false" | "0" | "no" | "off" => Some(false),
+                        _ => None,
+                    };
+                    self.registers[*dst as usize] = Value::Bool(parsed.unwrap_or(false));
+                    self.registers[*success as usize] = Value::Bool(parsed.is_some());
+                }
+                OpCode::BoolToString { dst, src } => {
+                    self.registers[*dst as usize] = Value::Str(self.registers[*src as usize].as_bool().to_string());
+                }
+                OpCode::NumberToBool { dst, src } => {
+                    self.registers[*dst as usize] = Value::Bool(self.registers[*src as usize].as_f32() != 0.0);
+                }
+                OpCode::BoolToNumber { dst, src } => {
+                    self.registers[*dst as usize] = Value::Float(if self.registers[*src as usize].as_bool() { 1.0 } else { 0.0 });
+                }
+                OpCode::StringToVec2 { dst, success, src } => {
+                    let text = self.registers[*src as usize].as_str();
+                    let parsed = parse_components(&text, 2);
+                    self.registers[*dst as usize] = parsed.as_ref().map(|v| Value::Vec2(Vec2::new(v[0], v[1]))).unwrap_or(Value::Vec2(Vec2::ZERO));
+                    self.registers[*success as usize] = Value::Bool(parsed.is_some());
+                }
+                OpCode::StringToVec3 { dst, success, src } => {
+                    let text = self.registers[*src as usize].as_str();
+                    let parsed = parse_components(&text, 3);
+                    self.registers[*dst as usize] = parsed.as_ref().map(|v| Value::Vec3(Vec3::new(v[0], v[1], v[2]))).unwrap_or(Value::Vec3(Vec3::ZERO));
+                    self.registers[*success as usize] = Value::Bool(parsed.is_some());
+                }
+                OpCode::StringToVec4 { dst, success, src } => {
+                    let text = self.registers[*src as usize].as_str();
+                    let parsed = parse_components(&text, 4);
+                    self.registers[*dst as usize] = parsed.as_ref().map(|v| Value::Vec4(Vec4::new(v[0], v[1], v[2], v[3]))).unwrap_or(Value::Vec4(Vec4::ZERO));
+                    self.registers[*success as usize] = Value::Bool(parsed.is_some());
+                }
+                OpCode::Vec2ToString { dst, src } => {
+                    let value = self.registers[*src as usize].as_vec2();
+                    self.registers[*dst as usize] = Value::Str(format!("{}, {}", value.x, value.y));
+                }
+                OpCode::Vec3ToString { dst, src } => {
+                    let value = self.registers[*src as usize].as_vec3();
+                    self.registers[*dst as usize] = Value::Str(format!("{}, {}, {}", value.x, value.y, value.z));
+                }
+                OpCode::Vec4ToString { dst, src } => {
+                    let value = self.registers[*src as usize].as_vec4();
+                    self.registers[*dst as usize] = Value::Str(format!("{}, {}, {}, {}", value.x, value.y, value.z, value.w));
                 }
                 OpCode::PrintLog { msg_reg, val_reg } => {
                     let label = self.registers[*msg_reg as usize].as_str();
