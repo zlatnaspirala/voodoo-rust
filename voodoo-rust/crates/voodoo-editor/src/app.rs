@@ -1839,12 +1839,17 @@ impl VoodooEditorApp {
             }
         }
         if options.android_signing {
-            if self.package_config.android_gradle_project.trim().is_empty()
-                || self.package_config.android_keystore_path.trim().is_empty()
+            let gradle_root = Path::new(self.package_config.android_gradle_project.trim());
+            let keystore = Path::new(self.package_config.android_keystore_path.trim());
+            if !gradle_root.is_absolute() || !gradle_root.join("app").is_dir() {
+                self.package_status = "Android signing needs a valid absolute Gradle project path containing app/.".into();
+                return;
+            }
+            if !keystore.is_file()
                 || self.package_config.android_key_alias.trim().is_empty()
                 || options.android_keystore_password.is_empty()
             {
-                self.package_status = "Android signing needs a Gradle project, keystore, alias and password.".into();
+                self.package_status = "Android signing needs an existing keystore file, key alias and password.".into();
                 return;
             }
         }

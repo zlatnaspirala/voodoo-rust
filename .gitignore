@@ -12,3 +12,7 @@ voodoo-rust/target/debug/
 voodoo-rust/target/debug/incremental/
 .cargo-lock
 .rmeta files
+
+# Local Voodoo packaging paths and build artifacts
+voodoo-rust/voodoo.package.config.json
+voodoo-rust/packages/
