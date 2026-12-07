@@ -1247,11 +1247,33 @@ impl VoodooEditorApp {
     }
 
     pub fn new_blank(rhi: &mut dyn RhiDevice) -> Self {
+        let egui_ctx = egui::Context::default();
+        let mut visuals = egui::Visuals::dark();
+        visuals.window_fill = egui::Color32::from_rgb(24, 27, 35);
+        visuals.panel_fill = egui::Color32::from_rgb(21, 24, 31);
+        visuals.faint_bg_color = egui::Color32::from_rgb(30, 35, 45);
+        visuals.extreme_bg_color = egui::Color32::from_rgb(14, 16, 22);
+        visuals.window_stroke = egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(68, 78, 100));
+        visuals.widgets.noninteractive.bg_fill = egui::Color32::from_rgb(28, 32, 42);
+        visuals.widgets.noninteractive.fg_stroke =
+            egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(225, 230, 240));
+        visuals.widgets.inactive.bg_fill = egui::Color32::from_rgb(36, 42, 54);
+        visuals.widgets.inactive.fg_stroke =
+            egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(225, 230, 240));
+        visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(50, 60, 78);
+        visuals.widgets.hovered.fg_stroke =
+            egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(245, 248, 255));
+        visuals.widgets.active.bg_fill = egui::Color32::from_rgb(62, 76, 102);
+        visuals.widgets.active.fg_stroke =
+            egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(255, 255, 255));
+        visuals.override_text_color = Some(egui::Color32::from_rgb(232, 236, 244));
+        egui_ctx.set_visuals(visuals);
+
         Self {
             scene: Scene::new(),
             physics: PhysicsWorld::new(Vec3::new(0.0, -9.81, 0.0)),
             renderer: VoodooRenderer::new(rhi),
-            egui_ctx: egui::Context::default(),
+            egui_ctx,
             egui_renderer: EguiRhiRenderer::new(rhi),
             script_vm: ScriptVm::new(),
             node_canvas: NodeCanvasState::default(),
@@ -1395,6 +1417,11 @@ impl VoodooEditorApp {
         app.entity_primitives
             .insert(water_eid, SavedPrimitiveKind::PlanarWater);
 
+        app.scene.lights.clear();
+        let sun_eid = app.scene.spawn_light("SunLight", LightData::default());
+        app.entity_primitives
+            .insert(sun_eid, SavedPrimitiveKind::Light);
+
         app.hierarchy.selected_entity = Some(hero);
         app
     }
@@ -1440,8 +1467,10 @@ impl VoodooEditorApp {
             .into_iter()
             .map(|e| e.unwrap_or_default())
             .collect();
-        for l in imported.lights {
-            self.scene.lights.insert(l);
+        for (idx, l) in imported.lights.into_iter().enumerate() {
+            let eid = self.scene.spawn_light(format!("Light_{idx}"), l);
+            self.entity_primitives
+                .insert(eid, SavedPrimitiveKind::Light);
         }
         for clip in imported.animations {
             self.imported_animations
@@ -2089,6 +2118,11 @@ impl VoodooEditorApp {
         self.entity_primitives
             .insert(ground, SavedPrimitiveKind::Plane);
 
+        self.scene.lights.clear();
+        let sun_eid = self.scene.spawn_light("SunLight", LightData::default());
+        self.entity_primitives
+            .insert(sun_eid, SavedPrimitiveKind::Light);
+
         self.hierarchy.selected_entity = Some(ground);
         self.project.name = "Untitled".into();
         self.project.file_path = None;
@@ -2098,11 +2132,18 @@ impl VoodooEditorApp {
 
     fn save_current_project(&mut self) {
         let mut saved_entities = Vec::new();
+        let mut linked_lights = Vec::new();
         for (eid, meta) in &self.scene.entities {
             let transform = self.scene.transforms.local(eid).unwrap_or_default();
             let inst_opt = self.scene.instances.iter().find(|i| i.entity == eid);
+            let light_data = self.scene.light_of_entity(eid).and_then(|lid| {
+                linked_lights.push(lid);
+                self.scene.lights.get(lid).copied()
+            });
             let primitive = if self.scene.water_entity == Some(eid) {
                 SavedPrimitiveKind::PlanarWater
+            } else if light_data.is_some() {
+                SavedPrimitiveKind::Light
             } else {
                 self.entity_primitives
                     .get(&eid)
@@ -2148,12 +2189,21 @@ impl VoodooEditorApp {
                 transform,
                 primitive,
                 water,
+                light: light_data,
                 material,
                 physics,
                 vertex_anim: inst_opt.map(|i| i.vertex_anim),
                 sprite: inst_opt.map(|i| i.sprite),
             });
         }
+
+        let unlinked_lights: Vec<LightData> = self
+            .scene
+            .lights
+            .iter()
+            .filter(|(lid, _)| !linked_lights.contains(lid))
+            .map(|(_, l)| *l)
+            .collect();
 
         let doc = SavedProjectFile {
             version: 1,
@@ -2180,7 +2230,7 @@ impl VoodooEditorApp {
                 cull_meshlet64: self.renderer.settings.cull_mode == CullModeKind::Meshlet64,
             },
             entities: saved_entities,
-            lights: self.scene.lights.values().copied().collect(),
+            lights: unlinked_lights,
             probes: self.scene.probes.values().copied().collect(),
             shader_graph: self.node_canvas.shader_graph.clone(),
             script_graph: self.node_canvas.script_graph.clone(),
@@ -2222,11 +2272,10 @@ impl VoodooEditorApp {
         self.entity_primitives.clear();
         self.entity_physics_desc.clear();
 
-        for l in &doc.lights {
-            self.scene.lights.insert(*l);
-        }
-        if self.scene.lights.is_empty() {
-            self.scene.lights.insert(LightData::default());
+        for (idx, l) in doc.lights.iter().enumerate() {
+            let eid = self.scene.spawn_light(format!("Light_{idx}"), *l);
+            self.entity_primitives
+                .insert(eid, SavedPrimitiveKind::Light);
         }
         for p in &doc.probes {
             self.scene.probes.insert(*p);
@@ -2254,6 +2303,20 @@ impl VoodooEditorApp {
                 }
                 continue;
             }
+            if se.primitive == SavedPrimitiveKind::Light {
+                let l = se.light.unwrap_or_default();
+                let eid = self.scene.spawn_light(&se.name, l);
+                if let Some(meta) = self.scene.entities.get_mut(eid) {
+                    meta.active = se.active;
+                }
+                self.scene.transforms.set_local(eid, se.transform);
+                self.entity_primitives
+                    .insert(eid, SavedPrimitiveKind::Light);
+                if first_entity.is_none() {
+                    first_entity = Some(eid);
+                }
+                continue;
+            }
 
             let eid = self.scene.spawn_entity(&se.name, se.transform, None);
             if let Some(meta) = self.scene.entities.get_mut(eid) {
@@ -2268,7 +2331,9 @@ impl VoodooEditorApp {
                 SavedPrimitiveKind::Sphere => Some(create_pbr_sphere(1.25, 32, 48)),
                 SavedPrimitiveKind::Box => Some(create_box(Vec3::splat(0.75))),
                 SavedPrimitiveKind::Plane => Some(create_plane(28.0, 16)),
-                SavedPrimitiveKind::Empty | SavedPrimitiveKind::PlanarWater => None,
+                SavedPrimitiveKind::Empty
+                | SavedPrimitiveKind::PlanarWater
+                | SavedPrimitiveKind::Light => None,
             };
             if let Some(b) = geom {
                 let mesh = self.renderer.geometry.push_geometry(&b);

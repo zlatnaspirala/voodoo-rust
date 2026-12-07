@@ -21,7 +21,6 @@ pub fn draw_render_debugger(
     ui.checkbox(&mut settings.enable_hiz_occlusion, "Hi-Z Occlusion Culling");
     ui.checkbox(&mut settings.enable_contact_shadows, "Screen-Space Contact Shadows");
     ui.checkbox(&mut settings.enable_ssr, "Hi-Z Stochastic SSR + Parallax Probes");
-    ui.checkbox(&mut settings.enable_planar_water, "Planar Water Reflection");
     ui.checkbox(&mut settings.enable_bloom, "Dual-Kawase Bloom + AgX");
 
     ui.add(egui::Slider::new(&mut settings.pcss_softness, 0.2..=4.0).text("PCSS Penumbra"));

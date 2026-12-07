@@ -1,5 +1,5 @@
 use glam::{EulerRot, Quat, Vec3};
-use voodoo_core::{EntityId, Scene, VertexAnimMode, WaterPlaneData};
+use voodoo_core::{EntityId, LightData, LightKind, Scene, VertexAnimMode, WaterPlaneData};
 use voodoo_gltf::{
     BlockingVolumesDocument, TerrainPreset, import_blocking_volumes_json,
 };
@@ -69,6 +69,20 @@ impl HierarchyUiState {
             }
             if ui.small_button("Water").clicked() {
                 let eid = scene.spawn_water_plane(WaterPlaneData::default());
+                self.selected_entity = Some(eid);
+                self.scene_modified = true;
+            }
+            if ui.small_button("Light").clicked() {
+                let idx = scene.entities.len();
+                let light = LightData {
+                    kind: LightKind::Point,
+                    position: Vec3::new(0.0, 4.0, 0.0),
+                    intensity: 8.0,
+                    range: 28.0,
+                    casts_shadows: false,
+                    ..Default::default()
+                };
+                let eid = scene.spawn_light(format!("Light_{idx}"), light);
                 self.selected_entity = Some(eid);
                 self.scene_modified = true;
             }
@@ -262,6 +276,65 @@ impl HierarchyUiState {
                 }
             }
 
+            if let Some(light) = scene.light_mut(eid) {
+                ui.separator();
+                ui.label("Light Component");
+                let mut lc = false;
+                ui.horizontal_wrapped(|ui| {
+                    lc |= ui
+                        .selectable_value(&mut light.kind, LightKind::Directional, "Directional")
+                        .changed();
+                    lc |= ui
+                        .selectable_value(&mut light.kind, LightKind::Point, "Point")
+                        .changed();
+                    lc |= ui
+                        .selectable_value(&mut light.kind, LightKind::Spot, "Spot")
+                        .changed();
+                });
+                let mut rgb = [light.color.x, light.color.y, light.color.z];
+                ui.horizontal(|ui| {
+                    ui.label("Color:");
+                    if ui.color_edit_button_rgb(&mut rgb).changed() {
+                        light.color = Vec3::from_array(rgb);
+                        lc = true;
+                    }
+                });
+                lc |= ui
+                    .add(egui::Slider::new(&mut light.intensity, 0.0..=30.0).text("Intensity"))
+                    .changed();
+                if light.kind != LightKind::Directional {
+                    lc |= ui
+                        .add(egui::Slider::new(&mut light.range, 1.0..=150.0).text("Range"))
+                        .changed();
+                }
+                if light.kind == LightKind::Spot {
+                    lc |= ui
+                        .add(
+                            egui::Slider::new(&mut light.inner_cone_cos, 0.5..=0.99)
+                                .text("Inner Cone"),
+                        )
+                        .changed();
+                    lc |= ui
+                        .add(
+                            egui::Slider::new(&mut light.outer_cone_cos, 0.2..=0.98)
+                                .text("Outer Cone"),
+                        )
+                        .changed();
+                }
+                lc |= ui
+                    .add(
+                        egui::Slider::new(&mut light.volumetric_scattering, 0.0..=1.5)
+                            .text("Volumetric"),
+                    )
+                    .changed();
+                lc |= ui
+                    .checkbox(&mut light.casts_shadows, "Casts Shadows")
+                    .changed();
+                if lc {
+                    self.scene_modified = true;
+                }
+            }
+
             if let Some(inst) = scene.instances.iter_mut().find(|i| i.entity == eid) {
                 ui.separator();
                 ui.label("GPU Vertex Anim & MorphTo");
@@ -443,25 +516,6 @@ impl HierarchyUiState {
                         .desired_width(f32::INFINITY),
                 );
             });
-        }
-
-        ui.separator();
-        ui.heading("Lighting");
-        if let Some((_, sun)) = scene.lights.iter_mut().next() {
-            let mut lc = false;
-            lc |= ui
-                .add(egui::Slider::new(&mut sun.intensity, 0.0..=15.0).text("Sun Intensity"))
-                .changed();
-            lc |= ui
-                .add(egui::Slider::new(&mut sun.direction.x, -1.0..=1.0).text("Sun Dir X"))
-                .changed();
-            lc |= ui
-                .add(egui::Slider::new(&mut sun.direction.z, -1.0..=1.0).text("Sun Dir Z"))
-                .changed();
-            sun.direction = sun.direction.normalize_or_zero();
-            if lc {
-                self.scene_modified = true;
-            }
         }
 
         ui.separator();

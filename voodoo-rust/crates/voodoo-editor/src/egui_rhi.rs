@@ -93,7 +93,7 @@ impl EguiRhiRenderer {
             }],
             color_targets: &[ColorTargetDesc {
                 format: caps.surface_format,
-                blend: BlendMode::Alpha,
+                blend: BlendMode::PremultipliedAlpha,
             }],
             depth_stencil: None,
             cull_mode: CullMode::None,
@@ -164,7 +164,7 @@ impl EguiRhiRenderer {
                     height: h as u32,
                     depth_or_layers: 1,
                     mip_levels: 1,
-                    format: TextureFormat::Rgba8UnormSrgb,
+                    format: TextureFormat::Rgba8Unorm,
                     usage: TextureUsage::SAMPLED | TextureUsage::COPY_DST,
                     dimension: TextureDimension::D2,
                 });
@@ -202,7 +202,17 @@ impl EguiRhiRenderer {
                 );
                 self.textures.insert(*id, GpuTexEntry { tex, view, bg });
             } else if let Some(entry) = self.textures.get(id) {
-                rhi.write_texture_2d(entry.tex, 0, 0, w as u32, h as u32, (w * 4) as u32, &rgba);
+                if let Some([px, py]) = image_delta.pos {
+                    rhi.write_texture_2d(
+                        entry.tex,
+                        px as u32,
+                        py as u32,
+                        w as u32,
+                        h as u32,
+                        (w * 4) as u32,
+                        &rgba,
+                    );
+                }
             }
         }
         for id in &delta.free {

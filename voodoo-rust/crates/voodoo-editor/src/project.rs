@@ -12,6 +12,7 @@ pub enum SavedPrimitiveKind {
     Box,
     Plane,
     PlanarWater,
+    Light,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -41,6 +42,8 @@ pub struct SavedEntity {
     pub transform: Transform,
     pub primitive: SavedPrimitiveKind,
     pub water: Option<WaterPlaneData>,
+    #[serde(default)]
+    pub light: Option<LightData>,
     pub material: Option<SavedMaterial>,
     pub physics: Option<SavedPhysics>,
     pub vertex_anim: Option<VertexAnimParams>,

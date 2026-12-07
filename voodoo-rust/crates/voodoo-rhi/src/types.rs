@@ -178,6 +178,7 @@ pub enum CullMode {
 pub enum BlendMode {
     Opaque,
     Alpha,
+    PremultipliedAlpha,
     Additive,
 }
 

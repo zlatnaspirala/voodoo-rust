@@ -2,9 +2,9 @@ use crate::bounds::BoundingSphere;
 use crate::id::{EntityId, LightId, MaterialId, MeshId, ProbeId};
 use crate::kinematic::KinematicCustomSystem;
 use crate::transform::{Transform, TransformPool};
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Quat, Vec3};
 use serde::{Deserialize, Serialize};
-use slotmap::SlotMap;
+use slotmap::{SecondaryMap, SlotMap};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LightKind {
@@ -270,6 +270,8 @@ pub struct Scene {
     pub probes: SlotMap<ProbeId, ReflectionProbeData>,
     pub water: Option<WaterPlaneData>,
     pub water_entity: Option<EntityId>,
+    pub light_entities: SecondaryMap<EntityId, LightId>,
+    pub light_stashed_intensity: SecondaryMap<EntityId, f32>,
     pub camera: CameraState,
     pub time_sec: f32,
     pub instances_dirty: bool,
@@ -279,6 +281,17 @@ impl Default for Scene {
     fn default() -> Self {
         Self::new()
     }
+}
+
+fn direction_to_quat(dir: Vec3) -> Quat {
+    let d = dir.normalize_or_zero();
+    if d.length_sq() < 1e-6 {
+        return Quat::IDENTITY;
+    }
+    if d.dot(Vec3::NEG_Z) < -0.9999 {
+        return Quat::from_rotation_y(std::f32::consts::PI);
+    }
+    Quat::from_rotation_arc(Vec3::NEG_Z, d)
 }
 
 impl Scene {
@@ -292,6 +305,8 @@ impl Scene {
             probes: SlotMap::with_key(),
             water: None,
             water_entity: None,
+            light_entities: SecondaryMap::new(),
+            light_stashed_intensity: SecondaryMap::new(),
             camera: CameraState::default(),
             time_sec: 0.0,
             instances_dirty: true,
@@ -354,6 +369,27 @@ impl Scene {
         self.spawn_water_plane(data)
     }
 
+    pub fn spawn_light(&mut self, name: impl Into<String>, light: LightData) -> EntityId {
+        let tr = Transform {
+            translation: light.position,
+            rotation: direction_to_quat(light.direction),
+            scale: Vec3::ONE,
+        };
+        let eid = self.spawn_entity(name, tr, None);
+        let lid = self.lights.insert(light);
+        self.light_entities.insert(eid, lid);
+        eid
+    }
+
+    pub fn light_of_entity(&self, id: EntityId) -> Option<LightId> {
+        self.light_entities.get(id).copied()
+    }
+
+    pub fn light_mut(&mut self, id: EntityId) -> Option<&mut LightData> {
+        let lid = *self.light_entities.get(id)?;
+        self.lights.get_mut(lid)
+    }
+
     pub fn attach_mesh(
         &mut self,
         entity: EntityId,
@@ -404,6 +440,10 @@ impl Scene {
             self.water_entity = None;
             self.water = None;
         }
+        if let Some(lid) = self.light_entities.remove(id) {
+            self.lights.remove(lid);
+        }
+        self.light_stashed_intensity.remove(id);
         self.instances_dirty = true;
     }
 
@@ -422,6 +462,29 @@ impl Scene {
             }
             if let Some(tr) = self.transforms.local(eid) {
                 water.height = tr.translation.y;
+            }
+        }
+        for (eid, &lid) in &self.light_entities {
+            if let (Some(meta), Some(tr), Some(light)) = (
+                self.entities.get(eid),
+                self.transforms.local(eid),
+                self.lights.get_mut(lid),
+            ) {
+                light.position = tr.translation;
+                let dir = (tr.rotation * Vec3::NEG_Z).normalize_or_zero();
+                if dir.length_sq() > 1e-6 {
+                    light.direction = dir;
+                }
+                if !meta.active {
+                    if light.intensity > 0.0 {
+                        self.light_stashed_intensity.insert(eid, light.intensity);
+                        light.intensity = 0.0;
+                    }
+                } else if let Some(saved) = self.light_stashed_intensity.remove(eid) {
+                    if light.intensity <= 0.0 {
+                        light.intensity = saved;
+                    }
+                }
             }
         }
     }

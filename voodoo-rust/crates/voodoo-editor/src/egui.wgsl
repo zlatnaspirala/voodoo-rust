@@ -19,12 +19,26 @@ struct VsOut {
     @location(1) color: vec4<f32>,
 };
 
-fn unpack_rgba8_srgb(c: u32) -> vec4<f32> {
+fn srgb_to_linear(srgb: vec3<f32>) -> vec3<f32> {
+    let low = srgb / 12.92;
+    let high = pow((srgb + vec3<f32>(0.055)) / 1.055, vec3<f32>(2.4));
+    return select(high, low, srgb <= vec3<f32>(0.04045));
+}
+
+fn premul_srgb_to_linear(c: vec4<f32>) -> vec4<f32> {
+    if c.a <= 0.0001 {
+        return vec4<f32>(0.0);
+    }
+    let straight = clamp(c.rgb / c.a, vec3<f32>(0.0), vec3<f32>(1.0));
+    return vec4<f32>(srgb_to_linear(straight) * c.a, c.a);
+}
+
+fn unpack_rgba8(c: u32) -> vec4<f32> {
     let r = f32(c & 255u) / 255.0;
     let g = f32((c >> 8u) & 255u) / 255.0;
     let b = f32((c >> 16u) & 255u) / 255.0;
     let a = f32((c >> 24u) & 255u) / 255.0;
-    return vec4<f32>(pow(vec3<f32>(r, g, b), vec3<f32>(2.2)), a);
+    return premul_srgb_to_linear(vec4<f32>(r, g, b, a));
 }
 
 @vertex
@@ -37,11 +51,12 @@ fn vs_egui(in: VsIn) -> VsOut {
         1.0
     );
     out.uv = in.uv;
-    out.color = unpack_rgba8_srgb(in.color_u32);
+    out.color = unpack_rgba8(in.color_u32);
     return out;
 }
 
 @fragment
 fn fs_egui(in: VsOut) -> @location(0) vec4<f32> {
-    return textureSample(u_tex, u_sampler, in.uv) * in.color;
+    let tex = premul_srgb_to_linear(textureSample(u_tex, u_sampler, in.uv));
+    return tex * in.color;
 }

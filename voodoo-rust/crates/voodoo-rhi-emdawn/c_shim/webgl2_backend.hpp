@@ -361,6 +361,9 @@ struct Gl2State {
         } else if (pipe.blend_mode == 2) {
             glEnable(GL_BLEND);
             glBlendFunc(GL_ONE, GL_ONE);
+        } else if (pipe.blend_mode == 3) {
+            glEnable(GL_BLEND);
+            glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
         } else {
             glDisable(GL_BLEND);
         }

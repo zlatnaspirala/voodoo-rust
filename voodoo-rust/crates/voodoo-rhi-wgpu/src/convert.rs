@@ -146,6 +146,7 @@ pub fn blend_state(b: BlendMode) -> Option<wgpu::BlendState> {
     match b {
         BlendMode::Opaque => Some(wgpu::BlendState::REPLACE),
         BlendMode::Alpha => Some(wgpu::BlendState::ALPHA_BLENDING),
+        BlendMode::PremultipliedAlpha => Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
         BlendMode::Additive => Some(wgpu::BlendState {
             color: wgpu::BlendComponent {
                 src_factor: wgpu::BlendFactor::One,

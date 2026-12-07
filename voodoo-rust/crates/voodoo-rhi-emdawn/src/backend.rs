@@ -438,6 +438,7 @@ mod em_impl {
                     BlendMode::Opaque => 0,
                     BlendMode::Alpha => 1,
                     BlendMode::Additive => 2,
+                    BlendMode::PremultipliedAlpha => 3,
                 });
             }
             let (df, dw, dc) = match desc.depth_stencil {
