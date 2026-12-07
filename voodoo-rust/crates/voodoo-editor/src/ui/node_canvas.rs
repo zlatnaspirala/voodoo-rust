@@ -405,6 +405,7 @@ fn script_node_color(kind: ScriptNodeKind) -> Color32 {
         ScriptNodeCategory::SceneAndAssets => Color32::from_rgb(75, 160, 255),
         ScriptNodeCategory::Transform => Color32::from_rgb(255, 165, 72),
         ScriptNodeCategory::MathAndVector => Color32::from_rgb(210, 90, 255),
+        ScriptNodeCategory::Conversions => Color32::from_rgb(70, 205, 235),
         ScriptNodeCategory::Flow => Color32::from_rgb(255, 210, 70),
         ScriptNodeCategory::VertexAnimAndPhysics => Color32::from_rgb(70, 225, 125),
         ScriptNodeCategory::RenderAndNet => Color32::from_rgb(65, 210, 220),
