@@ -12,7 +12,7 @@
   ],
   "ortho_height": 12.0,
   "render": {
-    "enable_hiz_occlusion": true,
+    "enable_hiz_occlusion": false,
     "enable_ssr": true,
     "enable_contact_shadows": true,
     "enable_planar_water": true,
