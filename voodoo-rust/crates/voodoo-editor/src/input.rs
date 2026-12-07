@@ -5,6 +5,9 @@ pub enum CameraControlMode {
     #[default]
     Orbit,
     FirstPerson,
+    ThirdPerson,
+    FlyMachine,
+    Platformer2D,
     Ortho2D,
 }
 
