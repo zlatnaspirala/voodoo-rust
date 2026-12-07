@@ -578,6 +578,44 @@ impl RhiDevice for WgpuRhiDevice {
         }
     }
 
+    fn write_texture_region_2d(
+        &mut self,
+        texture: TextureHandle,
+        x: u32,
+        y: u32,
+        width: u32,
+        height: u32,
+        bytes_per_row: u32,
+        data: &[u8],
+    ) -> bool {
+        if width == 0 || height == 0 || data.is_empty() {
+            return true;
+        }
+        let res = self.resources.read().unwrap();
+        if let Some(tex) = res.textures.get(texture) {
+            self.queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: tex,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d { x, y, z: 0 },
+                    aspect: wgpu::TextureAspect::All,
+                },
+                data,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(bytes_per_row),
+                    rows_per_image: Some(height),
+                },
+                wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
+        true
+    }
+
     fn create_texture_view(&mut self, desc: &TextureViewDescriptor<'_>) -> TextureViewHandle {
         let res = self.resources.read().unwrap();
         let tex = &res.textures[desc.texture];

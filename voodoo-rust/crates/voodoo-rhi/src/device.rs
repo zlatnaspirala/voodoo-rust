@@ -81,6 +81,18 @@ pub trait RhiDevice: Send + Sync {
         bytes_per_row: u32,
         data: &[u8],
     );
+    fn write_texture_region_2d(
+        &mut self,
+        _texture: TextureHandle,
+        _x: u32,
+        _y: u32,
+        _width: u32,
+        _height: u32,
+        _bytes_per_row: u32,
+        _data: &[u8],
+    ) -> bool {
+        false
+    }
     fn create_texture_view(&mut self, desc: &TextureViewDescriptor<'_>) -> TextureViewHandle;
     fn destroy_texture(&mut self, texture: TextureHandle);
     fn destroy_texture_view(&mut self, view: TextureViewHandle);

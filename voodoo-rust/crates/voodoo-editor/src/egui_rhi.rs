@@ -22,6 +22,9 @@ struct GpuTexEntry {
     tex: TextureHandle,
     view: TextureViewHandle,
     bg: BindGroupHandle,
+    width: u32,
+    height: u32,
+    pixels: Vec<u8>,
 }
 
 pub struct EguiRhiRenderer {
@@ -200,18 +203,56 @@ impl EguiRhiRenderer {
                         },
                     ],
                 );
-                self.textures.insert(*id, GpuTexEntry { tex, view, bg });
-            } else if let Some(entry) = self.textures.get(id) {
+                self.textures.insert(
+                    *id,
+                    GpuTexEntry {
+                        tex,
+                        view,
+                        bg,
+                        width: w as u32,
+                        height: h as u32,
+                        pixels: rgba,
+                    },
+                );
+            } else if let Some(entry) = self.textures.get_mut(id) {
                 if let Some([px, py]) = image_delta.pos {
-                    rhi.write_texture_2d(
-                        entry.tex,
-                        px as u32,
-                        py as u32,
-                        w as u32,
-                        h as u32,
-                        (w * 4) as u32,
-                        &rgba,
-                    );
+                    let px = px as u32;
+                    let py = py as u32;
+                    let pw = w as u32;
+                    let ph = h as u32;
+                    if pw > 0 && ph > 0 {
+                        let bpr = pw * 4;
+                        for row in 0..ph {
+                            let dst_y = py + row;
+                            if dst_y >= entry.height {
+                                break;
+                            }
+                            let copy_w = pw.min(entry.width.saturating_sub(px));
+                            if copy_w == 0 {
+                                continue;
+                            }
+                            let src_start = (row * pw * 4) as usize;
+                            let dst_start = ((dst_y * entry.width + px) * 4) as usize;
+                            let byte_len = (copy_w * 4) as usize;
+                            if src_start + byte_len <= rgba.len()
+                                && dst_start + byte_len <= entry.pixels.len()
+                            {
+                                entry.pixels[dst_start..dst_start + byte_len]
+                                    .copy_from_slice(&rgba[src_start..src_start + byte_len]);
+                            }
+                        }
+                        if !rhi.write_texture_region_2d(entry.tex, px, py, pw, ph, bpr, &rgba) {
+                            rhi.write_texture_2d(
+                                entry.tex,
+                                0,
+                                0,
+                                entry.width,
+                                entry.height,
+                                entry.width * 4,
+                                &entry.pixels,
+                            );
+                        }
+                    }
                 }
             }
         }
