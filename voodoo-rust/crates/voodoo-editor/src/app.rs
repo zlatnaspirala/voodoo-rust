@@ -214,12 +214,17 @@ fn run_platform_package_build(
             Err(e) => return format!("Jolt path validation failed: {e}"),
         };
         command.env("JOLT_PHYSICS_DIR", jolt);
-        command.args(["--features", "voodoo-physics/jolt-cpp"]);
     }
 
     match target {
         PackageTarget::Windows => {
+            if !cfg!(windows) {
+                return "Windows packaging currently requires running the editor on Windows (native MSVC build).".into();
+            }
             command.args(["build", "-p", "voodoo-editor", "--release"]);
+            if options.use_jolt {
+                command.args(["--features", "voodoo-physics/jolt-cpp"]);
+            }
             if let Err(e) = run_package_command(&mut command, "Windows release build") {
                 return e;
             }
@@ -266,7 +271,6 @@ fn run_platform_package_build(
                     Err(e) => return format!("Jolt path validation failed: {e}"),
                 };
                 ndk_command.env("JOLT_PHYSICS_DIR", jolt);
-                ndk_command.args(["--features", "voodoo-physics/jolt-cpp"]);
             }
             let mut args: Vec<String> = Vec::new();
             if options.android_arm64 {
@@ -284,6 +288,9 @@ fn run_platform_package_build(
                 "--lib".into(),
                 "--release".into(),
             ]);
+            if options.use_jolt {
+                args.extend(["--features".into(), "voodoo-physics/jolt-cpp".into()]);
+            }
             ndk_command.args(args);
             if let Err(e) = run_package_command(&mut ndk_command, "Android native library build (cargo-ndk)") {
                 return e;
@@ -365,8 +372,8 @@ fn run_platform_package_build(
             let mut paths = vec![emscripten_bin];
             if let Some(node_bin) = std::fs::read_dir(emsdk.join("node"))
                 .ok()
-                .and_then(|mut entries| entries.find_map(Result::ok))
-                .map(|entry| entry.path())
+                .and_then(|entries| entries.filter_map(Result::ok).map(|entry| entry.path())
+                    .map(|version| version.join("bin")).find(|bin| bin.is_dir()))
             {
                 paths.push(node_bin);
             }
@@ -2925,7 +2932,7 @@ impl VoodooEditorApp {
                         if let Err(e) = package_path_status(output) {
                             ui.colored_label(egui::Color32::YELLOW, e);
                         } else {
-                            ui.colored_label(egui::Color32::LIGHT_GREEN, "Output path is writable (or can be created)");
+                            ui.colored_label(egui::Color32::LIGHT_GREEN, "Output path looks valid (folder will be created)");
                         }
                         ui.separator();
                         match target {
