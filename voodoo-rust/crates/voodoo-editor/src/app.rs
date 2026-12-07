@@ -3099,6 +3099,7 @@ impl VoodooEditorApp {
                     .filter(|entity| !baseline.contains(entity))
                     .collect();
                 for entity in spawned {
+                    self.physics.remove_entity(entity);
                     self.scene.despawn_entity(entity);
                 }
                 self.imported_animations.retain(|(_, entities)| {
