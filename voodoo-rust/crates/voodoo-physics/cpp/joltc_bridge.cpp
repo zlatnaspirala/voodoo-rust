@@ -15,6 +15,7 @@
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Body/BodyActivationListener.h>
 #include <vector>
+#include <algorithm>
 #include <mutex>
 
 namespace Layers {
@@ -98,6 +99,19 @@ VoodooJoltWorld* voodoo_jolt_create(float gx, float gy, float gz) {
 
 void voodoo_jolt_destroy(VoodooJoltWorld* world) {
     delete world;
+}
+
+void voodoo_jolt_remove_body(VoodooJoltWorld* world, uint32_t body_id) {
+    if (!world || body_id == 0) return;
+    JPH::BodyID id(body_id);
+    auto& bi = world->physics.GetBodyInterface();
+    if (bi.IsAdded(id)) bi.RemoveBody(id);
+    if (bi.IsValid(id)) bi.DestroyBody(id);
+    world->tracked_bodies.erase(
+        std::remove_if(world->tracked_bodies.begin(), world->tracked_bodies.end(),
+            [id](const JPH::BodyID& tracked) { return tracked == id; }),
+        world->tracked_bodies.end()
+    );
 }
 
 uint32_t voodoo_jolt_add_box(VoodooJoltWorld* world, float hx, float hy, float hz, float px, float py, float pz, float qx, float qy, float qz, float qw, uint8_t motion_type, float mass) {
