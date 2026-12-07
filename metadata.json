@@ -1,0 +1,6 @@
+{
+  "name": "Voodoo Rust — Rust WebGPU API Docs",
+  "description": "Interactive API documentation portal for the Voodoo Rust engine: Rust WebGPU rendering, procedural geometry, visual scripting, physics, WebRTC networking, and terrain JSON tools.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
