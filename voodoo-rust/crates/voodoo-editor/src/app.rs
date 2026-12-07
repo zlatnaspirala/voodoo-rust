@@ -1,13 +1,18 @@
 use crate::assets::AssetRegistry;
 use crate::egui_rhi::EguiRhiRenderer;
 use crate::input::{CameraControlMode, FpsControllerState, KeyboardState};
-use crate::ui::hierarchy::HierarchyUiState;
+use crate::project::{
+    ProjectState, SavedEntity, SavedMaterial, SavedPhysics, SavedPrimitiveKind, SavedProjectFile,
+    SavedRenderSettings,
+};
+use crate::ui::gizmo::{GizmoMode, GizmoState};
+use crate::ui::hierarchy::{HierarchyUiState, PendingSpawnKind};
 use crate::ui::node_canvas::NodeCanvasState;
 use crate::ui::viewport::draw_render_debugger;
 use glam::{EulerRot, Mat4, Quat, Vec3};
 use voodoo_core::{
     Aabb, EntityId, KinematicCollider, KinematicRole, LightData, LightKind, MeshId,
-    ProjectionMode, ReflectionProbeData, Scene, Transform, VertexAnimMode,
+    ProjectionMode, ReflectionProbeData, Scene, Transform, VertexAnimMode, WaterPlaneData,
 };
 use voodoo_gltf::{
     AnimationClip, BlockingVolumesDocument, GeometryBucket, PbrMaterialAsset, RgbColorJson,
@@ -871,6 +876,14 @@ impl<'a> EngineScriptHost for AppScriptHost<'a> {
     }
     fn set_planar_water(&mut self, enabled: bool, height: f32, speed: f32) {
         self.renderer.settings.enable_planar_water = enabled;
+        let eid = self.scene.ensure_water_plane();
+        if let Some(meta) = self.scene.entities.get_mut(eid) {
+            meta.active = enabled;
+        }
+        if let Some(mut tr) = self.scene.transforms.local(eid) {
+            tr.translation.y = height;
+            self.scene.transforms.set_local(eid, tr);
+        }
         if let Some(w) = self.scene.water.as_mut() {
             w.enabled = enabled;
             w.height = height;
@@ -894,11 +907,17 @@ impl<'a> EngineScriptHost for AppScriptHost<'a> {
         self.renderer.settings.pcss_softness = softness.clamp(0.1, 5.0);
     }
     fn set_water_height(&mut self, height: f32) {
+        let eid = self.scene.ensure_water_plane();
+        if let Some(mut tr) = self.scene.transforms.local(eid) {
+            tr.translation.y = height;
+            self.scene.transforms.set_local(eid, tr);
+        }
         if let Some(w) = self.scene.water.as_mut() {
             w.height = height;
         }
     }
     fn set_water_wave_speed(&mut self, speed: f32) {
+        let _ = self.scene.ensure_water_plane();
         if let Some(w) = self.scene.water.as_mut() {
             w.wave_speed = speed.max(0.0);
         }
@@ -1188,9 +1207,13 @@ pub struct VoodooEditorApp {
     pub script_vm: ScriptVm,
     pub node_canvas: NodeCanvasState,
     pub hierarchy: HierarchyUiState,
+    pub gizmo: GizmoState,
+    pub project: ProjectState,
     pub assets: AssetRegistry,
     pub mesh_hull_points: HashMap<MeshId, Vec<[f32; 3]>>,
     pub mesh_buckets: HashMap<MeshId, GeometryBucket>,
+    pub entity_primitives: HashMap<EntityId, SavedPrimitiveKind>,
+    pub entity_physics_desc: HashMap<EntityId, BodyDesc>,
     pub net: NetworkSession,
     pub imported_animations: Vec<(AnimationClip, Vec<EntityId>)>,
     pub keys: KeyboardState,
@@ -1203,12 +1226,26 @@ pub struct VoodooEditorApp {
     pub camera_target: Vec3,
     pub show_panels: bool,
     pub on_start_dispatched: bool,
+    pub pending_new_project: bool,
+    pub pending_save_project: bool,
+    pub pending_load_path: Option<String>,
     pub tick_hook: Option<AppTickHook>,
     pub gpu_tick_hook: Option<AppGpuTickHook>,
     pub hud_hook: Option<AppHudHook>,
 }
 
 impl VoodooEditorApp {
+    pub fn is_pointer_over_ui(&self) -> bool {
+        self.egui_ctx.is_pointer_over_area()
+            || self.egui_ctx.wants_pointer_input()
+            || self.egui_ctx.is_using_pointer()
+            || self.gizmo.is_interacting()
+    }
+
+    pub fn window_title(&self) -> String {
+        self.project.window_title()
+    }
+
     pub fn new_blank(rhi: &mut dyn RhiDevice) -> Self {
         Self {
             scene: Scene::new(),
@@ -1219,9 +1256,13 @@ impl VoodooEditorApp {
             script_vm: ScriptVm::new(),
             node_canvas: NodeCanvasState::default(),
             hierarchy: HierarchyUiState::default(),
+            gizmo: GizmoState::default(),
+            project: ProjectState::default(),
             assets: AssetRegistry::new(),
             mesh_hull_points: HashMap::new(),
             mesh_buckets: HashMap::new(),
+            entity_primitives: HashMap::new(),
+            entity_physics_desc: HashMap::new(),
             net: NetworkSession::new(),
             imported_animations: Vec::new(),
             keys: KeyboardState::default(),
@@ -1234,6 +1275,9 @@ impl VoodooEditorApp {
             camera_target: Vec3::new(0.0, 1.5, 0.0),
             show_panels: true,
             on_start_dispatched: false,
+            pending_new_project: false,
+            pending_save_project: false,
+            pending_load_path: None,
             tick_hook: None,
             gpu_tick_hook: None,
             hud_hook: None,
@@ -1308,16 +1352,15 @@ impl VoodooEditorApp {
         let hero = app.scene.spawn_entity("HeroSphere", hero_tr, None);
         app.scene
             .attach_mesh(hero, sphere_mesh, chrome_mat, sphere_b.bounds);
-        app.physics.add_body(
-            hero,
-            hero_tr,
-            BodyDesc {
-                shape: BodyShape::Sphere { radius: 1.25 },
-                motion: MotionType::Dynamic,
-                mass: 5.0,
-                restitution: 0.65,
-            },
-        );
+        let hero_body = BodyDesc {
+            shape: BodyShape::Sphere { radius: 1.25 },
+            motion: MotionType::Dynamic,
+            mass: 5.0,
+            restitution: 0.65,
+        };
+        app.physics.add_body(hero, hero_tr, hero_body);
+        app.entity_primitives.insert(hero, SavedPrimitiveKind::Sphere);
+        app.entity_physics_desc.insert(hero, hero_body);
 
         for i in 0..4 {
             let angle = i as f32 * std::f32::consts::FRAC_PI_2;
@@ -1329,24 +1372,28 @@ impl VoodooEditorApp {
             let cube = app.scene.spawn_entity(format!("Monolith_{i}"), tr, None);
             app.scene
                 .attach_mesh(cube, box_mesh, gold_mat, box_b.bounds);
-            app.physics.add_body(
-                cube,
-                tr,
-                BodyDesc {
-                    shape: BodyShape::Box {
-                        half_extents: Vec3::splat(0.75),
-                    },
-                    motion: MotionType::Dynamic,
-                    mass: 2.0,
-                    restitution: 0.45,
+            let cube_body = BodyDesc {
+                shape: BodyShape::Box {
+                    half_extents: Vec3::splat(0.75),
                 },
-            );
+                motion: MotionType::Dynamic,
+                mass: 2.0,
+                restitution: 0.45,
+            };
+            app.physics.add_body(cube, tr, cube_body);
+            app.entity_primitives.insert(cube, SavedPrimitiveKind::Box);
+            app.entity_physics_desc.insert(cube, cube_body);
         }
 
         let ground_tr = Transform::from_position(Vec3::new(0.0, -0.2, 0.0));
         let ground = app.scene.spawn_entity("GroundStage", ground_tr, None);
         app.scene
             .attach_mesh(ground, floor_mesh, stone_mat, floor_b.bounds);
+        app.entity_primitives.insert(ground, SavedPrimitiveKind::Plane);
+
+        let water_eid = app.scene.spawn_water_plane(WaterPlaneData::default());
+        app.entity_primitives
+            .insert(water_eid, SavedPrimitiveKind::PlanarWater);
 
         app.hierarchy.selected_entity = Some(hero);
         app
@@ -1693,8 +1740,74 @@ impl VoodooEditorApp {
         let mut hud_hook = self.hud_hook.take();
         let full_output = self.egui_ctx.clone().run(raw_input, |ctx| {
             egui::TopBottomPanel::top("top_bar").show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    ui.strong("VOODOO OF THE ENGINES");
+                ui.horizontal_wrapped(|ui| {
+                    ui.strong("VOODOO RUST");
+                    ui.separator();
+
+                    ui.label("Project:");
+                    if ui
+                        .add(
+                            egui::TextEdit::singleline(&mut self.project.name)
+                                .desired_width(115.0),
+                        )
+                        .changed()
+                    {
+                        self.project.dirty = true;
+                    }
+                    let status_col = if self.project.file_path.is_none() || self.project.dirty {
+                        egui::Color32::from_rgb(245, 195, 85)
+                    } else {
+                        egui::Color32::from_rgb(95, 220, 145)
+                    };
+                    let status_text = if self.project.file_path.is_none() {
+                        if self.project.dirty {
+                            "Unsaved*"
+                        } else {
+                            "Unsaved"
+                        }
+                    } else if self.project.dirty {
+                        "Modified*"
+                    } else {
+                        "Saved"
+                    };
+                    ui.colored_label(status_col, status_text);
+
+                    if ui.button("New").clicked() {
+                        self.pending_new_project = true;
+                    }
+                    if ui.button("Save").clicked() {
+                        self.pending_save_project = true;
+                    }
+                    ui.menu_button("Load", |ui| {
+                        if ui.button("Rescan projects/").clicked() {
+                            self.project.rescan_projects();
+                        }
+                        ui.separator();
+                        if self.project.available_projects.is_empty() {
+                            ui.label("No saved projects in projects/");
+                        } else {
+                            for p in &self.project.available_projects {
+                                let label = p
+                                    .strip_prefix("projects/")
+                                    .and_then(|s| s.strip_suffix(".voodoo.json"))
+                                    .unwrap_or(p);
+                                if ui.button(label).clicked() {
+                                    self.pending_load_path = Some(p.clone());
+                                    ui.close_menu();
+                                }
+                            }
+                        }
+                    });
+                    if !self.project.status_message.is_empty() {
+                        ui.small(&self.project.status_message);
+                    }
+
+                    ui.separator();
+                    ui.label("Gizmo:");
+                    ui.selectable_value(&mut self.gizmo.mode, GizmoMode::Translate, "Move");
+                    ui.selectable_value(&mut self.gizmo.mode, GizmoMode::Rotate, "Rotate");
+                    ui.selectable_value(&mut self.gizmo.mode, GizmoMode::Scale, "Scale");
+
                     ui.separator();
                     ui.checkbox(&mut self.show_panels, "Editor Panels");
                     ui.separator();
@@ -1752,12 +1865,50 @@ impl VoodooEditorApp {
                     });
             }
 
+            let viewport_rect = ctx.available_rect();
+            let screen_rect = ctx.screen_rect();
+            if self.gizmo.draw_and_interact(
+                ctx,
+                viewport_rect,
+                screen_rect,
+                self.hierarchy.selected_entity,
+                &mut self.scene,
+                &mut self.physics,
+            ) {
+                self.project.dirty = true;
+            }
+
             if let Some(ref mut h) = hud_hook {
                 h(self, ctx);
             }
         });
         self.hud_hook = hud_hook;
         self.keys.clear_just_pressed();
+
+        if self.hierarchy.scene_modified {
+            self.hierarchy.scene_modified = false;
+            self.project.dirty = true;
+        }
+        if self.node_canvas.modified {
+            self.node_canvas.modified = false;
+            self.project.dirty = true;
+        }
+
+        if let Some(kind) = self.hierarchy.pending_spawn_object.take() {
+            self.spawn_editor_primitive(rhi, kind);
+            self.project.dirty = true;
+        }
+        if self.pending_new_project {
+            self.pending_new_project = false;
+            self.reset_to_new_project(rhi);
+        }
+        if self.pending_save_project {
+            self.pending_save_project = false;
+            self.save_current_project();
+        }
+        if let Some(path) = self.pending_load_path.take() {
+            self.load_project_from_path(rhi, &path);
+        }
 
         if self.hierarchy.pending_terrain_export {
             self.hierarchy.pending_terrain_export = false;
@@ -1837,5 +1988,381 @@ impl VoodooEditorApp {
         );
 
         rhi.submit_and_present(encoder, surface_view);
+    }
+
+    fn spawn_editor_primitive(&mut self, rhi: &mut dyn RhiDevice, kind: PendingSpawnKind) {
+        match kind {
+            PendingSpawnKind::PlanarWater => {
+                let eid = self.scene.spawn_water_plane(WaterPlaneData::default());
+                self.entity_primitives
+                    .insert(eid, SavedPrimitiveKind::PlanarWater);
+                self.hierarchy.selected_entity = Some(eid);
+            }
+            PendingSpawnKind::Cube => {
+                let b = create_box(Vec3::splat(0.75));
+                let mesh = self.renderer.geometry.push_geometry(&b);
+                self.mesh_hull_points
+                    .insert(mesh, b.vertices.iter().map(|v| v.position).collect());
+                self.mesh_buckets.insert(mesh, b.clone());
+                let mat = self.renderer.push_material(
+                    rhi,
+                    &PbrMaterialAsset {
+                        name: "CubeMat".into(),
+                        base_color: [0.82, 0.85, 0.90, 1.0],
+                        metallic: 0.25,
+                        roughness: 0.35,
+                        emissive: [0.0; 3],
+                        ior: 1.5,
+                        transmission: 0.0,
+                    },
+                );
+                let idx = self.scene.entities.len();
+                let tr = Transform::from_position(Vec3::new(0.0, 2.5, 0.0));
+                let eid = self.scene.spawn_entity(format!("Cube_{idx}"), tr, None);
+                self.scene.attach_mesh(eid, mesh, mat, b.bounds);
+                self.entity_primitives.insert(eid, SavedPrimitiveKind::Box);
+                self.hierarchy.selected_entity = Some(eid);
+            }
+            PendingSpawnKind::Sphere => {
+                let b = create_pbr_sphere(1.0, 24, 36);
+                let mesh = self.renderer.geometry.push_geometry(&b);
+                self.mesh_hull_points
+                    .insert(mesh, b.vertices.iter().map(|v| v.position).collect());
+                self.mesh_buckets.insert(mesh, b.clone());
+                let mat = self.renderer.push_material(
+                    rhi,
+                    &PbrMaterialAsset {
+                        name: "SphereMat".into(),
+                        base_color: [0.75, 0.85, 0.96, 1.0],
+                        metallic: 0.65,
+                        roughness: 0.22,
+                        emissive: [0.0; 3],
+                        ior: 1.5,
+                        transmission: 0.0,
+                    },
+                );
+                let idx = self.scene.entities.len();
+                let tr = Transform::from_position(Vec3::new(0.0, 2.5, 0.0));
+                let eid = self.scene.spawn_entity(format!("Sphere_{idx}"), tr, None);
+                self.scene.attach_mesh(eid, mesh, mat, b.bounds);
+                self.entity_primitives
+                    .insert(eid, SavedPrimitiveKind::Sphere);
+                self.hierarchy.selected_entity = Some(eid);
+            }
+        }
+    }
+
+    fn reset_to_new_project(&mut self, rhi: &mut dyn RhiDevice) {
+        self.scene = Scene::new();
+        self.physics = PhysicsWorld::new(Vec3::new(0.0, -9.81, 0.0));
+        self.imported_animations.clear();
+        self.entity_primitives.clear();
+        self.entity_physics_desc.clear();
+        self.node_canvas.set_shader_graph(voodoo_graph::demo_shader_graph());
+        self.node_canvas.set_script_graph(voodoo_graph::NodeGraph::new());
+        self.node_canvas.modified = false;
+        self.on_start_dispatched = false;
+
+        let floor_b = create_plane(28.0, 16);
+        let floor_mesh = self.renderer.geometry.push_geometry(&floor_b);
+        self.mesh_hull_points.insert(
+            floor_mesh,
+            floor_b.vertices.iter().map(|v| v.position).collect(),
+        );
+        self.mesh_buckets.insert(floor_mesh, floor_b.clone());
+        let stone_mat = self.renderer.push_material(
+            rhi,
+            &PbrMaterialAsset {
+                name: "DarkBasalt".into(),
+                base_color: [0.16, 0.18, 0.22, 1.0],
+                metallic: 0.08,
+                roughness: 0.42,
+                emissive: [0.0; 3],
+                ior: 1.5,
+                transmission: 0.0,
+            },
+        );
+        let ground_tr = Transform::from_position(Vec3::new(0.0, -0.2, 0.0));
+        let ground = self.scene.spawn_entity("GroundStage", ground_tr, None);
+        self.scene
+            .attach_mesh(ground, floor_mesh, stone_mat, floor_b.bounds);
+        self.entity_primitives
+            .insert(ground, SavedPrimitiveKind::Plane);
+
+        self.hierarchy.selected_entity = Some(ground);
+        self.project.name = "Untitled".into();
+        self.project.file_path = None;
+        self.project.dirty = false;
+        self.project.status_message = "New unsaved project".into();
+    }
+
+    fn save_current_project(&mut self) {
+        let mut saved_entities = Vec::new();
+        for (eid, meta) in &self.scene.entities {
+            let transform = self.scene.transforms.local(eid).unwrap_or_default();
+            let inst_opt = self.scene.instances.iter().find(|i| i.entity == eid);
+            let primitive = if self.scene.water_entity == Some(eid) {
+                SavedPrimitiveKind::PlanarWater
+            } else {
+                self.entity_primitives
+                    .get(&eid)
+                    .copied()
+                    .unwrap_or(SavedPrimitiveKind::Empty)
+            };
+            let water = if self.scene.water_entity == Some(eid) {
+                self.scene.water
+            } else {
+                None
+            };
+            let material = inst_opt
+                .and_then(|i| self.renderer.material_snapshot(i.material))
+                .map(|(base_color, metallic, roughness, emissive)| SavedMaterial {
+                    base_color,
+                    metallic,
+                    roughness,
+                    emissive,
+                });
+            let physics = self.entity_physics_desc.get(&eid).map(|desc| {
+                let (shape_kind, half_extents, radius) = match desc.shape {
+                    BodyShape::Sphere { radius } => (1, [radius; 3], radius),
+                    BodyShape::Box { half_extents } => (0, half_extents.to_array(), 0.75),
+                    _ => (0, [0.75; 3], 0.75),
+                };
+                let motion = match self.physics.motion_type(eid).unwrap_or(desc.motion) {
+                    MotionType::Static => 0,
+                    MotionType::Kinematic => 1,
+                    MotionType::Dynamic => 2,
+                };
+                SavedPhysics {
+                    shape_kind,
+                    half_extents,
+                    radius,
+                    motion,
+                    mass: desc.mass,
+                    restitution: desc.restitution,
+                }
+            });
+            saved_entities.push(SavedEntity {
+                name: meta.name.clone(),
+                active: meta.active,
+                transform,
+                primitive,
+                water,
+                material,
+                physics,
+                vertex_anim: inst_opt.map(|i| i.vertex_anim),
+                sprite: inst_opt.map(|i| i.sprite),
+            });
+        }
+
+        let doc = SavedProjectFile {
+            version: 1,
+            project_name: self.project.name.clone(),
+            camera_mode: match self.camera_mode {
+                CameraControlMode::Orbit => 0,
+                CameraControlMode::FirstPerson => 1,
+                CameraControlMode::Ortho2D => 2,
+            },
+            camera_yaw: self.camera_yaw,
+            camera_pitch: self.camera_pitch,
+            camera_dist: self.camera_dist,
+            camera_target: self.camera_target.to_array(),
+            ortho_height: self.ortho_height,
+            render: SavedRenderSettings {
+                enable_hiz_occlusion: self.renderer.settings.enable_hiz_occlusion,
+                enable_ssr: self.renderer.settings.enable_ssr,
+                enable_contact_shadows: self.renderer.settings.enable_contact_shadows,
+                enable_planar_water: self.renderer.settings.enable_planar_water,
+                enable_bloom: self.renderer.settings.enable_bloom,
+                pcss_softness: self.renderer.settings.pcss_softness,
+                bloom_strength: self.renderer.settings.bloom_strength,
+                exposure: self.renderer.settings.exposure,
+                cull_meshlet64: self.renderer.settings.cull_mode == CullModeKind::Meshlet64,
+            },
+            entities: saved_entities,
+            lights: self.scene.lights.values().copied().collect(),
+            probes: self.scene.probes.values().copied().collect(),
+            shader_graph: self.node_canvas.shader_graph.clone(),
+            script_graph: self.node_canvas.script_graph.clone(),
+        };
+
+        match serde_json::to_string_pretty(&doc) {
+            Ok(json) => {
+                if let Err(err) = self.project.save_json(&json) {
+                    self.project.status_message = err;
+                }
+            }
+            Err(err) => {
+                self.project.status_message = format!("Serialize error: {err}");
+            }
+        }
+    }
+
+    fn load_project_from_path(&mut self, rhi: &mut dyn RhiDevice, path: &str) {
+        let json = match self.project.load_json_from_path(path) {
+            Ok(s) => s,
+            Err(e) => {
+                self.project.status_message = e;
+                return;
+            }
+        };
+        let doc: SavedProjectFile = match serde_json::from_str(&json) {
+            Ok(d) => d,
+            Err(e) => {
+                self.project.status_message = format!("Parse error: {e}");
+                return;
+            }
+        };
+
+        self.scene = Scene::new();
+        self.scene.lights.clear();
+        self.scene.probes.clear();
+        self.physics = PhysicsWorld::new(Vec3::new(0.0, -9.81, 0.0));
+        self.imported_animations.clear();
+        self.entity_primitives.clear();
+        self.entity_physics_desc.clear();
+
+        for l in &doc.lights {
+            self.scene.lights.insert(*l);
+        }
+        if self.scene.lights.is_empty() {
+            self.scene.lights.insert(LightData::default());
+        }
+        for p in &doc.probes {
+            self.scene.probes.insert(*p);
+        }
+        if self.scene.probes.is_empty() {
+            self.scene.probes.insert(ReflectionProbeData::default());
+        }
+
+        let mut first_entity = None;
+        for se in &doc.entities {
+            if se.primitive == SavedPrimitiveKind::PlanarWater {
+                let mut w = se.water.unwrap_or_default();
+                w.height = se.transform.translation.y;
+                w.enabled = se.active;
+                let eid = self.scene.spawn_water_plane(w);
+                if let Some(meta) = self.scene.entities.get_mut(eid) {
+                    meta.name = se.name.clone();
+                    meta.active = se.active;
+                }
+                self.scene.transforms.set_local(eid, se.transform);
+                self.entity_primitives
+                    .insert(eid, SavedPrimitiveKind::PlanarWater);
+                if first_entity.is_none() {
+                    first_entity = Some(eid);
+                }
+                continue;
+            }
+
+            let eid = self.scene.spawn_entity(&se.name, se.transform, None);
+            if let Some(meta) = self.scene.entities.get_mut(eid) {
+                meta.active = se.active;
+            }
+            if first_entity.is_none() {
+                first_entity = Some(eid);
+            }
+            self.entity_primitives.insert(eid, se.primitive);
+
+            let geom = match se.primitive {
+                SavedPrimitiveKind::Sphere => Some(create_pbr_sphere(1.25, 32, 48)),
+                SavedPrimitiveKind::Box => Some(create_box(Vec3::splat(0.75))),
+                SavedPrimitiveKind::Plane => Some(create_plane(28.0, 16)),
+                SavedPrimitiveKind::Empty | SavedPrimitiveKind::PlanarWater => None,
+            };
+            if let Some(b) = geom {
+                let mesh = self.renderer.geometry.push_geometry(&b);
+                self.mesh_hull_points
+                    .insert(mesh, b.vertices.iter().map(|v| v.position).collect());
+                self.mesh_buckets.insert(mesh, b.clone());
+                let m = se.material.unwrap_or(SavedMaterial {
+                    base_color: [0.8, 0.84, 0.9, 1.0],
+                    metallic: 0.3,
+                    roughness: 0.35,
+                    emissive: [0.0; 3],
+                });
+                let mat = self.renderer.push_material(
+                    rhi,
+                    &PbrMaterialAsset {
+                        name: format!("{}_Mat", se.name),
+                        base_color: m.base_color,
+                        metallic: m.metallic,
+                        roughness: m.roughness,
+                        emissive: m.emissive,
+                        ior: 1.5,
+                        transmission: 0.0,
+                    },
+                );
+                self.scene.attach_mesh(eid, mesh, mat, b.bounds);
+                if let Some(inst) = self.scene.instances.iter_mut().find(|i| i.entity == eid) {
+                    if let Some(va) = se.vertex_anim {
+                        inst.vertex_anim = va;
+                    }
+                    if let Some(sp) = se.sprite {
+                        inst.sprite = sp;
+                    }
+                }
+            }
+
+            if let Some(sp) = se.physics {
+                let shape = if sp.shape_kind == 1 {
+                    BodyShape::Sphere { radius: sp.radius }
+                } else {
+                    BodyShape::Box {
+                        half_extents: Vec3::from_array(sp.half_extents),
+                    }
+                };
+                let motion = match sp.motion {
+                    0 => MotionType::Static,
+                    1 => MotionType::Kinematic,
+                    _ => MotionType::Dynamic,
+                };
+                let desc = BodyDesc {
+                    shape,
+                    motion,
+                    mass: sp.mass,
+                    restitution: sp.restitution,
+                };
+                self.physics.add_body(eid, se.transform, desc);
+                self.entity_physics_desc.insert(eid, desc);
+            }
+        }
+
+        self.camera_mode = match doc.camera_mode {
+            1 => CameraControlMode::FirstPerson,
+            2 => CameraControlMode::Ortho2D,
+            _ => CameraControlMode::Orbit,
+        };
+        self.camera_yaw = doc.camera_yaw;
+        self.camera_pitch = doc.camera_pitch;
+        self.camera_dist = doc.camera_dist;
+        self.camera_target = Vec3::from_array(doc.camera_target);
+        self.ortho_height = doc.ortho_height;
+
+        self.renderer.settings.enable_hiz_occlusion = doc.render.enable_hiz_occlusion;
+        self.renderer.settings.enable_ssr = doc.render.enable_ssr;
+        self.renderer.settings.enable_contact_shadows = doc.render.enable_contact_shadows;
+        self.renderer.settings.enable_planar_water = doc.render.enable_planar_water;
+        self.renderer.settings.enable_bloom = doc.render.enable_bloom;
+        self.renderer.settings.pcss_softness = doc.render.pcss_softness;
+        self.renderer.settings.bloom_strength = doc.render.bloom_strength;
+        self.renderer.settings.exposure = doc.render.exposure;
+        self.renderer.settings.cull_mode = if doc.render.cull_meshlet64 {
+            CullModeKind::Meshlet64
+        } else {
+            CullModeKind::LodBuckets
+        };
+
+        self.node_canvas.set_shader_graph(doc.shader_graph);
+        self.node_canvas.set_script_graph(doc.script_graph);
+        self.node_canvas.modified = false;
+        self.on_start_dispatched = false;
+        self.hierarchy.selected_entity = first_entity;
+
+        self.project.name = doc.project_name;
+        self.project.file_path = Some(path.to_string());
+        self.project.dirty = false;
+        self.project.status_message = format!("Loaded {path}");
+        self.project.rescan_projects();
     }
 }

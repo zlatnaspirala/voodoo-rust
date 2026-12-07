@@ -1,0 +1,195 @@
+use serde::{Deserialize, Serialize};
+use voodoo_core::{
+    LightData, ReflectionProbeData, SpriteSheetAnim, Transform, VertexAnimParams, WaterPlaneData,
+};
+use voodoo_graph::{NodeGraph, ScriptNodeKind, ShaderNodeKind};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum SavedPrimitiveKind {
+    #[default]
+    Empty,
+    Sphere,
+    Box,
+    Plane,
+    PlanarWater,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct SavedMaterial {
+    pub base_color: [f32; 4],
+    pub metallic: f32,
+    pub roughness: f32,
+    pub emissive: [f32; 3],
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct SavedPhysics {
+    /// 0 = Box, 1 = Sphere
+    pub shape_kind: u8,
+    pub half_extents: [f32; 3],
+    pub radius: f32,
+    /// 0 = Static, 1 = Kinematic, 2 = Dynamic
+    pub motion: u8,
+    pub mass: f32,
+    pub restitution: f32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SavedEntity {
+    pub name: String,
+    pub active: bool,
+    pub transform: Transform,
+    pub primitive: SavedPrimitiveKind,
+    pub water: Option<WaterPlaneData>,
+    pub material: Option<SavedMaterial>,
+    pub physics: Option<SavedPhysics>,
+    pub vertex_anim: Option<VertexAnimParams>,
+    pub sprite: Option<SpriteSheetAnim>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SavedRenderSettings {
+    pub enable_hiz_occlusion: bool,
+    pub enable_ssr: bool,
+    pub enable_contact_shadows: bool,
+    pub enable_planar_water: bool,
+    pub enable_bloom: bool,
+    pub pcss_softness: f32,
+    pub bloom_strength: f32,
+    pub exposure: f32,
+    pub cull_meshlet64: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SavedProjectFile {
+    pub version: u32,
+    pub project_name: String,
+    pub camera_mode: u8,
+    pub camera_yaw: f32,
+    pub camera_pitch: f32,
+    pub camera_dist: f32,
+    pub camera_target: [f32; 3],
+    pub ortho_height: f32,
+    pub render: SavedRenderSettings,
+    pub entities: Vec<SavedEntity>,
+    pub lights: Vec<LightData>,
+    pub probes: Vec<ReflectionProbeData>,
+    pub shader_graph: NodeGraph<ShaderNodeKind>,
+    pub script_graph: NodeGraph<ScriptNodeKind>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ProjectState {
+    pub name: String,
+    pub file_path: Option<String>,
+    pub dirty: bool,
+    pub status_message: String,
+    pub available_projects: Vec<String>,
+}
+
+impl Default for ProjectState {
+    fn default() -> Self {
+        let mut s = Self {
+            name: "Untitled".into(),
+            file_path: None,
+            dirty: false,
+            status_message: String::new(),
+            available_projects: Vec::new(),
+        };
+        s.rescan_projects();
+        s
+    }
+}
+
+impl ProjectState {
+    pub fn display_label(&self) -> String {
+        let star = if self.dirty { "*" } else { "" };
+        if self.file_path.is_none() {
+            format!("{} (Unsaved){}", self.name, star)
+        } else {
+            format!("{}{}", self.name, star)
+        }
+    }
+
+    pub fn window_title(&self) -> String {
+        format!("Voodoo Rust — {}", self.display_label())
+    }
+
+    pub fn sanitize_name(name: &str) -> String {
+        let cleaned: String = name
+            .trim()
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == ' ' {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        let trimmed = cleaned.trim();
+        if trimmed.is_empty() {
+            "Untitled".into()
+        } else {
+            trimmed.into()
+        }
+    }
+
+    pub fn rescan_projects(&mut self) {
+        self.available_projects.clear();
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if let Ok(entries) = std::fs::read_dir("projects") {
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+                        if name.ends_with(".voodoo.json") {
+                            self.available_projects
+                                .push(format!("projects/{name}"));
+                        }
+                    }
+                }
+                self.available_projects.sort();
+            }
+        }
+    }
+
+    pub fn save_json(&mut self, json: &str) -> Result<String, String> {
+        let safe = Self::sanitize_name(&self.name);
+        self.name = safe.clone();
+        let path = format!("projects/{safe}.voodoo.json");
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            std::fs::create_dir_all("projects")
+                .map_err(|e| format!("Failed creating projects/: {e}"))?;
+            std::fs::write(&path, json).map_err(|e| format!("Failed writing {path}: {e}"))?;
+            self.file_path = Some(path.clone());
+            self.dirty = false;
+            self.status_message = format!("Saved {path}");
+            self.rescan_projects();
+            return Ok(path);
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = json;
+            self.file_path = Some(path.clone());
+            self.dirty = false;
+            self.status_message = format!("Saved {path} (in-memory)");
+            Ok(path)
+        }
+    }
+
+    pub fn load_json_from_path(&mut self, path: &str) -> Result<String, String> {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let content =
+                std::fs::read_to_string(path).map_err(|e| format!("Failed reading {path}: {e}"))?;
+            return Ok(content);
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = path;
+            Err("Filesystem load is unavailable on WASM".into())
+        }
+    }
+}

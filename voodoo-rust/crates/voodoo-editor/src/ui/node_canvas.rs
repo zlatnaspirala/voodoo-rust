@@ -33,6 +33,7 @@ pub struct NodeCanvasState {
     script_category: ScriptNodeCategory,
     add_script_kind: ScriptNodeKind,
     selected_asset_idx: usize,
+    pub modified: bool,
 }
 
 impl Default for NodeCanvasState {
@@ -58,6 +59,7 @@ impl Default for NodeCanvasState {
             script_category: ScriptNodeCategory::All,
             add_script_kind: ScriptNodeKind::AddMesh,
             selected_asset_idx: 0,
+            modified: false,
         }
     }
 }
@@ -138,6 +140,7 @@ impl NodeCanvasState {
                             [180.0 + (offset % 240.0), 80.0 + (offset % 140.0)],
                         );
                         self.recompile_shader();
+                        self.modified = true;
                     }
                     ui.separator();
                     if ui.button("Compile & Validate").clicked() {
@@ -195,6 +198,7 @@ impl NodeCanvasState {
                             [200.0 + (offset % 320.0), 60.0 + (offset % 180.0)],
                         );
                         self.recompile_script();
+                        self.modified = true;
                     }
 
                     ui.separator();
@@ -229,6 +233,7 @@ impl NodeCanvasState {
                                     PinDefault::String(entry.rel_path.clone());
                             }
                             self.recompile_script();
+                            self.modified = true;
                         }
                     }
                     if ui.button("Rescan assets/").clicked() {
@@ -268,7 +273,8 @@ impl NodeCanvasState {
             });
         }
 
-        let (rect, response) = ui.allocate_exact_size(ui.available_size(), egui::Sense::drag());
+        let (rect, response) =
+            ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 4.0, Color32::from_rgb(18, 21, 28));
 
@@ -302,27 +308,35 @@ impl NodeCanvasState {
 
         match self.active_tab {
             GraphEditorTab::ShaderNodes => {
-                if draw_graph_nodes(
+                let (dirty, moved) = draw_graph_nodes(
                     ui,
                     &painter,
                     rect,
                     self.pan,
                     &mut self.shader_graph,
                     &mut self.pending_output_pin,
-                ) {
+                );
+                if dirty {
                     self.recompile_shader();
+                    self.modified = true;
+                } else if moved {
+                    self.modified = true;
                 }
             }
             GraphEditorTab::VisualScript => {
-                if draw_graph_nodes(
+                let (dirty, moved) = draw_graph_nodes(
                     ui,
                     &painter,
                     rect,
                     self.pan,
                     &mut self.script_graph,
                     &mut self.pending_output_pin,
-                ) {
+                );
+                if dirty {
                     self.recompile_script();
+                    self.modified = true;
+                } else if moved {
+                    self.modified = true;
                 }
             }
         }
@@ -353,9 +367,10 @@ fn draw_graph_nodes<K>(
     pan: Vec2,
     graph: &mut NodeGraph<K>,
     pending_output_pin: &mut Option<(NodeId, usize)>,
-) -> bool {
+) -> (bool, bool) {
     let origin = canvas_rect.left_top().to_vec2() + pan;
     let mut graph_dirty = false;
+    let mut node_moved = false;
 
     // 1. Draw existing Bezier wires
     for edge in &graph.edges {
@@ -413,12 +428,15 @@ fn draw_graph_nodes<K>(
         let drag_resp = ui.interact(
             header_rect,
             egui::Id::new(("node_hdr", node.id)),
-            egui::Sense::drag(),
+            egui::Sense::click_and_drag(),
         );
         if drag_resp.dragged() {
             let delta = drag_resp.drag_delta();
-            node.pos[0] += delta.x;
-            node.pos[1] += delta.y;
+            if delta.length_sq() > 0.0 {
+                node.pos[0] += delta.x;
+                node.pos[1] += delta.y;
+                node_moved = true;
+            }
         }
 
         painter.rect_filled(node_rect, 6.0, Color32::from_rgb(31, 36, 48));
@@ -573,5 +591,5 @@ fn draw_graph_nodes<K>(
         graph_dirty = true;
     }
 
-    graph_dirty
+    (graph_dirty, node_moved)
 }

@@ -1,11 +1,18 @@
-use glam::Vec3;
-use voodoo_core::{EntityId, Scene, VertexAnimMode};
+use glam::{EulerRot, Quat, Vec3};
+use voodoo_core::{EntityId, Scene, VertexAnimMode, WaterPlaneData};
 use voodoo_gltf::{
-    BlockingVolumesDocument, TerrainPreset, build_blocking_volumes_document,
-    export_blocking_volumes_json, import_blocking_volumes_json,
+    BlockingVolumesDocument, TerrainPreset, export_blocking_volumes_json,
+    import_blocking_volumes_json,
 };
 use voodoo_net::{NetEmitMask, NetTransport, NetworkSession, ReplicationPacket};
 use voodoo_physics::{MotionType, PhysicsWorld};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PendingSpawnKind {
+    Cube,
+    Sphere,
+    PlanarWater,
+}
 
 pub struct HierarchyUiState {
     pub selected_entity: Option<EntityId>,
@@ -17,6 +24,8 @@ pub struct HierarchyUiState {
     pub terrain_status: String,
     pub pending_terrain_spawn: Option<BlockingVolumesDocument>,
     pub pending_terrain_export: bool,
+    pub pending_spawn_object: Option<PendingSpawnKind>,
+    pub scene_modified: bool,
 }
 
 impl Default for HierarchyUiState {
@@ -31,6 +40,8 @@ impl Default for HierarchyUiState {
             terrain_status: String::new(),
             pending_terrain_spawn: None,
             pending_terrain_export: false,
+            pending_spawn_object: None,
+            scene_modified: false,
         }
     }
 }
@@ -49,24 +60,61 @@ impl HierarchyUiState {
             scene.entities.len(),
             scene.instances.len()
         ));
+        ui.horizontal_wrapped(|ui| {
+            ui.label("+ Add:");
+            if ui.small_button("Cube").clicked() {
+                self.pending_spawn_object = Some(PendingSpawnKind::Cube);
+            }
+            if ui.small_button("Sphere").clicked() {
+                self.pending_spawn_object = Some(PendingSpawnKind::Sphere);
+            }
+            if ui.small_button("Water").clicked() {
+                let eid = scene.spawn_water_plane(WaterPlaneData::default());
+                self.selected_entity = Some(eid);
+                self.scene_modified = true;
+            }
+        });
         ui.separator();
 
         egui::ScrollArea::vertical().max_height(145.0).show(ui, |ui| {
-            let ids: Vec<(EntityId, String)> = scene
+            let ids: Vec<(EntityId, String, bool)> = scene
                 .entities
                 .iter()
-                .map(|(id, m)| (id, m.name.clone()))
+                .map(|(id, m)| (id, m.name.clone(), m.active))
                 .collect();
-            for (id, name) in ids {
+            for (id, name, active) in ids {
                 let selected = self.selected_entity == Some(id);
-                if ui.selectable_label(selected, &name).clicked() {
+                let label = if active {
+                    name
+                } else {
+                    format!("{name} (inactive)")
+                };
+                if ui.selectable_label(selected, label).clicked() {
                     self.selected_entity = Some(id);
                 }
             }
         });
 
         ui.separator();
+        let mut delete_selected = false;
         if let Some(eid) = self.selected_entity {
+            if let Some(meta) = scene.entities.get_mut(eid) {
+                ui.horizontal(|ui| {
+                    if ui.checkbox(&mut meta.active, "").changed() {
+                        self.scene_modified = true;
+                    }
+                    if ui
+                        .add(egui::TextEdit::singleline(&mut meta.name).desired_width(140.0))
+                        .changed()
+                    {
+                        self.scene_modified = true;
+                    }
+                    if ui.small_button("Delete").clicked() {
+                        delete_selected = true;
+                    }
+                });
+            }
+
             if let Some(mut tr) = scene.transforms.local(eid) {
                 ui.label("Transform");
                 let mut changed = false;
@@ -82,9 +130,65 @@ impl HierarchyUiState {
                         .add(egui::DragValue::new(&mut tr.translation.z).speed(0.1))
                         .changed();
                 });
+
+                let (rx, ry, rz) = tr.rotation.to_euler(EulerRot::XYZ);
+                let mut deg = [rx.to_degrees(), ry.to_degrees(), rz.to_degrees()];
+                let mut rot_changed = false;
+                ui.horizontal(|ui| {
+                    ui.label("Rot:");
+                    rot_changed |= ui
+                        .add(egui::DragValue::new(&mut deg[0]).speed(1.0).suffix("°"))
+                        .changed();
+                    rot_changed |= ui
+                        .add(egui::DragValue::new(&mut deg[1]).speed(1.0).suffix("°"))
+                        .changed();
+                    rot_changed |= ui
+                        .add(egui::DragValue::new(&mut deg[2]).speed(1.0).suffix("°"))
+                        .changed();
+                });
+                if rot_changed {
+                    tr.rotation = Quat::from_euler(
+                        EulerRot::XYZ,
+                        deg[0].to_radians(),
+                        deg[1].to_radians(),
+                        deg[2].to_radians(),
+                    );
+                    changed = true;
+                }
+
+                ui.horizontal(|ui| {
+                    ui.label("Scl:");
+                    changed |= ui
+                        .add(
+                            egui::DragValue::new(&mut tr.scale.x)
+                                .speed(0.05)
+                                .range(0.05..=100.0),
+                        )
+                        .changed();
+                    changed |= ui
+                        .add(
+                            egui::DragValue::new(&mut tr.scale.y)
+                                .speed(0.05)
+                                .range(0.05..=100.0),
+                        )
+                        .changed();
+                    changed |= ui
+                        .add(
+                            egui::DragValue::new(&mut tr.scale.z)
+                                .speed(0.05)
+                                .range(0.05..=100.0),
+                        )
+                        .changed();
+                });
+
                 if changed {
                     scene.transforms.set_local(eid, tr);
+                    if physics.has_body(eid) {
+                        physics.set_body_transform(eid, tr.translation, tr.rotation);
+                    }
+                    self.scene_modified = true;
                 }
+
                 if physics.has_body(eid) {
                     let cur_motion = physics.motion_type(eid).unwrap_or(MotionType::Static);
                     let mode_label = match cur_motion {
@@ -102,6 +206,7 @@ impl HierarchyUiState {
                             .clicked()
                         {
                             physics.switch_to_kinematic(eid);
+                            self.scene_modified = true;
                         }
                         if ui
                             .selectable_label(
@@ -112,6 +217,7 @@ impl HierarchyUiState {
                         {
                             physics.set_body_transform(eid, tr.translation, tr.rotation);
                             physics.switch_to_rigidbody(eid);
+                            self.scene_modified = true;
                         }
                         if ui
                             .selectable_label(cur_motion == MotionType::Static, "Static")
@@ -119,6 +225,7 @@ impl HierarchyUiState {
                         {
                             physics.set_body_transform(eid, tr.translation, tr.rotation);
                             physics.switch_to_static(eid);
+                            self.scene_modified = true;
                         }
                     });
                     if ui.button("Apply Jolt Impulse (+Y)").clicked() {
@@ -133,45 +240,94 @@ impl HierarchyUiState {
                 }
             }
 
+            if scene.water_entity == Some(eid) {
+                if let Some(water) = scene.water.as_mut() {
+                    ui.separator();
+                    ui.label("Planar Water Component");
+                    let mut wc = false;
+                    wc |= ui
+                        .add(egui::Slider::new(&mut water.size, 8.0..=300.0).text("Size"))
+                        .changed();
+                    wc |= ui
+                        .add(egui::Slider::new(&mut water.wave_scale, 0.02..=2.0).text("Wave Scale"))
+                        .changed();
+                    wc |= ui
+                        .add(egui::Slider::new(&mut water.wave_speed, 0.0..=4.0).text("Wave Speed"))
+                        .changed();
+                    wc |= ui
+                        .add(egui::Slider::new(&mut water.distortion, 0.0..=0.25).text("Distortion"))
+                        .changed();
+                    if wc {
+                        self.scene_modified = true;
+                    }
+                }
+            }
+
             if let Some(inst) = scene.instances.iter_mut().find(|i| i.entity == eid) {
                 ui.separator();
                 ui.label("GPU Vertex Anim & MorphTo");
+                let mut ac = false;
                 ui.horizontal_wrapped(|ui| {
-                    ui.selectable_value(&mut inst.vertex_anim.mode, VertexAnimMode::None, "None");
-                    ui.selectable_value(&mut inst.vertex_anim.mode, VertexAnimMode::Wave, "Wave");
-                    ui.selectable_value(
-                        &mut inst.vertex_anim.mode,
-                        VertexAnimMode::Tornado,
-                        "Tornado",
-                    );
-                    ui.selectable_value(&mut inst.vertex_anim.mode, VertexAnimMode::Pulse, "Pulse");
-                    ui.selectable_value(
-                        &mut inst.vertex_anim.mode,
-                        VertexAnimMode::FlagFlutter,
-                        "Flag",
-                    );
-                    if inst.vertex_anim.morph_base_vertex >= 0 {
-                        ui.selectable_value(
+                    ac |= ui
+                        .selectable_value(&mut inst.vertex_anim.mode, VertexAnimMode::None, "None")
+                        .changed();
+                    ac |= ui
+                        .selectable_value(&mut inst.vertex_anim.mode, VertexAnimMode::Wave, "Wave")
+                        .changed();
+                    ac |= ui
+                        .selectable_value(
                             &mut inst.vertex_anim.mode,
-                            VertexAnimMode::MorphTarget,
-                            "MorphTo",
-                        );
+                            VertexAnimMode::Tornado,
+                            "Tornado",
+                        )
+                        .changed();
+                    ac |= ui
+                        .selectable_value(&mut inst.vertex_anim.mode, VertexAnimMode::Pulse, "Pulse")
+                        .changed();
+                    ac |= ui
+                        .selectable_value(
+                            &mut inst.vertex_anim.mode,
+                            VertexAnimMode::FlagFlutter,
+                            "Flag",
+                        )
+                        .changed();
+                    if inst.vertex_anim.morph_base_vertex >= 0 {
+                        ac |= ui
+                            .selectable_value(
+                                &mut inst.vertex_anim.mode,
+                                VertexAnimMode::MorphTarget,
+                                "MorphTo",
+                            )
+                            .changed();
                     }
                 });
                 if inst.vertex_anim.mode != VertexAnimMode::None {
-                    ui.add(egui::Slider::new(&mut inst.vertex_anim.speed, 0.0..=8.0).text("Speed"));
-                    ui.add(
-                        egui::Slider::new(&mut inst.vertex_anim.amplitude, 0.0..=1.5).text("Amp"),
-                    );
-                    ui.add(
-                        egui::Slider::new(&mut inst.vertex_anim.frequency, 0.2..=8.0).text("Freq"),
-                    );
+                    ac |= ui
+                        .add(egui::Slider::new(&mut inst.vertex_anim.speed, 0.0..=8.0).text("Speed"))
+                        .changed();
+                    ac |= ui
+                        .add(
+                            egui::Slider::new(&mut inst.vertex_anim.amplitude, 0.0..=1.5)
+                                .text("Amp"),
+                        )
+                        .changed();
+                    ac |= ui
+                        .add(
+                            egui::Slider::new(&mut inst.vertex_anim.frequency, 0.2..=8.0)
+                                .text("Freq"),
+                        )
+                        .changed();
                 }
                 if inst.vertex_anim.morph_base_vertex >= 0 {
-                    ui.add(
-                        egui::Slider::new(&mut inst.vertex_anim.morph_weight, 0.0..=1.0)
-                            .text("MorphTo Weight"),
-                    );
+                    ac |= ui
+                        .add(
+                            egui::Slider::new(&mut inst.vertex_anim.morph_weight, 0.0..=1.0)
+                                .text("MorphTo Weight"),
+                        )
+                        .changed();
+                }
+                if ac {
+                    self.scene_modified = true;
                 }
             }
 
@@ -231,6 +387,12 @@ impl HierarchyUiState {
                     net.set_entity_sync(slot_u32, mask, 20.0);
                 }
             }
+
+            if delete_selected {
+                scene.despawn_entity(eid);
+                self.selected_entity = scene.entities.keys().next();
+                self.scene_modified = true;
+            }
         }
 
         ui.separator();
@@ -265,6 +427,7 @@ impl HierarchyUiState {
                             doc.terrains.len()
                         );
                         self.pending_terrain_spawn = Some(doc);
+                        self.scene_modified = true;
                     }
                     Err(e) => self.terrain_status = format!("Parse Error: {e}"),
                 }
@@ -284,17 +447,22 @@ impl HierarchyUiState {
         }
 
         ui.separator();
-        ui.heading("Lights & Reflections");
+        ui.heading("Lighting");
         if let Some((_, sun)) = scene.lights.iter_mut().next() {
-            ui.add(egui::Slider::new(&mut sun.intensity, 0.0..=15.0).text("Sun Intensity"));
-            ui.add(egui::Slider::new(&mut sun.direction.x, -1.0..=1.0).text("Sun Dir X"));
-            ui.add(egui::Slider::new(&mut sun.direction.z, -1.0..=1.0).text("Sun Dir Z"));
+            let mut lc = false;
+            lc |= ui
+                .add(egui::Slider::new(&mut sun.intensity, 0.0..=15.0).text("Sun Intensity"))
+                .changed();
+            lc |= ui
+                .add(egui::Slider::new(&mut sun.direction.x, -1.0..=1.0).text("Sun Dir X"))
+                .changed();
+            lc |= ui
+                .add(egui::Slider::new(&mut sun.direction.z, -1.0..=1.0).text("Sun Dir Z"))
+                .changed();
             sun.direction = sun.direction.normalize_or_zero();
-        }
-        if let Some(water) = scene.water.as_mut() {
-            ui.checkbox(&mut water.enabled, "Planar Water Plane");
-            ui.add(egui::Slider::new(&mut water.height, -5.0..=5.0).text("Water Y"));
-            ui.add(egui::Slider::new(&mut water.wave_speed, 0.0..=4.0).text("Wave Speed"));
+            if lc {
+                self.scene_modified = true;
+            }
         }
 
         ui.separator();

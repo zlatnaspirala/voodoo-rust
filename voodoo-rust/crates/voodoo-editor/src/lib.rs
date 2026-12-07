@@ -7,6 +7,7 @@ pub mod egui_rhi;
 pub mod emscripten_input;
 pub mod input;
 pub mod platform;
+pub mod project;
 pub mod ui;
 
 pub fn run_desktop_or_web() {

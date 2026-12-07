@@ -65,6 +65,8 @@ glam = { workspace = true }
 bytemuck = { workspace = true }
 egui = { workspace = true }
 log = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
 
 [target.'cfg(not(target_os = "emscripten"))'.dependencies]
 voodoo-rhi-wgpu = { path = "../voodoo-rhi-wgpu" }

@@ -269,6 +269,7 @@ pub struct Scene {
     pub lights: SlotMap<LightId, LightData>,
     pub probes: SlotMap<ProbeId, ReflectionProbeData>,
     pub water: Option<WaterPlaneData>,
+    pub water_entity: Option<EntityId>,
     pub camera: CameraState,
     pub time_sec: f32,
     pub instances_dirty: bool,
@@ -289,7 +290,8 @@ impl Scene {
             instances: Vec::new(),
             lights: SlotMap::with_key(),
             probes: SlotMap::with_key(),
-            water: Some(WaterPlaneData::default()),
+            water: None,
+            water_entity: None,
             camera: CameraState::default(),
             time_sec: 0.0,
             instances_dirty: true,
@@ -312,6 +314,44 @@ impl Scene {
         self.transforms.insert(id, transform, parent);
         self.instances_dirty = true;
         id
+    }
+
+    pub fn spawn_water_plane(&mut self, data: WaterPlaneData) -> EntityId {
+        if let Some(eid) = self.water_entity {
+            if let Some(meta) = self.entities.get_mut(eid) {
+                meta.active = data.enabled;
+                if let Some(mut tr) = self.transforms.local(eid) {
+                    tr.translation.y = data.height;
+                    self.transforms.set_local(eid, tr);
+                }
+                self.water = Some(data);
+                return eid;
+            }
+        }
+        let eid = self.spawn_entity(
+            "PlanarWater",
+            Transform::from_position(Vec3::new(0.0, data.height, 0.0)),
+            None,
+        );
+        if let Some(meta) = self.entities.get_mut(eid) {
+            meta.active = data.enabled;
+        }
+        self.water_entity = Some(eid);
+        self.water = Some(data);
+        eid
+    }
+
+    pub fn ensure_water_plane(&mut self) -> EntityId {
+        if let Some(eid) = self.water_entity {
+            if self.entities.contains_key(eid) {
+                if self.water.is_none() {
+                    self.water = Some(WaterPlaneData::default());
+                }
+                return eid;
+            }
+        }
+        let data = self.water.unwrap_or_default();
+        self.spawn_water_plane(data)
     }
 
     pub fn attach_mesh(
@@ -360,6 +400,10 @@ impl Scene {
         self.transforms.remove(id);
         self.kinematic.remove_by_entity(id);
         self.instances.retain(|inst| inst.entity != id);
+        if self.water_entity == Some(id) {
+            self.water_entity = None;
+            self.water = None;
+        }
         self.instances_dirty = true;
     }
 
@@ -372,5 +416,13 @@ impl Scene {
     pub fn update_transforms(&mut self, dt: f32) {
         self.time_sec += dt;
         self.transforms.propagate();
+        if let (Some(eid), Some(water)) = (self.water_entity, self.water.as_mut()) {
+            if let Some(meta) = self.entities.get(eid) {
+                water.enabled = meta.active;
+            }
+            if let Some(tr) = self.transforms.local(eid) {
+                water.height = tr.translation.y;
+            }
+        }
     }
 }

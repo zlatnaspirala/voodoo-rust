@@ -14,6 +14,7 @@ use winit::{
 
 pub struct WinitAppRunner {
     title: String,
+    last_window_title: String,
     setup_fn: Option<Box<dyn FnOnce(&mut dyn RhiDevice) -> VoodooEditorApp>>,
     window: Option<Arc<Window>>,
     rhi: Option<WgpuRhiDevice>,
@@ -28,7 +29,7 @@ pub struct WinitAppRunner {
 
 impl Default for WinitAppRunner {
     fn default() -> Self {
-        Self::new("Voodoo Rust — Rust WebGPU", |rhi| {
+        Self::new("Voodoo Rust — Untitled (Unsaved)", |rhi| {
             VoodooEditorApp::new(rhi)
         })
     }
@@ -39,8 +40,10 @@ impl WinitAppRunner {
     where
         F: FnOnce(&mut dyn RhiDevice) -> VoodooEditorApp + 'static,
     {
+        let title_str = title.into();
         Self {
-            title: title.into(),
+            last_window_title: title_str.clone(),
+            title: title_str,
             setup_fn: Some(Box::new(setup)),
             window: None,
             rhi: None,
@@ -75,6 +78,27 @@ fn winit_keycode_str(code: KeyCode) -> Option<&'static str> {
     }
 }
 
+fn winit_to_egui_key(code: KeyCode) -> Option<egui::Key> {
+    match code {
+        KeyCode::ArrowDown => Some(egui::Key::ArrowDown),
+        KeyCode::ArrowLeft => Some(egui::Key::ArrowLeft),
+        KeyCode::ArrowRight => Some(egui::Key::ArrowRight),
+        KeyCode::ArrowUp => Some(egui::Key::ArrowUp),
+        KeyCode::Escape => Some(egui::Key::Escape),
+        KeyCode::Tab => Some(egui::Key::Tab),
+        KeyCode::Backspace => Some(egui::Key::Backspace),
+        KeyCode::Enter | KeyCode::NumpadEnter => Some(egui::Key::Enter),
+        KeyCode::Space => Some(egui::Key::Space),
+        KeyCode::Insert => Some(egui::Key::Insert),
+        KeyCode::Delete => Some(egui::Key::Delete),
+        KeyCode::Home => Some(egui::Key::Home),
+        KeyCode::End => Some(egui::Key::End),
+        KeyCode::PageUp => Some(egui::Key::PageUp),
+        KeyCode::PageDown => Some(egui::Key::PageDown),
+        _ => None,
+    }
+}
+
 impl ApplicationHandler for WinitAppRunner {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.window.is_some() {
@@ -91,6 +115,9 @@ impl ApplicationHandler for WinitAppRunner {
             Some(f) => f(&mut rhi),
             None => VoodooEditorApp::new(&mut rhi),
         };
+        let initial_title = app.window_title();
+        win.set_title(&initial_title);
+        self.last_window_title = initial_title;
         win.request_redraw();
         self.window = Some(win);
         self.rhi = Some(rhi);
@@ -112,11 +139,30 @@ impl ApplicationHandler for WinitAppRunner {
                 }
             }
             WindowEvent::KeyboardInput { event, .. } => {
+                let pressed = event.state == ElementState::Pressed;
                 if let PhysicalKey::Code(code) = event.physical_key {
+                    if let Some(egui_key) = winit_to_egui_key(code) {
+                        self.events.push(egui::Event::Key {
+                            key: egui_key,
+                            physical_key: None,
+                            pressed,
+                            repeat: event.repeat,
+                            modifiers: egui::Modifiers::default(),
+                        });
+                    }
+                    if pressed {
+                        if let Some(txt) = &event.text {
+                            let clean: String = txt.chars().filter(|c| !c.is_control()).collect();
+                            if !clean.is_empty() {
+                                self.events.push(egui::Event::Text(clean));
+                            }
+                        }
+                    }
                     if let Some(name) = winit_keycode_str(code) {
                         if let Some(app) = self.app.as_mut() {
-                            app.keys
-                                .set_code(name, event.state == ElementState::Pressed);
+                            if !pressed || !app.egui_ctx.wants_keyboard_input() {
+                                app.keys.set_code(name, pressed);
+                            }
                         }
                     }
                 }
@@ -126,9 +172,10 @@ impl ApplicationHandler for WinitAppRunner {
                 let delta = pos - self.cursor;
                 self.cursor = pos;
                 if let Some(app) = self.app.as_mut() {
-                    let look_active = self.orbit_dragging
+                    let look_active = (self.orbit_dragging
                         || (self.fps_left_dragging
-                            && app.camera_mode == CameraControlMode::FirstPerson);
+                            && app.camera_mode == CameraControlMode::FirstPerson))
+                        && !app.gizmo.is_dragging();
                     if look_active && app.camera_mode != CameraControlMode::Ortho2D {
                         app.camera_yaw -= delta.x * 0.005;
                         app.camera_pitch = (app.camera_pitch - delta.y * 0.005).clamp(-1.42, 1.42);
@@ -138,16 +185,16 @@ impl ApplicationHandler for WinitAppRunner {
             }
             WindowEvent::MouseInput { state, button, .. } => {
                 let pressed = state == ElementState::Pressed;
+                let ui_blocked = self
+                    .app
+                    .as_ref()
+                    .map(|a| a.is_pointer_over_ui())
+                    .unwrap_or(false);
                 if button == MouseButton::Right {
-                    self.orbit_dragging = pressed;
+                    self.orbit_dragging = pressed && !ui_blocked;
                 }
                 if button == MouseButton::Left {
-                    let wants_ptr = self
-                        .app
-                        .as_ref()
-                        .map(|a| a.egui_ctx.wants_pointer_input())
-                        .unwrap_or(false);
-                    self.fps_left_dragging = pressed && !wants_ptr;
+                    self.fps_left_dragging = pressed && !ui_blocked;
                 }
                 let btn = match button {
                     MouseButton::Left => Some(egui::PointerButton::Primary),
@@ -168,6 +215,11 @@ impl ApplicationHandler for WinitAppRunner {
                 let pos = egui::pos2(touch.location.x as f32, touch.location.y as f32);
                 let delta = pos - self.cursor;
                 self.cursor = pos;
+                let ui_blocked = self
+                    .app
+                    .as_ref()
+                    .map(|a| a.is_pointer_over_ui())
+                    .unwrap_or(false);
                 match touch.phase {
                     TouchPhase::Started => {
                         if self.active_touch_id.is_none() {
@@ -180,15 +232,17 @@ impl ApplicationHandler for WinitAppRunner {
                                 modifiers: egui::Modifiers::default(),
                             });
                         } else {
-                            self.orbit_dragging = true;
+                            self.orbit_dragging = !ui_blocked;
                         }
                     }
                     TouchPhase::Moved => {
                         if self.orbit_dragging {
                             if let Some(app) = self.app.as_mut() {
-                                app.camera_yaw -= delta.x * 0.005;
-                                app.camera_pitch =
-                                    (app.camera_pitch - delta.y * 0.005).clamp(-1.4, 1.4);
+                                if !app.gizmo.is_dragging() {
+                                    app.camera_yaw -= delta.x * 0.005;
+                                    app.camera_pitch =
+                                        (app.camera_pitch - delta.y * 0.005).clamp(-1.4, 1.4);
+                                }
                             }
                         } else if self.active_touch_id == Some(touch.id) {
                             self.events.push(egui::Event::PointerMoved(pos));
@@ -209,15 +263,23 @@ impl ApplicationHandler for WinitAppRunner {
                 }
             }
             WindowEvent::MouseWheel { delta, .. } => {
-                let dy = match delta {
-                    MouseScrollDelta::LineDelta(_, y) => y * 1.2,
-                    MouseScrollDelta::PixelDelta(p) => p.y as f32 * 0.02,
+                let (dx, dy) = match delta {
+                    MouseScrollDelta::LineDelta(x, y) => (x, y),
+                    MouseScrollDelta::PixelDelta(p) => (p.x as f32 * 0.02, p.y as f32 * 0.02),
                 };
+                self.events.push(egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Line,
+                    delta: egui::vec2(dx, dy),
+                    modifiers: egui::Modifiers::default(),
+                });
+                let zoom_delta = dy * 1.2;
                 if let Some(app) = self.app.as_mut() {
-                    if app.camera_mode == CameraControlMode::Ortho2D {
-                        app.ortho_height = (app.ortho_height - dy).clamp(4.0, 40.0);
-                    } else {
-                        app.camera_dist = (app.camera_dist - dy).clamp(3.0, 60.0);
+                    if !app.is_pointer_over_ui() {
+                        if app.camera_mode == CameraControlMode::Ortho2D {
+                            app.ortho_height = (app.ortho_height - zoom_delta).clamp(4.0, 40.0);
+                        } else {
+                            app.camera_dist = (app.camera_dist - zoom_delta).clamp(3.0, 60.0);
+                        }
                     }
                 }
             }
@@ -239,6 +301,11 @@ impl ApplicationHandler for WinitAppRunner {
                             ..Default::default()
                         };
                         app.update_and_render(rhi, dt, raw);
+                        let next_title = app.window_title();
+                        if next_title != self.last_window_title {
+                            win.set_title(&next_title);
+                            self.last_window_title = next_title;
+                        }
                     }
                     win.request_redraw();
                 }

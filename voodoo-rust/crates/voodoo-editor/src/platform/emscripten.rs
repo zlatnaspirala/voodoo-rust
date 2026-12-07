@@ -35,8 +35,9 @@ extern "C" fn on_mouse_move(
     let pos = egui::pos2(e.target_x as f32, e.target_y as f32);
     let delta = pos - state.cursor;
     state.cursor = pos;
-    let look_active = state.orbit_dragging
-        || (state.fps_left_dragging && state.app.camera_mode == CameraControlMode::FirstPerson);
+    let look_active = (state.orbit_dragging
+        || (state.fps_left_dragging && state.app.camera_mode == CameraControlMode::FirstPerson))
+        && !state.app.gizmo.is_dragging();
     if look_active && state.app.camera_mode != CameraControlMode::Ortho2D {
         state.app.camera_yaw -= delta.x * 0.005;
         state.app.camera_pitch = (state.app.camera_pitch - delta.y * 0.005).clamp(-1.42, 1.42);
@@ -53,11 +54,12 @@ extern "C" fn on_mouse_button(
     let state = unsafe { &mut *(arg as *mut EmState) };
     let e = unsafe { &*ev };
     let pressed = event_type == 5;
+    let ui_blocked = state.app.is_pointer_over_ui();
     if e.button == 2 {
-        state.orbit_dragging = pressed;
+        state.orbit_dragging = pressed && !ui_blocked;
     }
     if e.button == 0 {
-        state.fps_left_dragging = pressed && !state.app.egui_ctx.wants_pointer_input();
+        state.fps_left_dragging = pressed && !ui_blocked;
     }
     let btn = match e.button {
         0 => Some(egui::PointerButton::Primary),
@@ -84,10 +86,17 @@ extern "C" fn on_wheel(
     let state = unsafe { &mut *(arg as *mut EmState) };
     let e = unsafe { &*ev };
     let dy = -(e.delta_y as f32) * 0.02;
-    if state.app.camera_mode == CameraControlMode::Ortho2D {
-        state.app.ortho_height = (state.app.ortho_height - dy).clamp(4.0, 40.0);
-    } else {
-        state.app.camera_dist = (state.app.camera_dist - dy).clamp(3.0, 60.0);
+    state.events.push(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Line,
+        delta: egui::vec2(0.0, dy),
+        modifiers: egui::Modifiers::default(),
+    });
+    if !state.app.is_pointer_over_ui() {
+        if state.app.camera_mode == CameraControlMode::Ortho2D {
+            state.app.ortho_height = (state.app.ortho_height - dy).clamp(4.0, 40.0);
+        } else {
+            state.app.camera_dist = (state.app.camera_dist - dy).clamp(3.0, 60.0);
+        }
     }
     0
 }
@@ -95,7 +104,9 @@ extern "C" fn on_wheel(
 fn handle_key(state: &mut EmState, ev: *const EmscriptenKeyboardEvent, pressed: bool) -> c_int {
     let e = unsafe { &*ev };
     let code = unsafe { CStr::from_ptr(e.code.as_ptr()) }.to_string_lossy();
-    state.app.keys.set_code(&code, pressed);
+    if !pressed || !state.app.egui_ctx.wants_keyboard_input() {
+        state.app.keys.set_code(&code, pressed);
+    }
     if matches!(
         code.as_ref(),
         "Space" | "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight"
