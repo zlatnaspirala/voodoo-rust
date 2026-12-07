@@ -12,7 +12,7 @@ use crate::ui::node_canvas::{GraphEditorTab, NodeCanvasState};
 use crate::ui::viewport::draw_render_debugger;
 use glam::{EulerRot, Mat4, Quat, Vec3};
 use voodoo_core::{
-    Aabb, EntityId, KinematicCollider, KinematicRole, LightData, LightKind, MeshId,
+    Aabb, EntityId, KinematicCollider, KinematicRole, LightData, LightId, LightKind, MeshId, ProbeId,
     ProjectionMode, ReflectionProbeData, Scene, Transform, VertexAnimMode, WaterPlaneData,
 };
 use voodoo_gltf::{
@@ -1757,6 +1757,8 @@ pub struct VoodooEditorApp {
     pending_asset_action: AssetsPanelAction,
     pub on_start_dispatched: bool,
     script_runtime_baseline: Option<Vec<EntityId>>,
+    script_runtime_light_baseline: Option<Vec<LightId>>,
+    script_runtime_probe_baseline: Option<Vec<ProbeId>>,
     pointer_pos: Option<egui::Pos2>,
     last_hovered: Option<(EntityId, usize, Vec3, f32)>,
     pub pending_new_project: bool,
@@ -1970,6 +1972,8 @@ impl VoodooEditorApp {
             pending_asset_action: AssetsPanelAction::None,
             on_start_dispatched: false,
             script_runtime_baseline: None,
+            script_runtime_light_baseline: None,
+            script_runtime_probe_baseline: None,
             pointer_pos: None,
             last_hovered: None,
             pending_new_project: false,
@@ -3077,6 +3081,8 @@ impl VoodooEditorApp {
         if self.node_canvas.play_requested {
             self.node_canvas.play_requested = false;
             self.script_runtime_baseline = Some(self.scene.entities.keys().collect());
+            self.script_runtime_light_baseline = Some(self.scene.lights.keys().collect());
+            self.script_runtime_probe_baseline = Some(self.scene.probes.keys().collect());
             self.script_vm = ScriptVm::new();
             self.on_start_dispatched = false;
             self.node_canvas.script_running = true;
@@ -3098,8 +3104,22 @@ impl VoodooEditorApp {
                 self.imported_animations.retain(|(_, entities)| {
                     entities.iter().any(|entity| self.scene.entities.contains_key(*entity))
                 });
-                self.scene.update_transforms(0.0);
             }
+            if let Some(baseline) = self.script_runtime_light_baseline.take() {
+                let baseline: std::collections::HashSet<LightId> = baseline.into_iter().collect();
+                let spawned: Vec<LightId> = self.scene.lights.keys()
+                    .filter(|light| !baseline.contains(light))
+                    .collect();
+                for light in spawned { self.scene.lights.remove(light); }
+            }
+            if let Some(baseline) = self.script_runtime_probe_baseline.take() {
+                let baseline: std::collections::HashSet<ProbeId> = baseline.into_iter().collect();
+                let spawned: Vec<ProbeId> = self.scene.probes.keys()
+                    .filter(|probe| !baseline.contains(probe))
+                    .collect();
+                for probe in spawned { self.scene.probes.remove(probe); }
+            }
+            self.scene.update_transforms(0.0);
             self.node_canvas.script_status = "VM stopped — runtime objects removed".into();
         }
         let mut primary_clicked = false;
