@@ -609,10 +609,15 @@ impl RhiDevice for WgpuRhiDevice {
     }
 
     fn create_shader_wgsl(&mut self, label: &str, wgsl: &str) -> Result<ShaderHandle, RhiError> {
+        self.device.push_error_scope(wgpu::ErrorFilter::Validation);
         let module = self.device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some(label),
             source: wgpu::ShaderSource::Wgsl(wgsl.into()),
         });
+        if let Some(err) = pollster::block_on(self.device.pop_error_scope()) {
+            log::warn!("WGSL shader '{label}' validation failed: {err}");
+            return Err(RhiError::ShaderCompile(err.to_string()));
+        }
         Ok(self.resources.write().unwrap().shaders.insert(Arc::new(module)))
     }
 

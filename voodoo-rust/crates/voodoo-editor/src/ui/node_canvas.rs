@@ -287,7 +287,7 @@ impl NodeCanvasState {
         while x < rect.right() {
             painter.line_segment(
                 [Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())],
-                Stroke::new(1.0, Color32::from_rgb(28, 32, 42)),
+                Stroke::new(1.0_f32, Color32::from_rgb(28, 32, 42)),
             );
             x += step;
         }
@@ -295,7 +295,7 @@ impl NodeCanvasState {
         while y < rect.bottom() {
             painter.line_segment(
                 [Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)],
-                Stroke::new(1.0, Color32::from_rgb(28, 32, 42)),
+                Stroke::new(1.0_f32, Color32::from_rgb(28, 32, 42)),
             );
             y += step;
         }
@@ -385,7 +385,7 @@ fn draw_graph_nodes<K>(
             [p0, p1, p2, p3],
             false,
             Color32::TRANSPARENT,
-            Stroke::new(2.2, color),
+            Stroke::new(2.2_f32, color),
         ));
     }
 
@@ -425,7 +425,7 @@ fn draw_graph_nodes<K>(
         painter.rect_stroke(
             node_rect,
             6.0,
-            Stroke::new(1.2, Color32::from_rgb(70, 82, 108)),
+            Stroke::new(1.2_f32, Color32::from_rgb(70, 82, 108)),
         );
         painter.rect_filled(header_rect, 6.0, Color32::from_rgb(44, 62, 92));
         painter.text(
