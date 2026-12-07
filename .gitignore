@@ -6,3 +6,9 @@ coverage/
 *.log
 .env*
 !.env.example
+
+voodoo-rust/target/release/
+voodoo-rust/target/debug/
+voodoo-rust/target/debug/incremental/
+.cargo-lock
+.rmeta files
