@@ -526,7 +526,7 @@ fn draw_graph_nodes<K>(
             node_rect,
             6.0,
             Stroke::new(
-                if is_selected { 2.2 } else { 1.2 },
+                if is_selected { 2.2_f32 } else { 1.2_f32 },
                 if is_selected { Color32::from_rgb(80, 220, 160) } else { border_color },
             ),
         );
