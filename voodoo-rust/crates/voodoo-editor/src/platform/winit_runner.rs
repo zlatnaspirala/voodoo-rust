@@ -99,8 +99,56 @@ fn winit_to_egui_key(code: KeyCode) -> Option<egui::Key> {
         KeyCode::PageDown => Some(egui::Key::PageDown),
         KeyCode::KeyZ => Some(egui::Key::Z),
         KeyCode::KeyY => Some(egui::Key::Y),
+        KeyCode::KeyV => Some(egui::Key::V),
         _ => None,
     }
+}
+
+#[cfg(target_os = "windows")]
+fn read_clipboard_text() -> Option<String> {
+    use std::{ffi::c_void, slice};
+
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn OpenClipboard(owner: *mut c_void) -> i32;
+        fn CloseClipboard() -> i32;
+        fn GetClipboardData(format: u32) -> *mut c_void;
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GlobalLock(memory: *mut c_void) -> *mut c_void;
+        fn GlobalUnlock(memory: *mut c_void) -> i32;
+        fn GlobalSize(memory: *mut c_void) -> usize;
+    }
+
+    unsafe {
+        if OpenClipboard(std::ptr::null_mut()) == 0 {
+            return None;
+        }
+        let result = (|| {
+            let memory = GetClipboardData(13); // CF_UNICODETEXT
+            if memory.is_null() {
+                return None;
+            }
+            let ptr = GlobalLock(memory) as *const u16;
+            if ptr.is_null() {
+                return None;
+            }
+            let len = GlobalSize(memory) / std::mem::size_of::<u16>();
+            let wide = slice::from_raw_parts(ptr, len);
+            let text_len = wide.iter().position(|&ch| ch == 0).unwrap_or(len);
+            let text = String::from_utf16_lossy(&wide[..text_len]);
+            GlobalUnlock(memory);
+            Some(text)
+        })();
+        CloseClipboard();
+        result
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn read_clipboard_text() -> Option<String> {
+    None
 }
 
 impl ApplicationHandler for WinitAppRunner {
@@ -155,6 +203,11 @@ impl ApplicationHandler for WinitAppRunner {
             WindowEvent::KeyboardInput { event, .. } => {
                 let pressed = event.state == ElementState::Pressed;
                 let mods = self.egui_modifiers;
+                if pressed && mods.command && event.physical_key == PhysicalKey::Code(KeyCode::KeyV) {
+                    if let Some(text) = read_clipboard_text() {
+                        self.events.push(egui::Event::Paste(text));
+                    }
+                }
                 if let PhysicalKey::Code(code) = event.physical_key {
                     if let Some(egui_key) = winit_to_egui_key(code) {
                         self.events.push(egui::Event::Key {
@@ -165,7 +218,7 @@ impl ApplicationHandler for WinitAppRunner {
                             modifiers: mods,
                         });
                     }
-                    if pressed {
+                    if pressed && !mods.command && !mods.ctrl {
                         if let Some(txt) = &event.text {
                             let clean: String = txt.chars().filter(|c| !c.is_control()).collect();
                             if !clean.is_empty() {

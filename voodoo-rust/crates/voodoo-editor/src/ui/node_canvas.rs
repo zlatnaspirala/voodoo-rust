@@ -330,6 +330,7 @@ impl NodeCanvasState {
                     &mut self.shader_graph,
                     &mut self.pending_output_pin,
                     &mut self.selected_node,
+                    |kind| shader_node_color(*kind),
                 );
                 if dirty {
                     self.recompile_shader();
@@ -347,6 +348,7 @@ impl NodeCanvasState {
                     &mut self.script_graph,
                     &mut self.pending_output_pin,
                     &mut self.selected_node,
+                    |kind| script_node_color(*kind),
                 );
                 if dirty {
                     self.recompile_script();
@@ -397,6 +399,32 @@ fn pin_y(top_y: f32, pin_idx: usize) -> f32 {
     top_y + HEADER_H + 14.0 + pin_idx as f32 * ROW_H
 }
 
+fn script_node_color(kind: ScriptNodeKind) -> Color32 {
+    match script_node_category(kind) {
+        ScriptNodeCategory::Events => Color32::from_rgb(255, 82, 92),
+        ScriptNodeCategory::SceneAndAssets => Color32::from_rgb(75, 160, 255),
+        ScriptNodeCategory::Transform => Color32::from_rgb(255, 165, 72),
+        ScriptNodeCategory::MathAndVector => Color32::from_rgb(210, 90, 255),
+        ScriptNodeCategory::Flow => Color32::from_rgb(255, 210, 70),
+        ScriptNodeCategory::VertexAnimAndPhysics => Color32::from_rgb(70, 225, 125),
+        ScriptNodeCategory::RenderAndNet => Color32::from_rgb(65, 210, 220),
+        ScriptNodeCategory::All => Color32::from_rgb(150, 160, 180),
+    }
+}
+
+fn shader_node_color(kind: ShaderNodeKind) -> Color32 {
+    match kind {
+        ShaderNodeKind::ConstFloat | ShaderNodeKind::ConstVec3 | ShaderNodeKind::Time => {
+            Color32::from_rgb(255, 82, 92)
+        }
+        ShaderNodeKind::Add | ShaderNodeKind::Sub | ShaderNodeKind::Mul
+        | ShaderNodeKind::Sin | ShaderNodeKind::Cos | ShaderNodeKind::Mix
+        | ShaderNodeKind::Clamp | ShaderNodeKind::Smoothstep => Color32::from_rgb(210, 90, 255),
+        ShaderNodeKind::PbrOutput => Color32::from_rgb(70, 225, 125),
+        _ => Color32::from_rgb(65, 190, 220),
+    }
+}
+
 fn draw_graph_nodes<K>(
     ui: &mut egui::Ui,
     painter: &egui::Painter,
@@ -405,6 +433,7 @@ fn draw_graph_nodes<K>(
     graph: &mut NodeGraph<K>,
     pending_output_pin: &mut Option<(NodeId, usize)>,
     selected_node: &mut Option<NodeId>,
+    node_color: impl Fn(&K) -> Color32,
 ) -> (bool, bool) {
     let origin = canvas_rect.left_top().to_vec2() + pan;
     let mut graph_dirty = false;
@@ -480,6 +509,17 @@ fn draw_graph_nodes<K>(
             }
         }
 
+        let category_color = node_color(&node.kind);
+        let header_color = Color32::from_rgb(
+            (category_color.r() as f32 * 0.34 + 24.0) as u8,
+            (category_color.g() as f32 * 0.34 + 28.0) as u8,
+            (category_color.b() as f32 * 0.34 + 38.0) as u8,
+        );
+        let border_color = Color32::from_rgb(
+            (category_color.r() as f32 * 0.58) as u8,
+            (category_color.g() as f32 * 0.58) as u8,
+            (category_color.b() as f32 * 0.58) as u8,
+        );
         painter.rect_filled(node_rect, 6.0, Color32::from_rgb(31, 36, 48));
         let is_selected = *selected_node == Some(node.id);
         painter.rect_stroke(
@@ -487,10 +527,15 @@ fn draw_graph_nodes<K>(
             6.0,
             Stroke::new(
                 if is_selected { 2.2 } else { 1.2 },
-                if is_selected { Color32::from_rgb(80, 220, 160) } else { Color32::from_rgb(70, 82, 108) },
+                if is_selected { Color32::from_rgb(80, 220, 160) } else { border_color },
             ),
         );
-        painter.rect_filled(header_rect, 6.0, Color32::from_rgb(44, 62, 92));
+        painter.rect_filled(header_rect, 6.0, header_color);
+        painter.rect_filled(
+            Rect::from_min_size(top_left, Vec2::new(4.0, HEADER_H)),
+            2.0,
+            category_color,
+        );
         painter.circle_filled(
             Pos2::new(top_left.x + 11.0, top_left.y + HEADER_H * 0.5),
             4.0,
