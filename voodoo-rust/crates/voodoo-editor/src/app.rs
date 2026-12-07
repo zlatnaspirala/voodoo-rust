@@ -1756,6 +1756,7 @@ pub struct VoodooEditorApp {
     pending_build_package: bool,
     pending_asset_action: AssetsPanelAction,
     pub on_start_dispatched: bool,
+    script_runtime_baseline: Option<Vec<EntityId>>,
     pointer_pos: Option<egui::Pos2>,
     last_hovered: Option<(EntityId, usize, Vec3, f32)>,
     pub pending_new_project: bool,
@@ -1968,6 +1969,7 @@ impl VoodooEditorApp {
             pending_build_package: false,
             pending_asset_action: AssetsPanelAction::None,
             on_start_dispatched: false,
+            script_runtime_baseline: None,
             pointer_pos: None,
             last_hovered: None,
             pending_new_project: false,
@@ -3071,6 +3073,35 @@ impl VoodooEditorApp {
             }
         });
         self.hud_hook = hud_hook;
+
+        if self.node_canvas.play_requested {
+            self.node_canvas.play_requested = false;
+            self.script_runtime_baseline = Some(self.scene.entities.keys().collect());
+            self.script_vm = ScriptVm::new();
+            self.on_start_dispatched = false;
+            self.node_canvas.script_running = true;
+            self.node_canvas.script_status = "VM running".into();
+        }
+        if self.node_canvas.stop_requested {
+            self.node_canvas.stop_requested = false;
+            self.node_canvas.script_running = false;
+            self.script_vm = ScriptVm::new();
+            self.on_start_dispatched = false;
+            if let Some(baseline) = self.script_runtime_baseline.take() {
+                let baseline: std::collections::HashSet<EntityId> = baseline.into_iter().collect();
+                let spawned: Vec<EntityId> = self.scene.entities.keys()
+                    .filter(|entity| !baseline.contains(entity))
+                    .collect();
+                for entity in spawned {
+                    self.scene.despawn_entity(entity);
+                }
+                self.imported_animations.retain(|(_, entities)| {
+                    entities.iter().any(|entity| self.scene.entities.contains_key(*entity))
+                });
+                self.scene.update_transforms(0.0);
+            }
+            self.node_canvas.script_status = "VM stopped — runtime objects removed".into();
+        }
         let mut primary_clicked = false;
         for event in pointer_events {
             match event {
