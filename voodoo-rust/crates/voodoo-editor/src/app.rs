@@ -1913,15 +1913,15 @@ impl VoodooEditorApp {
     }
 
     fn poll_dedicated_server(&mut self) {
-        if let Some(child) = self.dedicated_server.as_mut() {
-            match child.try_wait() {
-                Ok(Some(status)) => {
-                    self.dedicated_server_status = format!("Dedicated server exited ({status})");
-                    self.dedicated_server = None;
-                }
-                Ok(None) => self.dedicated_server_status = "Dedicated server running · ws://127.0.0.1:9090/ws".into(),
-                Err(e) => self.dedicated_server_status = format!("Server process check failed: {e}"),
+        let result = self.dedicated_server.as_mut().map(Child::try_wait);
+        match result {
+            Some(Ok(Some(status))) => {
+                self.dedicated_server_status = format!("Dedicated server exited ({status})");
+                self.dedicated_server = None;
             }
+            Some(Ok(None)) => self.dedicated_server_status = "Dedicated server running · ws://127.0.0.1:9090/ws".into(),
+            Some(Err(e)) => self.dedicated_server_status = format!("Server process check failed: {e}"),
+            None => {}
         }
     }
 
