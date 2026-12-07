@@ -1,4 +1,4 @@
-@group(0) @binding(0) var depth_tex: texture_2d<f32>;
+@group(0) @binding(0) var depth_tex: texture_depth_2d;
 @group(0) @binding(1) var<storage, read_write> depth_bounds: array<atomic<u32>, 2>;
 
 var<workgroup> wg_min: atomic<u32>;
@@ -17,7 +17,7 @@ fn cs_sdsm_bounds(
 
     let dims = textureDimensions(depth_tex, 0);
     if (gid.x < dims.x && gid.y < dims.y) {
-        let d = textureLoad(depth_tex, gid.xy, 0).x;
+        let d = textureLoad(depth_tex, gid.xy, 0);
         if (d < 0.9999 && d > 0.0001) {
             let bits = bitcast<u32>(d);
             atomicMin(&wg_min, bits);

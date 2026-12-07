@@ -16,7 +16,7 @@ struct GpuProbe {
 
 @group(0) @binding(0) var<uniform> cam: CameraUniforms;
 @group(0) @binding(1) var<storage, read> probes: array<GpuProbe>;
-@group(0) @binding(2) var depth_tex: texture_2d<f32>;
+@group(0) @binding(2) var depth_tex: texture_depth_2d;
 @group(0) @binding(3) var hiz_tex: texture_2d<f32>;
 @group(0) @binding(4) var normal_rough_tex: texture_2d<f32>;
 @group(0) @binding(5) var motion_tex: texture_2d<f32>;
@@ -71,7 +71,7 @@ fn cs_ssr_hiz(@builtin(global_invocation_id) gid: vec3<u32>) {
     let coord = vec2<i32>(gid.xy);
     let uv = (vec2<f32>(gid.xy) + 0.5) / vec2<f32>(dims);
     let hdr = textureLoad(scene_hdr, coord, 0).rgb;
-    let depth = textureLoad(depth_tex, coord, 0).x;
+    let depth = textureLoad(depth_tex, coord, 0);
 
     if (depth >= 0.9999) {
         textureStore(ssr_out, coord, vec4<f32>(hdr, 1.0));
@@ -99,7 +99,7 @@ fn cs_ssr_hiz(@builtin(global_invocation_id) gid: vec3<u32>) {
             let r_uv = ndc.xy * vec2<f32>(0.5, -0.5) + 0.5;
             if (r_uv.x < 0.0 || r_uv.x > 1.0 || r_uv.y < 0.0 || r_uv.y > 1.0) { break; }
             let sc = clamp(vec2<i32>(r_uv * vec2<f32>(dims)), vec2<i32>(0), vec2<i32>(dims) - 1);
-            let scene_d = textureLoad(depth_tex, sc, 0).x;
+            let scene_d = textureLoad(depth_tex, sc, 0);
             let diff = ndc.z - scene_d;
             if (diff > 0.0 && diff < 0.012) {
                 ssr_col = textureLoad(scene_hdr, sc, 0).rgb;

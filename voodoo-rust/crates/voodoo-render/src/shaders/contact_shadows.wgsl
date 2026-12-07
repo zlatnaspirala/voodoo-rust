@@ -22,7 +22,7 @@ struct ShadowUniforms {
 
 @group(0) @binding(0) var<uniform> cam: CameraUniforms;
 @group(0) @binding(1) var<uniform> shadow_u: ShadowUniforms;
-@group(0) @binding(2) var depth_tex: texture_2d<f32>;
+@group(0) @binding(2) var depth_tex: texture_depth_2d;
 @group(0) @binding(3) var contact_out: texture_storage_2d<r32float, write>;
 
 fn reconstruct_world(uv: vec2<f32>, depth: f32) -> vec3<f32> {
@@ -42,7 +42,7 @@ fn cs_contact_shadows(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let uv = (vec2<f32>(gid.xy) + 0.5) / vec2<f32>(dims);
-    let depth = textureLoad(depth_tex, gid.xy, 0).x;
+    let depth = textureLoad(depth_tex, gid.xy, 0);
     if (depth >= 0.9999) {
         textureStore(contact_out, gid.xy, vec4<f32>(1.0, 0.0, 0.0, 0.0));
         return;
@@ -69,7 +69,7 @@ fn cs_contact_shadows(@builtin(global_invocation_id) gid: vec3<u32>) {
             break;
         }
         let s_coord = clamp(vec2<i32>(s_uv * vec2<f32>(dims)), vec2<i32>(0), vec2<i32>(dims) - 1);
-        let scene_d = textureLoad(depth_tex, s_coord, 0).x;
+        let scene_d = textureLoad(depth_tex, s_coord, 0);
         let delta = ndc.z - scene_d;
         if (delta > 0.00015 && delta < 0.015) {
             occlusion = 0.0;
