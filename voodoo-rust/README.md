@@ -1,9 +1,10 @@
 # Voodoo Rust
-> version 0.1 beta wip
+> version 0.2 beta wip
 
 <p align="center">
   <img src="assets/Voodoo Rust Skull Emblem.png" alt="Voodoo Rust logo" width="612" />
 </p>
+> Icon generated with chatgpt
 
 
 High-performance 3D scene graph, GPU-driven WebGPU renderer, Jolt Physics simulation, WebRTC multiplayer, and pure-Rust canvas shader/visual scripting editor — written in idiomatic Rust (crate prefix `voodoo-*`, general project name **Voodoo Rust**) and compiled natively, to the browser via **Emscripten (`wasm32-unknown-emscripten` + `emdawnwebgpu`)**, and adaptable to **Android (Vulkan)**.
