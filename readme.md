@@ -3,7 +3,7 @@
 > version 0.1
 
 <p align="center">
-  <img src="assets/Voodoo Rust Skull Emblem.png" alt="Voodoo Rust logo" width="612" />
+  <img src="voodoo-rust/assets/Voodoo Rust Skull Emblem.png" alt="Voodoo Rust logo" width="612" />
 </p>
 > Icon created by chatgpt
 
