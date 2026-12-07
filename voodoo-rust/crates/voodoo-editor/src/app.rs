@@ -1888,7 +1888,7 @@ impl VoodooEditorApp {
     fn start_dedicated_server(&mut self) {
         if self.dedicated_server.is_some() { return; }
         #[cfg(target_arch = "wasm32")]
-        { self.dedicated_server_status = "Dedicated server requires the desktop editor".into(); return; }
+        { self.dedicated_server_status = "WebRTC signaling service requires the desktop editor".into(); return; }
         #[cfg(not(target_arch = "wasm32"))]
         {
             let workspace = package_workspace_root();
@@ -1897,7 +1897,7 @@ impl VoodooEditorApp {
             {
                 Ok(child) => {
                     self.dedicated_server = Some(child);
-                    self.dedicated_server_status = "Starting WebRTC signaling server on port 9090…".into();
+                    self.dedicated_server_status = "Starting WebRTC signaling service on port 9090…".into();
                 }
                 Err(e) => self.dedicated_server_status = format!("Could not start dedicated server: {e}"),
             }
@@ -1908,7 +1908,7 @@ impl VoodooEditorApp {
         if let Some(mut child) = self.dedicated_server.take() {
             let _ = child.kill();
             let _ = child.wait();
-            self.dedicated_server_status = "Dedicated server stopped".into();
+            self.dedicated_server_status = "WebRTC signaling service stopped".into();
         }
     }
 
@@ -1916,10 +1916,10 @@ impl VoodooEditorApp {
         let result = self.dedicated_server.as_mut().map(Child::try_wait);
         match result {
             Some(Ok(Some(status))) => {
-                self.dedicated_server_status = format!("Dedicated server exited ({status})");
+                self.dedicated_server_status = format!("WebRTC signaling service exited ({status})");
                 self.dedicated_server = None;
             }
-            Some(Ok(None)) => self.dedicated_server_status = "Dedicated server running · ws://127.0.0.1:9090/ws".into(),
+            Some(Ok(None)) => self.dedicated_server_status = "WebRTC signaling service running · ws://127.0.0.1:9090/ws".into(),
             Some(Err(e)) => self.dedicated_server_status = format!("Server process check failed: {e}"),
             None => {}
         }
@@ -2646,11 +2646,11 @@ impl VoodooEditorApp {
 
                     ui.menu_button("Gameplay", |ui| {
                         ui.menu_button("Server", |ui| {
-                            if ui.add_enabled(self.dedicated_server.is_none(), egui::Button::new("▶ Run Dedicated Server")).clicked() {
+                            if ui.add_enabled(self.dedicated_server.is_none(), egui::Button::new("▶ Run WebRTC Signaling Service")).clicked() {
                                 self.start_dedicated_server();
                                 ui.close_menu();
                             }
-                            if ui.add_enabled(self.dedicated_server.is_some(), egui::Button::new("■ Stop Dedicated Server")).clicked() {
+                            if ui.add_enabled(self.dedicated_server.is_some(), egui::Button::new("■ Stop WebRTC Signaling Service")).clicked() {
                                 self.stop_dedicated_server();
                                 ui.close_menu();
                             }
