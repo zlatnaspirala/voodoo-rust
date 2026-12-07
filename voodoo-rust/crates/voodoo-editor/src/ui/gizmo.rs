@@ -84,6 +84,17 @@ impl GizmoState {
             return false;
         }
 
+        // Keep transform handles below all editor windows/popups. The gizmo must never
+        // draw over modal dialogs or steal pointer interaction from editor UI.
+        if ctx.memory(|memory| memory.any_popup_open()) {
+            self.hovered_axis = None;
+            if !ctx.input(|i| i.pointer.primary_down()) {
+                self.active_axis = None;
+                self.last_pointer_pos = None;
+            }
+            return false;
+        }
+
         let Some(eid) = selected else {
             self.hovered_axis = None;
             self.active_axis = None;
@@ -142,7 +153,7 @@ impl GizmoState {
 
         let painter = ctx
             .layer_painter(egui::LayerId::new(
-                egui::Order::Middle,
+                egui::Order::Background,
                 egui::Id::new("voodoo_transform_gizmo"),
             ))
             .with_clip_rect(viewport_rect);
