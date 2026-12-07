@@ -1,6 +1,6 @@
 use crate::assets::{AssetKind, AssetRegistry};
 use egui::{Color32, RichText, Stroke};
-use voodoo_gltf::{import_blocking_volumes_json, load_glb_bytes};
+use voodoo_gltf::{import_blocking_volumes_json, load_glb_bytes, load_obj_bytes};
 
 #[derive(Debug, Clone)]
 pub enum AssetsPanelAction {
@@ -105,7 +105,10 @@ impl AssetsPanelState {
                         ui.horizontal_wrapped(|ui| {
                             let kind_col = match preview.kind {
                                 AssetKind::ModelGlb => Color32::from_rgb(105, 195, 255),
+                                AssetKind::ModelObj => Color32::from_rgb(245, 195, 95),
+                                AssetKind::ModelPly => Color32::from_rgb(215, 150, 255),
                                 AssetKind::TerrainJson => Color32::from_rgb(120, 225, 145),
+                                AssetKind::Texture => Color32::from_rgb(245, 140, 175),
                                 AssetKind::Other => Color32::from_rgb(200, 200, 210),
                             };
                             ui.colored_label(
@@ -148,22 +151,24 @@ impl AssetsPanelState {
                             }
                         }
 
-                        ui.separator();
-                        ui.horizontal_wrapped(|ui| {
-                            if preview.kind != AssetKind::Other
-                                && ui.button("Spawn in Scene").clicked()
-                            {
-                                action = AssetsPanelAction::SpawnAsset(preview.rel_path.clone());
-                            }
-                            if preview.kind != AssetKind::Other
-                                && ui.button("+ Asset Node").clicked()
-                            {
-                                action = AssetsPanelAction::AddScriptNode(
-                                    preview.rel_path.clone(),
-                                    preview.kind,
-                                );
-                            }
-                        });
+                        let can_spawn = matches!(
+                            preview.kind,
+                            AssetKind::ModelGlb | AssetKind::ModelObj | AssetKind::TerrainJson
+                        );
+                        if can_spawn {
+                            ui.separator();
+                            ui.horizontal_wrapped(|ui| {
+                                if ui.button("Spawn in Scene").clicked() {
+                                    action = AssetsPanelAction::SpawnAsset(preview.rel_path.clone());
+                                }
+                                if ui.button("+ Asset Node").clicked() {
+                                    action = AssetsPanelAction::AddScriptNode(
+                                        preview.rel_path.clone(),
+                                        preview.kind,
+                                    );
+                                }
+                            });
+                        }
                     });
             }
         } else {
@@ -284,6 +289,57 @@ fn build_preview(assets: &AssetRegistry, rel_path: &str) -> CachedAssetPreview {
                 materials: Vec::new(),
                 error: Some("Invalid UTF-8 text".into()),
             },
+        },
+        AssetKind::ModelObj => match load_obj_bytes(&bytes) {
+            Ok(imported) => {
+                let total_verts: usize = imported
+                    .meshes
+                    .iter()
+                    .map(|m| m.geometry.vertices.len())
+                    .sum();
+                let total_tris: usize = imported
+                    .meshes
+                    .iter()
+                    .map(|m| m.geometry.indices.len() / 3)
+                    .sum();
+                CachedAssetPreview {
+                    rel_path: rel_path.to_string(),
+                    kind: entry_kind,
+                    byte_len,
+                    summary_lines: vec![format!(
+                        "OBJ Meshes: {} | Verts: {} | Tris: {}",
+                        imported.meshes.len(),
+                        total_verts,
+                        total_tris
+                    )],
+                    materials: Vec::new(),
+                    error: None,
+                }
+            }
+            Err(e) => CachedAssetPreview {
+                rel_path: rel_path.to_string(),
+                kind: entry_kind,
+                byte_len,
+                summary_lines: Vec::new(),
+                materials: Vec::new(),
+                error: Some(format!("OBJ decode error: {e}")),
+            },
+        },
+        AssetKind::ModelPly => CachedAssetPreview {
+            rel_path: rel_path.to_string(),
+            kind: entry_kind,
+            byte_len,
+            summary_lines: vec!["Stanford PLY mesh/point-cloud asset".into()],
+            materials: Vec::new(),
+            error: None,
+        },
+        AssetKind::Texture => CachedAssetPreview {
+            rel_path: rel_path.to_string(),
+            kind: entry_kind,
+            byte_len,
+            summary_lines: vec!["Texture image asset (PNG/JPG/WebP)".into()],
+            materials: Vec::new(),
+            error: None,
         },
         AssetKind::Other => CachedAssetPreview {
             rel_path: rel_path.to_string(),

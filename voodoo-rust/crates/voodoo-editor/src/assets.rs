@@ -4,7 +4,10 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AssetKind {
     ModelGlb,
+    ModelObj,
+    ModelPly,
     TerrainJson,
+    Texture,
     Other,
 }
 
@@ -12,7 +15,10 @@ impl AssetKind {
     pub fn label(self) -> &'static str {
         match self {
             Self::ModelGlb => "GLB",
+            Self::ModelObj => "OBJ",
+            Self::ModelPly => "PLY",
             Self::TerrainJson => "JSON",
+            Self::Texture => "TEX",
             Self::Other => "FILE",
         }
     }
@@ -25,8 +31,8 @@ pub struct AssetEntry {
     pub byte_len: usize,
 }
 
-const BUNDLED_PYRAMID_GLB: &[u8] = include_bytes!("../../../assets/models/pyramid.glb");
-const BUNDLED_CRYSTAL_GLB: &[u8] = include_bytes!("../../../assets/models/crystal.glb");
+const BUNDLED_PYRAMID_GLB: &[u8] = include_bytes!("../../../assets/models/obj/pyramid.glb");
+const BUNDLED_CRYSTAL_GLB: &[u8] = include_bytes!("../../../assets/models/obj/crystal.glb");
 const BUNDLED_TERRAIN_JSON: &[u8] = include_bytes!("../../../assets/terrains/rolling_hills.json");
 
 pub struct AssetRegistry {
@@ -44,8 +50,8 @@ impl Default for AssetRegistry {
 impl AssetRegistry {
     pub fn new() -> Self {
         let mut bundled = BTreeMap::new();
-        bundled.insert("models/pyramid.glb".to_string(), BUNDLED_PYRAMID_GLB);
-        bundled.insert("models/crystal.glb".to_string(), BUNDLED_CRYSTAL_GLB);
+        bundled.insert("models/obj/pyramid.glb".to_string(), BUNDLED_PYRAMID_GLB);
+        bundled.insert("models/obj/crystal.glb".to_string(), BUNDLED_CRYSTAL_GLB);
         bundled.insert("terrains/rolling_hills.json".to_string(), BUNDLED_TERRAIN_JSON);
 
         let root_dir = detect_assets_root();
@@ -82,22 +88,45 @@ impl AssetRegistry {
 
     pub fn read_bytes(&self, rel_path: &str) -> Option<Vec<u8>> {
         let normalized = sanitize_rel_path(rel_path)?;
+        if let Some(bytes) = self.read_exact_normalized(&normalized) {
+            return Some(bytes);
+        }
+        if let Some(aliased) = legacy_alias(&normalized) {
+            if let Some(bytes) = self.read_exact_normalized(aliased) {
+                return Some(bytes);
+            }
+        }
+        None
+    }
 
+    fn read_exact_normalized(&self, normalized: &str) -> Option<Vec<u8>> {
         if let Some(root) = &self.root_dir {
-            let full = root.join(&normalized);
+            let full = root.join(normalized);
             if let Ok(bytes) = std::fs::read(&full) {
                 return Some(bytes);
             }
         }
 
         self.bundled
-            .get(&normalized)
+            .get(normalized)
             .map(|slice| (*slice).to_vec())
     }
 
     pub fn read_text(&self, rel_path: &str) -> Option<String> {
         let bytes = self.read_bytes(rel_path)?;
         String::from_utf8(bytes).ok()
+    }
+}
+
+fn legacy_alias(normalized: &str) -> Option<&'static str> {
+    match normalized {
+        "models/pyramid.glb" | "models/pyramid.obj" | "pyramid.glb" | "pyramid.obj" => {
+            Some("models/obj/pyramid.glb")
+        }
+        "models/crystal.glb" | "models/crystal.obj" | "crystal.glb" | "crystal.obj" => {
+            Some("models/obj/crystal.glb")
+        }
+        _ => None,
     }
 }
 
@@ -123,7 +152,12 @@ fn classify_extension(path: &Path) -> AssetKind {
         .as_deref()
     {
         Some("glb") | Some("gltf") => AssetKind::ModelGlb,
+        Some("obj") => AssetKind::ModelObj,
+        Some("ply") => AssetKind::ModelPly,
         Some("json") => AssetKind::TerrainJson,
+        Some("png") | Some("jpg") | Some("jpeg") | Some("webp") | Some("tga") | Some("bmp") => {
+            AssetKind::Texture
+        }
         _ => AssetKind::Other,
     }
 }
@@ -138,6 +172,7 @@ fn detect_assets_root() -> Option<PathBuf> {
 
     let candidates = [
         PathBuf::from("assets"),
+        PathBuf::from("voodoo-rust/assets"),
         PathBuf::from("../assets"),
         PathBuf::from("../../assets"),
         PathBuf::from("/assets"),

@@ -32,7 +32,7 @@ fn build_showcase_script() -> NodeGraph<ScriptNodeKind> {
     }
     let add_glb = add_script_node(&mut g, ScriptNodeKind::AddGlb, [1130.0, 15.0]);
     if let Some(n) = g.node_mut(add_glb) {
-        n.inputs[1].default_value = PinDefault::String("models/pyramid.glb".into());
+        n.inputs[1].default_value = PinDefault::String("models/obj/pyramid.glb".into());
         n.inputs[2].default_value = PinDefault::String("AssetPyramid".into());
         n.inputs[3].default_value = PinDefault::Vec3([3.5, 0.2, 0.0]);
     }

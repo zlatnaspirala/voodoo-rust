@@ -17,11 +17,11 @@ use voodoo_core::{
 };
 use voodoo_gltf::{
     AnimationClip, BlockingVolumesDocument, GeometryBucket, PbrMaterialAsset, RgbColorJson,
-    VolumeJson, VolumePhysicsJson, build_blocking_volumes_document, build_morph_to_target,
-    create_box, create_capsule, create_cone, create_cylinder, create_icosphere, create_pbr_sphere,
-    create_plane, create_sprite_quad, create_terrain_grid, create_torus, create_torus_knot,
-    export_blocking_volumes_json, import_blocking_volumes_json, load_glb_bytes,
-    terrain_entry_to_geometry,
+    SceneImport, VolumeJson, VolumePhysicsJson, build_blocking_volumes_document,
+    build_morph_to_target, create_box, create_capsule, create_cone, create_cylinder,
+    create_icosphere, create_pbr_sphere, create_plane, create_sprite_quad, create_terrain_grid,
+    create_torus, create_torus_knot, export_blocking_volumes_json, import_blocking_volumes_json,
+    load_glb_bytes, load_obj_bytes, terrain_entry_to_geometry,
 };
 use voodoo_graph::{EngineScriptHost, EventKind, ScriptVm};
 use voodoo_net::{NetEmitMask, NetTransport, NetworkSession, ReplicationPacket};
@@ -58,8 +58,14 @@ impl<'a> AppScriptHost<'a> {
             log::warn!("[VisualScript] Asset not found in assets/: {asset_path}");
             return 0;
         };
-        let Ok(imported) = load_glb_bytes(&bytes) else {
-            log::warn!("[VisualScript] Failed to decode glTF/GLB: {asset_path}");
+        let lower = asset_path.trim().to_ascii_lowercase();
+        let imported_res = if lower.ends_with(".obj") {
+            load_obj_bytes(&bytes)
+        } else {
+            load_glb_bytes(&bytes)
+        };
+        let Ok(imported) = imported_res else {
+            log::warn!("[VisualScript] Failed to decode model asset: {asset_path}");
             return 0;
         };
 
@@ -348,7 +354,7 @@ impl<'a> EngineScriptHost for AppScriptHost<'a> {
         roughness: f32,
     ) -> usize {
         let lower = source.trim().to_ascii_lowercase();
-        if lower.ends_with(".glb") || lower.ends_with(".gltf") {
+        if lower.ends_with(".glb") || lower.ends_with(".gltf") || lower.ends_with(".obj") {
             return self.spawn_glb_internal(source, name, pos, rot_deg, scale);
         }
         if lower.ends_with(".json") {
@@ -1470,6 +1476,17 @@ impl VoodooEditorApp {
         let Ok(imported) = load_glb_bytes(bytes) else {
             return;
         };
+        self.import_scene_import(rhi, imported);
+    }
+
+    pub fn import_obj(&mut self, rhi: &mut dyn RhiDevice, bytes: &[u8]) {
+        let Ok(imported) = load_obj_bytes(bytes) else {
+            return;
+        };
+        self.import_scene_import(rhi, imported);
+    }
+
+    pub fn import_scene_import(&mut self, rhi: &mut dyn RhiDevice, imported: SceneImport) {
         let mat_ids: Vec<_> = imported
             .materials
             .iter()
@@ -2519,7 +2536,11 @@ impl VoodooEditorApp {
             self.project.status_message = format!("Failed reading assets/{rel_path}");
             return;
         };
-        self.import_glb(rhi, &bytes);
+        if lower.ends_with(".obj") {
+            self.import_obj(rhi, &bytes);
+        } else {
+            self.import_glb(rhi, &bytes);
+        }
         if let Some((last_id, _)) = self.scene.entities.iter().last() {
             self.hierarchy.selected_entity = Some(last_id);
         }

@@ -1,7 +1,7 @@
 # Assets Directory (`voodoo-rust/assets/`)
 
-Drop `.glb`, `.gltf`, or `blocking-volumes-v1` `.json` files anywhere inside this folder.
+Drop `.glb`, `.gltf`, `.obj`, `.ply`, textures (`.png`, `.jpg`, `.webp`), or `blocking-volumes-v1` `.json` files anywhere inside this folder.
 
-- **Visual Script Access**: `AddGlb`, `AddMesh`, and `AddJsonTerrain` nodes resolve paths relative to `assets/` (for example `models/pyramid.glb`, `models/crystal.glb`, or `terrains/rolling_hills.json`).
-- **Node Canvas Picker**: Open the **Visual Script VM** toolbar in `voodoo-editor` to browse discovered files in `assets/` and insert pre-populated nodes in one click.
+- **Visual Script Access**: `AddGlb`, `AddMesh`, and `AddJsonTerrain` nodes resolve paths relative to `assets/` (for example `models/obj/pyramid.glb`, `models/obj/crystal.glb`, `models/obj/cube.obj`, `models/glb/bot.glb`, or `terrains/rolling_hills.json`).
+- **Assets Preview & Node Canvas Picker**: Open the **Assets Preview** panel or **Visual Script VM** toolbar in `voodoo-editor` to inspect discovered files in `assets/`, spawn models/terrains into the scene, or insert pre-populated nodes in one click.
 - **Emscripten / WebGPU**: `.cargo/config.toml` passes `--preload-file=assets@/assets` so the exact same paths work inside the browser virtual filesystem.

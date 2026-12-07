@@ -202,15 +202,25 @@ impl NodeCanvasState {
                     }
 
                     ui.separator();
-                    if !assets.entries.is_empty() {
-                        if self.selected_asset_idx >= assets.entries.len() {
+                    let spawnable: Vec<&crate::assets::AssetEntry> = assets
+                        .entries
+                        .iter()
+                        .filter(|e| {
+                            matches!(
+                                e.kind,
+                                AssetKind::ModelGlb | AssetKind::ModelObj | AssetKind::TerrainJson
+                            )
+                        })
+                        .collect();
+                    if !spawnable.is_empty() {
+                        if self.selected_asset_idx >= spawnable.len() {
                             self.selected_asset_idx = 0;
                         }
-                        let sel_label = &assets.entries[self.selected_asset_idx].rel_path;
+                        let sel_label = &spawnable[self.selected_asset_idx].rel_path;
                         egui::ComboBox::from_id_salt("assets_folder_cb")
                             .selected_text(format!("assets/{sel_label}"))
                             .show_ui(ui, |ui| {
-                                for (idx, entry) in assets.entries.iter().enumerate() {
+                                for (idx, entry) in spawnable.iter().enumerate() {
                                     let text = format!(
                                         "[{}] {}",
                                         entry.kind.label(),
@@ -220,7 +230,7 @@ impl NodeCanvasState {
                                 }
                             });
                         if ui.button("+ Asset Node").clicked() {
-                            let entry = &assets.entries[self.selected_asset_idx];
+                            let entry = spawnable[self.selected_asset_idx];
                             let offset = self.script_graph.nodes.len() as f32 * 26.0;
                             let pos = [240.0 + (offset % 300.0), 80.0 + (offset % 160.0)];
                             let kind = match entry.kind {

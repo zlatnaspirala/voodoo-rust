@@ -866,7 +866,7 @@
             "dir": "Input",
             "ty": "String",
             "default_value": {
-              "String": "models/pyramid.glb"
+              "String": "models/obj/pyramid.glb"
             }
           },
           {

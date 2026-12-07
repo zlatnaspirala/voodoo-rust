@@ -438,7 +438,7 @@ pub fn script_node_spec(kind: ScriptNodeKind) -> (&'static str, Vec<PinDef>, Vec
             vec![PinDef::input(
                 "text",
                 PinType::String,
-                PinDefault::String("models/pyramid.glb".into()),
+                PinDefault::String("models/obj/pyramid.glb".into()),
             )],
             vec![PinDef::output("str", PinType::String)],
         ),
@@ -809,7 +809,7 @@ pub fn script_node_spec(kind: ScriptNodeKind) -> (&'static str, Vec<PinDef>, Vec
                 PinDef::input(
                     "asset_path",
                     PinType::String,
-                    PinDefault::String("models/pyramid.glb".into()),
+                    PinDefault::String("models/obj/pyramid.glb".into()),
                 ),
                 PinDef::input("name", PinType::String, PinDefault::String("GlbAsset".into())),
                 PinDef::input("pos", PinType::Vec3, PinDefault::Vec3([3.0, 0.5, 0.0])),
@@ -1323,7 +1323,7 @@ pub fn demo_visual_script() -> NodeGraph<ScriptNodeKind> {
     let start = add_script_node(&mut g, ScriptNodeKind::Event(EventKind::OnStart), [20.0, 20.0]);
     let add_pyramid = add_script_node(&mut g, ScriptNodeKind::AddGlb, [280.0, 20.0]);
     if let Some(n) = g.node_mut(add_pyramid) {
-        n.inputs[1].default_value = PinDefault::String("models/pyramid.glb".into());
+        n.inputs[1].default_value = PinDefault::String("models/obj/pyramid.glb".into());
         n.inputs[2].default_value = PinDefault::String("ScriptPyramid".into());
         n.inputs[3].default_value = PinDefault::Vec3([3.2, 0.2, 0.0]);
     }
