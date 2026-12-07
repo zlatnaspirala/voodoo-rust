@@ -27,6 +27,9 @@ pub trait EngineScriptHost {
     fn get_sun_intensity(&self) -> f32 {
         4.5
     }
+    fn get_pointer_hit(&self) -> (usize, Vec3, f32, bool) {
+        (0, Vec3::ZERO, 0.0, false)
+    }
 
     // Transform Actions (Position, Rotation, Scale)
     fn set_position(&mut self, _slot: usize, _pos: Vec3) {}
@@ -263,6 +266,8 @@ impl ScriptVm {
             EventKind::OnTick => &program.on_tick,
             EventKind::OnCollision => &program.on_collision,
             EventKind::OnNetEvent => &program.on_net_event,
+            EventKind::OnRayHit => &program.on_ray_hit,
+            EventKind::OnHover => &program.on_hover,
         };
         if ops.is_empty() {
             return;
@@ -319,6 +324,18 @@ impl ScriptVm {
                 }
                 OpCode::GetSunIntensity { dst } => {
                     self.registers[*dst as usize] = Value::Float(host.get_sun_intensity());
+                }
+                OpCode::GetPointerHit {
+                    dst_entity,
+                    dst_position,
+                    dst_distance,
+                    dst_is_enter,
+                } => {
+                    let (entity, position, distance, is_enter) = host.get_pointer_hit();
+                    self.registers[*dst_entity as usize] = Value::Float(entity as f32);
+                    self.registers[*dst_position as usize] = Value::Vec3(position);
+                    self.registers[*dst_distance as usize] = Value::Float(distance);
+                    self.registers[*dst_is_enter as usize] = Value::Bool(is_enter);
                 }
                 OpCode::Add { dst, a, b } => {
                     let va = &self.registers[*a as usize];

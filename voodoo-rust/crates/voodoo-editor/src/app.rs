@@ -42,6 +42,10 @@ struct AppScriptHost<'a> {
     net: &'a mut NetworkSession,
     camera_mode: &'a mut CameraControlMode,
     ortho_height: &'a mut f32,
+    pointer_entity_slot: usize,
+    pointer_world_position: Vec3,
+    pointer_distance: f32,
+    pointer_is_enter: bool,
     dt: f32,
 }
 
@@ -214,6 +218,15 @@ impl<'a> EngineScriptHost for AppScriptHost<'a> {
             .next()
             .map(|(_, l)| l.intensity)
             .unwrap_or(4.5)
+    }
+
+    fn get_pointer_hit(&self) -> (usize, Vec3, f32, bool) {
+        (
+            self.pointer_entity_slot,
+            self.pointer_world_position,
+            self.pointer_distance,
+            self.pointer_is_enter,
+        )
     }
 
     fn set_position(&mut self, slot: usize, pos: Vec3) {
@@ -1072,6 +1085,90 @@ impl<'a> EngineScriptHost for AppScriptHost<'a> {
     }
 }
 
+fn pick_scene_mesh(
+    scene: &Scene,
+    pointer: egui::Pos2,
+    screen_rect: egui::Rect,
+) -> Option<(EntityId, usize, Vec3, f32)> {
+    let width = screen_rect.width();
+    let height = screen_rect.height();
+    if width <= 0.0 || height <= 0.0 {
+        return None;
+    }
+
+    let camera = scene.camera;
+    let ndc_x = ((pointer.x - screen_rect.left()) / width) * 2.0 - 1.0;
+    let ndc_y = 1.0 - ((pointer.y - screen_rect.top()) / height) * 2.0;
+    let forward = camera.forward.normalize_or_zero();
+    let right = forward.cross(camera.up).normalize_or_zero();
+    let up = right.cross(forward).normalize_or_zero();
+    if forward.length_squared() < 1e-6 || right.length_squared() < 1e-6 {
+        return None;
+    }
+
+    let (origin, direction) = match camera.projection {
+        ProjectionMode::Perspective => {
+            let tan_half_fov = (camera.fov_y_rad * 0.5).tan();
+            let direction = (forward
+                + right * (ndc_x * tan_half_fov * camera.aspect.max(0.01))
+                + up * (ndc_y * tan_half_fov))
+                .normalize_or_zero();
+            (camera.position, direction)
+        }
+        ProjectionMode::Orthographic => {
+            let half_height = (camera.ortho_height * 0.5).max(0.1);
+            let origin = camera.position
+                + right * (ndc_x * half_height * camera.aspect.max(0.01))
+                + up * (ndc_y * half_height);
+            (origin, forward)
+        }
+    };
+    if direction.length_squared() < 1e-6 {
+        return None;
+    }
+
+    let mut closest: Option<(EntityId, usize, Vec3, f32)> = None;
+    let mut closest_distance = f32::INFINITY;
+    for instance in &scene.instances {
+        if !instance.visible
+            || !scene.entities.get(instance.entity).map(|meta| meta.active).unwrap_or(false)
+        {
+            continue;
+        }
+        let Some(slot) = scene.transforms.slot_of(instance.entity) else {
+            continue;
+        };
+        let Some(world) = scene.transforms.world(instance.entity) else {
+            continue;
+        };
+        let sphere = instance.local_bounds.transformed(world);
+        let radius = sphere.radius.max(0.001);
+        let offset = origin - sphere.center;
+        let b = offset.dot(direction);
+        let c = offset.length_squared() - radius * radius;
+        let discriminant = b * b - c;
+        if discriminant < 0.0 {
+            continue;
+        }
+        let root = discriminant.sqrt();
+        let mut distance = -b - root;
+        if distance < 0.0 {
+            distance = -b + root;
+        }
+        if distance < 0.0 || distance >= closest_distance {
+            continue;
+        }
+        closest_distance = distance;
+        closest = Some((
+            instance.entity,
+            slot,
+            origin + direction * distance,
+            distance,
+        ));
+    }
+    closest
+}
+
 fn spawn_blocking_volumes_document(
     rhi: &mut dyn RhiDevice,
     renderer: &mut VoodooRenderer,
@@ -1252,6 +1349,8 @@ pub struct VoodooEditorApp {
     pending_build_package: bool,
     pending_asset_action: AssetsPanelAction,
     pub on_start_dispatched: bool,
+    pointer_pos: Option<egui::Pos2>,
+    last_hovered: Option<(EntityId, usize, Vec3, f32)>,
     pub pending_new_project: bool,
     pub pending_save_project: bool,
     pub pending_load_path: Option<String>,
@@ -1261,6 +1360,39 @@ pub struct VoodooEditorApp {
 }
 
 impl VoodooEditorApp {
+    fn dispatch_pointer_script_event(
+        &mut self,
+        rhi: &mut dyn RhiDevice,
+        dt: f32,
+        event: EventKind,
+        hit: (EntityId, usize, Vec3, f32),
+        is_enter: bool,
+    ) {
+        if !self.node_canvas.script_running {
+            return;
+        }
+        let program = self.node_canvas.compiled_script.clone();
+        let mut host = AppScriptHost {
+            scene: &mut self.scene,
+            physics: &mut self.physics,
+            renderer: &mut self.renderer,
+            rhi,
+            imported_animations: &mut self.imported_animations,
+            mesh_hull_points: &mut self.mesh_hull_points,
+            mesh_buckets: &mut self.mesh_buckets,
+            assets: &self.assets,
+            net: &mut self.net,
+            camera_mode: &mut self.camera_mode,
+            ortho_height: &mut self.ortho_height,
+            pointer_entity_slot: hit.1,
+            pointer_world_position: hit.2,
+            pointer_distance: hit.3,
+            pointer_is_enter: is_enter,
+            dt,
+        };
+        self.script_vm.execute(&program, event, &mut host);
+    }
+
     pub fn is_pointer_over_ui(&self) -> bool {
         self.egui_ctx.is_pointer_over_area()
             || self.egui_ctx.wants_pointer_input()
@@ -1342,6 +1474,8 @@ impl VoodooEditorApp {
             pending_build_package: false,
             pending_asset_action: AssetsPanelAction::None,
             on_start_dispatched: false,
+            pointer_pos: None,
+            last_hovered: None,
             pending_new_project: false,
             pending_save_project: false,
             pending_load_path: None,
@@ -1541,6 +1675,7 @@ impl VoodooEditorApp {
         dt: f32,
         raw_input: egui::RawInput,
     ) {
+        let pointer_events = raw_input.events.clone();
         if let Some(mut hook) = self.tick_hook.take() {
             hook(self, dt);
             self.tick_hook = Some(hook);
@@ -1711,6 +1846,10 @@ impl VoodooEditorApp {
                 net: &mut self.net,
                 camera_mode: &mut self.camera_mode,
                 ortho_height: &mut self.ortho_height,
+                pointer_entity_slot: 0,
+                pointer_world_position: Vec3::ZERO,
+                pointer_distance: 0.0,
+                pointer_is_enter: false,
                 dt,
             };
             if !self.on_start_dispatched {
@@ -1828,6 +1967,8 @@ impl VoodooEditorApp {
 
         // 3. Build pure-Rust egui UI
         let mut hud_hook = self.hud_hook.take();
+        let mut viewport_rect_out = None;
+        let mut screen_rect_out = None;
         let full_output = self.egui_ctx.clone().run(raw_input, |ctx| {
             if !ctx.wants_keyboard_input() {
                 let (cmd_z, cmd_y, cmd_shift_z) = ctx.input(|i| {
@@ -2221,6 +2362,8 @@ impl VoodooEditorApp {
 
             let viewport_rect = ctx.available_rect();
             let screen_rect = ctx.screen_rect();
+            viewport_rect_out = Some(viewport_rect);
+            screen_rect_out = Some(screen_rect);
             if self.gizmo.draw_and_interact(
                 ctx,
                 viewport_rect,
@@ -2238,6 +2381,56 @@ impl VoodooEditorApp {
             }
         });
         self.hud_hook = hud_hook;
+        let mut primary_clicked = false;
+        for event in pointer_events {
+            match event {
+                egui::Event::PointerMoved(pos) => self.pointer_pos = Some(pos),
+                egui::Event::PointerGone => self.pointer_pos = None,
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    ..
+                } => {
+                    self.pointer_pos = Some(pos);
+                    primary_clicked = true;
+                }
+                _ => {}
+            }
+        }
+
+        let fallback_rect = self.egui_ctx.screen_rect();
+        let viewport_rect = viewport_rect_out.unwrap_or(fallback_rect);
+        let screen_rect = screen_rect_out.unwrap_or(fallback_rect);
+        let pointer_in_viewport = self.pointer_pos.map_or(false, |pos| {
+            viewport_rect.contains(pos)
+                && !self.egui_ctx.wants_pointer_input()
+                && !self.gizmo.is_interacting()
+        });
+        let current_hit = if pointer_in_viewport {
+            self.pointer_pos
+                .and_then(|pos| pick_scene_mesh(&self.scene, pos, screen_rect))
+        } else {
+            None
+        };
+
+        if primary_clicked && pointer_in_viewport {
+            if let Some(hit) = current_hit {
+                self.dispatch_pointer_script_event(rhi, dt, EventKind::OnRayHit, hit, false);
+            }
+        }
+
+        let previous_hit = self.last_hovered;
+        if previous_hit.map(|hit| hit.0) != current_hit.map(|hit| hit.0) {
+            if let Some(hit) = previous_hit {
+                self.dispatch_pointer_script_event(rhi, dt, EventKind::OnHover, hit, false);
+            }
+            if let Some(hit) = current_hit {
+                self.dispatch_pointer_script_event(rhi, dt, EventKind::OnHover, hit, true);
+            }
+        }
+        self.last_hovered = current_hit;
+
         self.keys.clear_just_pressed();
 
         if self.hierarchy.scene_modified {

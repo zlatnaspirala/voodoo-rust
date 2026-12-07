@@ -7,6 +7,8 @@ pub enum EventKind {
     OnTick,
     OnCollision,
     OnNetEvent,
+    OnRayHit,
+    OnHover,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -116,6 +118,12 @@ pub enum OpCode {
     GetScale { dst: u16, slot_reg: u16 },
     GetCameraPosition { dst: u16 },
     GetSunIntensity { dst: u16 },
+    GetPointerHit {
+        dst_entity: u16,
+        dst_position: u16,
+        dst_distance: u16,
+        dst_is_enter: u16,
+    },
     GetEntityCount { dst: u16 },
 
     // Scalar & polymorphic math
@@ -385,5 +393,7 @@ pub struct CompiledProgram {
     pub on_tick: Vec<OpCode>,
     pub on_collision: Vec<OpCode>,
     pub on_net_event: Vec<OpCode>,
+    pub on_ray_hit: Vec<OpCode>,
+    pub on_hover: Vec<OpCode>,
     pub register_count: usize,
 }

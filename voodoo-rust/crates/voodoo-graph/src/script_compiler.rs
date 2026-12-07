@@ -286,6 +286,8 @@ pub fn script_node_catalog() -> &'static [ScriptNodeKind] {
         ScriptNodeKind::Event(EventKind::OnTick),
         ScriptNodeKind::Event(EventKind::OnCollision),
         ScriptNodeKind::Event(EventKind::OnNetEvent),
+        ScriptNodeKind::Event(EventKind::OnRayHit),
+        ScriptNodeKind::Event(EventKind::OnHover),
         ScriptNodeKind::ConstFloat,
         ScriptNodeKind::ConstVec3,
         ScriptNodeKind::ConstBool,
@@ -413,6 +415,27 @@ pub fn script_node_spec(kind: ScriptNodeKind) -> (&'static str, Vec<PinDef>, Vec
             "Event: OnNetEvent",
             vec![],
             vec![PinDef::output("exec", PinType::Exec)],
+        ),
+        ScriptNodeKind::Event(EventKind::OnRayHit) => (
+            "Event: OnRayHit",
+            vec![],
+            vec![
+                PinDef::output("exec", PinType::Exec),
+                PinDef::output("entity_slot", PinType::Float),
+                PinDef::output("world_position", PinType::Vec3),
+                PinDef::output("distance", PinType::Float),
+            ],
+        ),
+        ScriptNodeKind::Event(EventKind::OnHover) => (
+            "Event: OnHover",
+            vec![],
+            vec![
+                PinDef::output("exec", PinType::Exec),
+                PinDef::output("entity_slot", PinType::Float),
+                PinDef::output("world_position", PinType::Vec3),
+                PinDef::output("distance", PinType::Float),
+                PinDef::output("is_enter", PinType::Bool),
+            ],
         ),
         ScriptNodeKind::ConstFloat => (
             "Float",
@@ -1424,6 +1447,37 @@ pub fn compile_visual_script(
         };
 
         match node.kind {
+            ScriptNodeKind::Event(EventKind::OnRayHit) => {
+                let dst_entity = alloc_reg(&mut next_reg);
+                let dst_position = alloc_reg(&mut next_reg);
+                let dst_distance = alloc_reg(&mut next_reg);
+                let dst_is_enter = alloc_reg(&mut next_reg);
+                data_ops.push(OpCode::GetPointerHit {
+                    dst_entity,
+                    dst_position,
+                    dst_distance,
+                    dst_is_enter,
+                });
+                reg_map.insert((*id, 1), dst_entity);
+                reg_map.insert((*id, 2), dst_position);
+                reg_map.insert((*id, 3), dst_distance);
+            }
+            ScriptNodeKind::Event(EventKind::OnHover) => {
+                let dst_entity = alloc_reg(&mut next_reg);
+                let dst_position = alloc_reg(&mut next_reg);
+                let dst_distance = alloc_reg(&mut next_reg);
+                let dst_is_enter = alloc_reg(&mut next_reg);
+                data_ops.push(OpCode::GetPointerHit {
+                    dst_entity,
+                    dst_position,
+                    dst_distance,
+                    dst_is_enter,
+                });
+                reg_map.insert((*id, 1), dst_entity);
+                reg_map.insert((*id, 2), dst_position);
+                reg_map.insert((*id, 3), dst_distance);
+                reg_map.insert((*id, 4), dst_is_enter);
+            }
             ScriptNodeKind::ConstFloat
             | ScriptNodeKind::ConstVec3
             | ScriptNodeKind::ConstBool
@@ -1787,6 +1841,8 @@ pub fn compile_visual_script(
     let tick_chain = collect_chain(EventKind::OnTick, &mut resolve_action_input, &reg_map);
     let collision_chain = collect_chain(EventKind::OnCollision, &mut resolve_action_input, &reg_map);
     let net_chain = collect_chain(EventKind::OnNetEvent, &mut resolve_action_input, &reg_map);
+    let ray_hit_chain = collect_chain(EventKind::OnRayHit, &mut resolve_action_input, &reg_map);
+    let hover_chain = collect_chain(EventKind::OnHover, &mut resolve_action_input, &reg_map);
 
     let finalize_chain = |chain: Vec<OpCode>| -> Vec<OpCode> {
         if chain.is_empty() {
@@ -1805,6 +1861,8 @@ pub fn compile_visual_script(
         on_tick: finalize_chain(tick_chain),
         on_collision: finalize_chain(collision_chain),
         on_net_event: finalize_chain(net_chain),
+        on_ray_hit: finalize_chain(ray_hit_chain),
+        on_hover: finalize_chain(hover_chain),
         register_count: (next_reg as usize).max(16),
     })
 }
