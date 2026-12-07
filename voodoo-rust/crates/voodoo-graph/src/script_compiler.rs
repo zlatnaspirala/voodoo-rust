@@ -11,6 +11,7 @@ pub enum ScriptNodeCategory {
     SceneAndAssets,
     Transform,
     MathAndVector,
+    Conversions,
     Flow,
     VertexAnimAndPhysics,
     RenderAndNet,
@@ -24,6 +25,7 @@ impl ScriptNodeCategory {
             Self::SceneAndAssets => "Scene & Assets",
             Self::Transform => "Transform (Pos/Rot/Scale)",
             Self::MathAndVector => "Math & Vector",
+            Self::Conversions => "Conversions & Parsing",
             Self::Flow => "Logic & Flow",
             Self::VertexAnimAndPhysics => "VertexAnim & Physics",
             Self::RenderAndNet => "Render & Net",
@@ -37,6 +39,7 @@ impl ScriptNodeCategory {
             Self::SceneAndAssets,
             Self::Transform,
             Self::MathAndVector,
+            Self::Conversions,
             Self::Flow,
             Self::VertexAnimAndPhysics,
             Self::RenderAndNet,
@@ -87,6 +90,20 @@ pub enum ScriptNodeKind {
     Normalize,
     Length,
     Distance,
+
+    // Type Conversions & Parsing
+    StringToNumber,
+    NumberToString,
+    StringToBool,
+    BoolToString,
+    NumberToBool,
+    BoolToNumber,
+    StringToVec2,
+    StringToVec3,
+    StringToVec4,
+    Vec2ToString,
+    Vec3ToString,
+    Vec4ToString,
 
     // Logic & Control Flow
     CmpGt,
@@ -225,6 +242,19 @@ pub fn script_node_category(kind: ScriptNodeKind) -> ScriptNodeCategory {
         | ScriptNodeKind::Length
         | ScriptNodeKind::Distance => ScriptNodeCategory::MathAndVector,
 
+        ScriptNodeKind::StringToNumber
+        | ScriptNodeKind::NumberToString
+        | ScriptNodeKind::StringToBool
+        | ScriptNodeKind::BoolToString
+        | ScriptNodeKind::NumberToBool
+        | ScriptNodeKind::BoolToNumber
+        | ScriptNodeKind::StringToVec2
+        | ScriptNodeKind::StringToVec3
+        | ScriptNodeKind::StringToVec4
+        | ScriptNodeKind::Vec2ToString
+        | ScriptNodeKind::Vec3ToString
+        | ScriptNodeKind::Vec4ToString => ScriptNodeCategory::Conversions,
+
         ScriptNodeKind::CmpGt
         | ScriptNodeKind::CmpLt
         | ScriptNodeKind::CmpEq
@@ -337,6 +367,19 @@ pub fn script_node_catalog() -> &'static [ScriptNodeKind] {
         ScriptNodeKind::Normalize,
         ScriptNodeKind::Length,
         ScriptNodeKind::Distance,
+        // Conversions & Parsing
+        ScriptNodeKind::StringToNumber,
+        ScriptNodeKind::NumberToString,
+        ScriptNodeKind::StringToBool,
+        ScriptNodeKind::BoolToString,
+        ScriptNodeKind::NumberToBool,
+        ScriptNodeKind::BoolToNumber,
+        ScriptNodeKind::StringToVec2,
+        ScriptNodeKind::StringToVec3,
+        ScriptNodeKind::StringToVec4,
+        ScriptNodeKind::Vec2ToString,
+        ScriptNodeKind::Vec3ToString,
+        ScriptNodeKind::Vec4ToString,
         // Flow
         ScriptNodeKind::CmpGt,
         ScriptNodeKind::CmpLt,
@@ -660,6 +703,69 @@ pub fn script_node_spec(kind: ScriptNodeKind) -> (&'static str, Vec<PinDef>, Vec
                 PinDef::input("b", PinType::Vec3, PinDefault::Vec3([0.0, 3.0, 0.0])),
             ],
             vec![PinDef::output("dist", PinType::Float)],
+        ),
+        ScriptNodeKind::StringToNumber => (
+            "String To Number",
+            vec![PinDef::input("text", PinType::String, PinDefault::String("12.5".into()))],
+            vec![PinDef::output("number", PinType::Float), PinDef::output("success", PinType::Bool)],
+        ),
+        ScriptNodeKind::NumberToString => (
+            "Number To String",
+            vec![
+                PinDef::input("number", PinType::Float, PinDefault::Float(12.5)),
+                PinDef::input("decimals", PinType::Float, PinDefault::Float(3.0)),
+            ],
+            vec![PinDef::output("text", PinType::String)],
+        ),
+        ScriptNodeKind::StringToBool => (
+            "String To Bool",
+            vec![PinDef::input("text", PinType::String, PinDefault::String("true".into()))],
+            vec![PinDef::output("value", PinType::Bool), PinDef::output("success", PinType::Bool)],
+        ),
+        ScriptNodeKind::BoolToString => (
+            "Bool To String",
+            vec![PinDef::input("value", PinType::Bool, PinDefault::Bool(true))],
+            vec![PinDef::output("text", PinType::String)],
+        ),
+        ScriptNodeKind::NumberToBool => (
+            "Number To Bool",
+            vec![PinDef::input("number", PinType::Float, PinDefault::Float(1.0))],
+            vec![PinDef::output("value", PinType::Bool)],
+        ),
+        ScriptNodeKind::BoolToNumber => (
+            "Bool To Number",
+            vec![PinDef::input("value", PinType::Bool, PinDefault::Bool(true))],
+            vec![PinDef::output("number", PinType::Float)],
+        ),
+        ScriptNodeKind::StringToVec2 => (
+            "String To Vec2",
+            vec![PinDef::input("text", PinType::String, PinDefault::String("1, 2".into()))],
+            vec![PinDef::output("value", PinType::Vec2), PinDef::output("success", PinType::Bool)],
+        ),
+        ScriptNodeKind::StringToVec3 => (
+            "String To Vec3",
+            vec![PinDef::input("text", PinType::String, PinDefault::String("1, 2, 3".into()))],
+            vec![PinDef::output("value", PinType::Vec3), PinDef::output("success", PinType::Bool)],
+        ),
+        ScriptNodeKind::StringToVec4 => (
+            "String To Vec4",
+            vec![PinDef::input("text", PinType::String, PinDefault::String("1, 2, 3, 4".into()))],
+            vec![PinDef::output("value", PinType::Vec4), PinDef::output("success", PinType::Bool)],
+        ),
+        ScriptNodeKind::Vec2ToString => (
+            "Vec2 To String",
+            vec![PinDef::input("value", PinType::Vec2, PinDefault::Vec2([0.0, 0.0]))],
+            vec![PinDef::output("text", PinType::String)],
+        ),
+        ScriptNodeKind::Vec3ToString => (
+            "Vec3 To String",
+            vec![PinDef::input("value", PinType::Vec3, PinDefault::Vec3([0.0, 0.0, 0.0]))],
+            vec![PinDef::output("text", PinType::String)],
+        ),
+        ScriptNodeKind::Vec4ToString => (
+            "Vec4 To String",
+            vec![PinDef::input("value", PinType::Vec4, PinDefault::Vec4([0.0, 0.0, 0.0, 1.0]))],
+            vec![PinDef::output("text", PinType::String)],
         ),
         ScriptNodeKind::CmpGt => (
             "Greater (>)",
@@ -1749,6 +1855,89 @@ pub fn compile_visual_script(
                 let b = resolve(1, &reg_map, &mut next_reg, &mut data_ops);
                 let dst = alloc_reg(&mut next_reg);
                 data_ops.push(OpCode::Distance { dst, a, b });
+                reg_map.insert((*id, 0), dst);
+            }
+            ScriptNodeKind::StringToNumber => {
+                let src = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
+                let dst = alloc_reg(&mut next_reg);
+                let success = alloc_reg(&mut next_reg);
+                data_ops.push(OpCode::StringToNumber { dst, success, src });
+                reg_map.insert((*id, 0), dst);
+                reg_map.insert((*id, 1), success);
+            }
+            ScriptNodeKind::NumberToString => {
+                let src = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
+                let decimals = resolve(1, &reg_map, &mut next_reg, &mut data_ops);
+                let dst = alloc_reg(&mut next_reg);
+                data_ops.push(OpCode::NumberToString { dst, src, decimals });
+                reg_map.insert((*id, 0), dst);
+            }
+            ScriptNodeKind::StringToBool => {
+                let src = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
+                let dst = alloc_reg(&mut next_reg);
+                let success = alloc_reg(&mut next_reg);
+                data_ops.push(OpCode::StringToBool { dst, success, src });
+                reg_map.insert((*id, 0), dst);
+                reg_map.insert((*id, 1), success);
+            }
+            ScriptNodeKind::BoolToString => {
+                let src = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
+                let dst = alloc_reg(&mut next_reg);
+                data_ops.push(OpCode::BoolToString { dst, src });
+                reg_map.insert((*id, 0), dst);
+            }
+            ScriptNodeKind::NumberToBool => {
+                let src = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
+                let dst = alloc_reg(&mut next_reg);
+                data_ops.push(OpCode::NumberToBool { dst, src });
+                reg_map.insert((*id, 0), dst);
+            }
+            ScriptNodeKind::BoolToNumber => {
+                let src = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
+                let dst = alloc_reg(&mut next_reg);
+                data_ops.push(OpCode::BoolToNumber { dst, src });
+                reg_map.insert((*id, 0), dst);
+            }
+            ScriptNodeKind::StringToVec2 => {
+                let src = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
+                let dst = alloc_reg(&mut next_reg);
+                let success = alloc_reg(&mut next_reg);
+                data_ops.push(OpCode::StringToVec2 { dst, success, src });
+                reg_map.insert((*id, 0), dst);
+                reg_map.insert((*id, 1), success);
+            }
+            ScriptNodeKind::StringToVec3 => {
+                let src = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
+                let dst = alloc_reg(&mut next_reg);
+                let success = alloc_reg(&mut next_reg);
+                data_ops.push(OpCode::StringToVec3 { dst, success, src });
+                reg_map.insert((*id, 0), dst);
+                reg_map.insert((*id, 1), success);
+            }
+            ScriptNodeKind::StringToVec4 => {
+                let src = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
+                let dst = alloc_reg(&mut next_reg);
+                let success = alloc_reg(&mut next_reg);
+                data_ops.push(OpCode::StringToVec4 { dst, success, src });
+                reg_map.insert((*id, 0), dst);
+                reg_map.insert((*id, 1), success);
+            }
+            ScriptNodeKind::Vec2ToString => {
+                let src = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
+                let dst = alloc_reg(&mut next_reg);
+                data_ops.push(OpCode::Vec2ToString { dst, src });
+                reg_map.insert((*id, 0), dst);
+            }
+            ScriptNodeKind::Vec3ToString => {
+                let src = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
+                let dst = alloc_reg(&mut next_reg);
+                data_ops.push(OpCode::Vec3ToString { dst, src });
+                reg_map.insert((*id, 0), dst);
+            }
+            ScriptNodeKind::Vec4ToString => {
+                let src = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
+                let dst = alloc_reg(&mut next_reg);
+                data_ops.push(OpCode::Vec4ToString { dst, src });
                 reg_map.insert((*id, 0), dst);
             }
             ScriptNodeKind::CmpGt => {
