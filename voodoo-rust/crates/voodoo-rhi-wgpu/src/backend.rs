@@ -2,7 +2,6 @@ use crate::convert;
 use slotmap::SlotMap;
 use std::sync::{Arc, RwLock};
 use voodoo_rhi::*;
-use wgpu::util::DeviceExt;
 
 #[derive(Default)]
 struct WgpuResourcesInner {
@@ -479,26 +478,44 @@ impl RhiDevice for WgpuRhiDevice {
         desc: &BufferDescriptor<'_>,
         initial_data: Option<&[u8]>,
     ) -> BufferHandle {
-        let buf = match initial_data {
-            Some(bytes) => self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some(desc.label),
-                contents: bytes,
-                usage: convert::buffer_usage(desc.usage),
-            }),
-            None => self.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(desc.label),
-                size: desc.size.max(16),
-                usage: convert::buffer_usage(desc.usage),
-                mapped_at_creation: false,
-            }),
-        };
+        let init_len = initial_data.map(|b| b.len() as u64).unwrap_or(0);
+        let raw_size = desc.size.max(init_len).max(16);
+        let aligned_size = (raw_size + 3) & !3;
+        let has_init = initial_data.is_some_and(|b| !b.is_empty());
+
+        let buf = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some(desc.label),
+            size: aligned_size,
+            usage: convert::buffer_usage(desc.usage),
+            mapped_at_creation: has_init,
+        });
+        if let Some(bytes) = initial_data {
+            if !bytes.is_empty() {
+                let mut view = buf.slice(..).get_mapped_range_mut();
+                view[..bytes.len()].copy_from_slice(bytes);
+                drop(view);
+                buf.unmap();
+            }
+        }
         self.resources.write().unwrap().buffers.insert(Arc::new(buf))
     }
 
     fn write_buffer(&mut self, buffer: BufferHandle, offset: u64, data: &[u8]) {
+        if data.is_empty() {
+            return;
+        }
         let res = self.resources.read().unwrap();
         if let Some(buf) = res.buffers.get(buffer) {
-            self.queue.write_buffer(buf, offset, data);
+            if offset + (data.len() as u64) <= buf.size() {
+                self.queue.write_buffer(buf, offset, data);
+            } else {
+                log::warn!(
+                    "write_buffer overrun prevented: offset={} len={} buf_size={}",
+                    offset,
+                    data.len(),
+                    buf.size()
+                );
+            }
         }
     }
 
