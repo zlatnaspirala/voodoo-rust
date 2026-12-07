@@ -30,7 +30,7 @@ use voodoo_render::{CullModeKind, VoodooRenderer};
 use voodoo_rhi::RhiDevice;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -1239,6 +1239,9 @@ impl<'a> EngineScriptHost for AppScriptHost<'a> {
         *self.camera_mode = match mode {
             1 => CameraControlMode::FirstPerson,
             2 => CameraControlMode::Ortho2D,
+            3 => CameraControlMode::ThirdPerson,
+            4 => CameraControlMode::FlyMachine,
+            5 => CameraControlMode::Platformer2D,
             _ => CameraControlMode::Orbit,
         };
         *self.ortho_height = ortho_height.max(1.0);
@@ -1733,6 +1736,8 @@ pub struct VoodooEditorApp {
     pub package_output_dir: String,
     pub package_include_assets: bool,
     pub package_status: String,
+    pub dedicated_server_status: String,
+    dedicated_server: Option<Child>,
     package_config: PackageConfig,
     show_package_config_popup: bool,
     package_target_popup: Option<PackageTarget>,
@@ -1767,6 +1772,10 @@ pub struct VoodooEditorApp {
     pub tick_hook: Option<AppTickHook>,
     pub gpu_tick_hook: Option<AppGpuTickHook>,
     pub hud_hook: Option<AppHudHook>,
+}
+
+impl Drop for VoodooEditorApp {
+    fn drop(&mut self) { self.stop_dedicated_server(); }
 }
 
 impl VoodooEditorApp {
@@ -1876,6 +1885,46 @@ impl VoodooEditorApp {
         }
     }
 
+    fn start_dedicated_server(&mut self) {
+        if self.dedicated_server.is_some() { return; }
+        #[cfg(target_arch = "wasm32")]
+        { self.dedicated_server_status = "Dedicated server requires the desktop editor".into(); return; }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let workspace = package_workspace_root();
+            match Command::new("cargo").args(["run", "-p", "voodoo-signaling", "--release"])
+                .current_dir(&workspace).stdout(Stdio::null()).stderr(Stdio::null()).spawn()
+            {
+                Ok(child) => {
+                    self.dedicated_server = Some(child);
+                    self.dedicated_server_status = "Starting WebRTC signaling server on port 9090…".into();
+                }
+                Err(e) => self.dedicated_server_status = format!("Could not start dedicated server: {e}"),
+            }
+        }
+    }
+
+    fn stop_dedicated_server(&mut self) {
+        if let Some(mut child) = self.dedicated_server.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+            self.dedicated_server_status = "Dedicated server stopped".into();
+        }
+    }
+
+    fn poll_dedicated_server(&mut self) {
+        if let Some(child) = self.dedicated_server.as_mut() {
+            match child.try_wait() {
+                Ok(Some(status)) => {
+                    self.dedicated_server_status = format!("Dedicated server exited ({status})");
+                    self.dedicated_server = None;
+                }
+                Ok(None) => self.dedicated_server_status = "Dedicated server running · ws://127.0.0.1:9090/ws".into(),
+                Err(e) => self.dedicated_server_status = format!("Server process check failed: {e}"),
+            }
+        }
+    }
+
     pub fn is_pointer_over_ui(&self) -> bool {
         self.egui_ctx.is_pointer_over_area()
             || self.egui_ctx.wants_pointer_input()
@@ -1948,6 +1997,8 @@ impl VoodooEditorApp {
             package_output_dir: "packages".into(),
             package_include_assets: true,
             package_status: String::new(),
+            dedicated_server_status: "Dedicated server stopped".into(),
+            dedicated_server: None,
             package_config: PackageConfig::load(),
             show_package_config_popup: false,
             package_target_popup: None,
@@ -2177,6 +2228,7 @@ impl VoodooEditorApp {
     ) {
         let pointer_events = raw_input.events.clone();
         self.poll_platform_package_build();
+        self.poll_dedicated_server();
         if let Some(mut hook) = self.tick_hook.take() {
             hook(self, dt);
             self.tick_hook = Some(hook);
@@ -2425,38 +2477,52 @@ impl VoodooEditorApp {
             );
         }
 
-        // 2. Camera mode update (Orbit, FirstPerson, Ortho2D)
+        // 2. Camera mode update (Orbit, FPS, third-person, fly and pseudo-2D)
         let (w, h) = rhi.surface_size();
         self.scene.camera.aspect = w as f32 / h.max(1) as f32;
         match self.camera_mode {
             CameraControlMode::Orbit => {
                 self.scene.camera.projection = ProjectionMode::Perspective;
-                let dir = Vec3::new(
-                    self.camera_pitch.cos() * self.camera_yaw.sin(),
-                    self.camera_pitch.sin(),
-                    self.camera_pitch.cos() * self.camera_yaw.cos(),
-                )
-                .normalize();
+                let dir = Vec3::new(self.camera_pitch.cos() * self.camera_yaw.sin(), self.camera_pitch.sin(),
+                    self.camera_pitch.cos() * self.camera_yaw.cos()).normalize();
                 self.scene.camera.position = self.camera_target - dir * self.camera_dist;
                 self.scene.camera.forward = dir;
             }
             CameraControlMode::FirstPerson => {
                 self.scene.camera.projection = ProjectionMode::Perspective;
                 self.fps.step(dt, self.camera_yaw, &self.keys);
-                let dir = Vec3::new(
-                    self.camera_pitch.cos() * self.camera_yaw.sin(),
-                    self.camera_pitch.sin(),
-                    self.camera_pitch.cos() * self.camera_yaw.cos(),
-                )
-                .normalize();
+                let dir = Vec3::new(self.camera_pitch.cos() * self.camera_yaw.sin(), self.camera_pitch.sin(),
+                    self.camera_pitch.cos() * self.camera_yaw.cos()).normalize();
                 self.scene.camera.position = self.fps.eye_position();
                 self.scene.camera.forward = dir;
             }
-            CameraControlMode::Ortho2D => {
+            CameraControlMode::ThirdPerson => {
+                self.scene.camera.projection = ProjectionMode::Perspective;
+                let target = self.hierarchy.selected_entity
+                    .and_then(|eid| self.scene.transforms.world(eid).map(|m| m.transform_point3(Vec3::ZERO)))
+                    .unwrap_or(self.camera_target) + Vec3::Y * 1.35;
+                self.camera_target = target;
+                let dir = Vec3::new(self.camera_pitch.cos() * self.camera_yaw.sin(), self.camera_pitch.sin(),
+                    self.camera_pitch.cos() * self.camera_yaw.cos()).normalize();
+                self.scene.camera.position = target - dir * self.camera_dist.max(3.0);
+                self.scene.camera.forward = dir;
+            }
+            CameraControlMode::FlyMachine => {
+                self.scene.camera.projection = ProjectionMode::Perspective;
+                let forward = Vec3::new(self.camera_yaw.sin(), 0.0, self.camera_yaw.cos()).normalize_or_zero();
+                let right = forward.cross(Vec3::Y).normalize_or_zero();
+                let vertical = (if self.keys.space { 1.0 } else { 0.0 }) - (if self.keys.shift { 1.0 } else { 0.0 });
+                let movement = (forward * self.keys.move_z() + right * self.keys.move_x() + Vec3::Y * vertical).normalize_or_zero();
+                self.fps.feet_pos += movement * (self.fps.walk_speed * 1.8 * dt);
+                let dir = Vec3::new(self.camera_pitch.cos() * self.camera_yaw.sin(), self.camera_pitch.sin(),
+                    self.camera_pitch.cos() * self.camera_yaw.cos()).normalize();
+                self.scene.camera.position = self.fps.feet_pos;
+                self.scene.camera.forward = dir;
+            }
+            CameraControlMode::Platformer2D | CameraControlMode::Ortho2D => {
                 self.scene.camera.projection = ProjectionMode::Orthographic;
                 self.scene.camera.ortho_height = self.ortho_height;
-                self.scene.camera.position =
-                    self.camera_target + Vec3::new(0.0, 0.0, self.camera_dist.max(18.0));
+                self.scene.camera.position = self.camera_target + Vec3::new(0.0, 0.0, self.camera_dist.max(18.0));
                 self.scene.camera.forward = Vec3::NEG_Z;
                 self.scene.camera.up = Vec3::Y;
             }
@@ -2576,6 +2642,38 @@ impl VoodooEditorApp {
                             self.has_uncommitted_edit = false;
                             ui.close_menu();
                         }
+                    });
+
+                    ui.menu_button("Gameplay", |ui| {
+                        ui.menu_button("Server", |ui| {
+                            if ui.add_enabled(self.dedicated_server.is_none(), egui::Button::new("▶ Run Dedicated Server")).clicked() {
+                                self.start_dedicated_server();
+                                ui.close_menu();
+                            }
+                            if ui.add_enabled(self.dedicated_server.is_some(), egui::Button::new("■ Stop Dedicated Server")).clicked() {
+                                self.stop_dedicated_server();
+                                ui.close_menu();
+                            }
+                            ui.separator();
+                            ui.label(&self.dedicated_server_status);
+                        });
+                        ui.menu_button("Controllers", |ui| {
+                            for (mode, label) in [
+                                (CameraControlMode::FirstPerson, "FirstPerson"),
+                                (CameraControlMode::ThirdPerson, "ThirdPerson"),
+                                (CameraControlMode::FlyMachine, "FlyMachine"),
+                                (CameraControlMode::Platformer2D, "Platformer (pseudo 2D)"),
+                            ] {
+                                if ui.selectable_label(self.camera_mode == mode, label).clicked() {
+                                    if mode == CameraControlMode::FirstPerson || mode == CameraControlMode::FlyMachine {
+                                        self.fps.feet_pos = self.scene.camera.position - Vec3::Y * self.fps.eye_height;
+                                        self.fps.vel = Vec3::ZERO;
+                                    }
+                                    self.camera_mode = mode;
+                                    ui.close_menu();
+                                }
+                            }
+                        });
                     });
 
                     ui.menu_button("Packages", |ui| {
@@ -3682,6 +3780,9 @@ impl VoodooEditorApp {
                 CameraControlMode::Orbit => 0,
                 CameraControlMode::FirstPerson => 1,
                 CameraControlMode::Ortho2D => 2,
+                CameraControlMode::ThirdPerson => 3,
+                CameraControlMode::FlyMachine => 4,
+                CameraControlMode::Platformer2D => 5,
             },
             camera_yaw: self.camera_yaw,
             camera_pitch: self.camera_pitch,
@@ -3859,6 +3960,9 @@ impl VoodooEditorApp {
         self.camera_mode = match doc.camera_mode {
             1 => CameraControlMode::FirstPerson,
             2 => CameraControlMode::Ortho2D,
+            3 => CameraControlMode::ThirdPerson,
+            4 => CameraControlMode::FlyMachine,
+            5 => CameraControlMode::Platformer2D,
             _ => CameraControlMode::Orbit,
         };
         self.camera_yaw = doc.camera_yaw;
