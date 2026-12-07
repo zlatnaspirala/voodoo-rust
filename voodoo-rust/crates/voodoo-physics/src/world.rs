@@ -55,6 +55,7 @@ struct FallbackBody {
 }
 
 struct FallbackTerrainTri {
+    entity: EntityId,
     a: Vec3,
     b: Vec3,
     c: Vec3,
@@ -180,6 +181,7 @@ impl PhysicsWorld {
                         ) {
                             let offset = transform.translation;
                             self.fallback_terrain_tris.push(FallbackTerrainTri {
+                                entity,
                                 a: Vec3::from_array(a) + offset,
                                 b: Vec3::from_array(b) + offset,
                                 c: Vec3::from_array(c) + offset,
@@ -192,6 +194,7 @@ impl PhysicsWorld {
                         let offset = transform.translation;
                         for w in points.windows(3) {
                             self.fallback_terrain_tris.push(FallbackTerrainTri {
+                                entity,
                                 a: Vec3::from_array(w[0]) + offset,
                                 b: Vec3::from_array(w[1]) + offset,
                                 c: Vec3::from_array(w[2]) + offset,
@@ -218,6 +221,27 @@ impl PhysicsWorld {
         self.entity_to_body.insert(entity, bid);
         self.entity_motions.insert(entity, desc.motion);
         bid
+    }
+
+    pub fn remove_entity(&mut self, entity: EntityId) {
+        if let Some(body_id) = self.entity_to_body.remove(&entity) {
+            self.body_to_entity.remove(&body_id);
+            self.entity_motions.remove(&entity);
+            #[cfg(feature = "jolt-cpp")]
+            unsafe { crate::ffi::voodoo_jolt_remove_body(self.jolt_ptr, body_id); }
+            #[cfg(not(feature = "jolt-cpp"))]
+            {
+                self.fallback_bodies.retain(|body| body.entity != entity);
+                self.body_to_entity.clear();
+                self.entity_to_body.clear();
+                for (index, body) in self.fallback_bodies.iter().enumerate() {
+                    let id = index as u32 + 1;
+                    self.body_to_entity.insert(id, body.entity);
+                    self.entity_to_body.insert(body.entity, id);
+                }
+                self.fallback_terrain_tris.retain(|tri| tri.entity != entity);
+            }
+        }
     }
 
     pub fn has_body(&self, entity: EntityId) -> bool {
