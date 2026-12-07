@@ -384,6 +384,20 @@ pub enum OpCode {
     },
     PrintLog { msg_reg: u16, val_reg: u16 },
 
+    // String, scalar, boolean and vector conversions
+    StringToNumber { dst: u16, success: u16, src: u16 },
+    NumberToString { dst: u16, src: u16, decimals: u16 },
+    StringToBool { dst: u16, success: u16, src: u16 },
+    BoolToString { dst: u16, src: u16 },
+    NumberToBool { dst: u16, src: u16 },
+    BoolToNumber { dst: u16, src: u16 },
+    StringToVec2 { dst: u16, success: u16, src: u16 },
+    StringToVec3 { dst: u16, success: u16, src: u16 },
+    StringToVec4 { dst: u16, success: u16, src: u16 },
+    Vec2ToString { dst: u16, src: u16 },
+    Vec3ToString { dst: u16, src: u16 },
+    Vec4ToString { dst: u16, src: u16 },
+
     Halt,
 }
 
