@@ -1358,7 +1358,7 @@ impl VoodooEditorApp {
             mass: 5.0,
             restitution: 0.65,
         };
-        app.physics.add_body(hero, hero_tr, hero_body);
+        app.physics.add_body(hero, hero_tr, hero_body.clone());
         app.entity_primitives.insert(hero, SavedPrimitiveKind::Sphere);
         app.entity_physics_desc.insert(hero, hero_body);
 
@@ -1380,7 +1380,7 @@ impl VoodooEditorApp {
                 mass: 2.0,
                 restitution: 0.45,
             };
-            app.physics.add_body(cube, tr, cube_body);
+            app.physics.add_body(cube, tr, cube_body.clone());
             app.entity_primitives.insert(cube, SavedPrimitiveKind::Box);
             app.entity_physics_desc.insert(cube, cube_body);
         }
@@ -2323,7 +2323,7 @@ impl VoodooEditorApp {
                     mass: sp.mass,
                     restitution: sp.restitution,
                 };
-                self.physics.add_body(eid, se.transform, desc);
+                self.physics.add_body(eid, se.transform, desc.clone());
                 self.entity_physics_desc.insert(eid, desc);
             }
         }
