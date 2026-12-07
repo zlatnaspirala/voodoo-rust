@@ -25,6 +25,9 @@ pub struct NodeCanvasState {
     pub validation: WgslValidationReport,
     pub compiled_script: CompiledProgram,
     pub script_running: bool,
+    pub play_requested: bool,
+    pub stop_requested: bool,
+    pub script_status: String,
     pub pan: Vec2,
     pub zoom: f32,
     pub show_wgsl_source: bool,
@@ -51,7 +54,10 @@ impl Default for NodeCanvasState {
             script_graph,
             validation,
             compiled_script,
-            script_running: true,
+            script_running: false,
+            play_requested: false,
+            stop_requested: false,
+            script_status: String::new(),
             pan: Vec2::new(20.0, 16.0),
             zoom: 1.0,
             show_wgsl_source: false,
@@ -94,9 +100,17 @@ impl NodeCanvasState {
         }
     }
 
-    pub fn recompile_script(&mut self) {
-        if let Ok(prog) = compile_visual_script(&self.script_graph) {
-            self.compiled_script = prog;
+    pub fn recompile_script(&mut self) -> bool {
+        match compile_visual_script(&self.script_graph) {
+            Ok(prog) => {
+                self.compiled_script = prog;
+                self.script_status = "Compiled successfully".into();
+                true
+            }
+            Err(err) => {
+                self.script_status = format!("Compile error: {err}");
+                false
+            }
         }
     }
 
@@ -255,7 +269,15 @@ impl NodeCanvasState {
                     }
 
                     ui.separator();
-                    ui.checkbox(&mut self.script_running, "Run VM");
+                    if self.script_running {
+                        if ui.add(egui::Button::new("■ STOP").fill(Color32::from_rgb(150, 45, 52))).clicked() {
+                            self.stop_requested = true;
+                        }
+                    } else if ui.add(egui::Button::new("▶ PLAY").fill(Color32::from_rgb(35, 125, 75))).clicked() {
+                        if self.recompile_script() {
+                            self.play_requested = true;
+                        }
+                    }
                     if ui.button("Compile").clicked() {
                         self.recompile_script();
                     }
@@ -265,6 +287,12 @@ impl NodeCanvasState {
                         self.compiled_script.on_tick.len(),
                         self.compiled_script.register_count
                     ));
+                    if !self.script_status.is_empty() {
+                        ui.colored_label(
+                            if self.script_running { Color32::LIGHT_GREEN } else { Color32::GRAY },
+                            &self.script_status,
+                        );
+                    }
                 }
             }
             if self.pending_output_pin.is_some() {
