@@ -10,6 +10,19 @@ High-performance 3D scene graph, GPU-driven WebGPU renderer, Jolt Physics simula
 
 > **Bonus Auto-Installer:** Windows users can install Git, Rust 1.85+, VS C++ Build Tools, CMake, Python, Emscripten (`emsdk`), and `JoltPhysics` in one click via `scripts/install_all.bat` (or `./scripts/install_all.sh` on Linux/macOS).
 
+## Built for Game Developers
+
+Voodoo Rust is for developers who want the flexibility of a modern, high-performance game engine without being locked into a single platform or workflow. The goal is to bring the capabilities that matter in larger game projects into an open, Rust-powered engine that can grow with your game.
+
+- **Build for more than one platform:** Develop around one engine codebase with support paths for Windows, Linux, macOS, the web, Android, and iOS. Choose the target that fits your project, from desktop development to browser delivery and mobile deployment.
+- **Multiplayer from the ground up:** Create connected experiences with the shared networking layer, WebRTC data-channel transport, and a standalone signaling server. The networking layer is designed to be extended to the transport needs of each platform.
+- **Real physics when your game needs it:** Integrate Jolt Physics for full rigid-body simulation, while the lightweight built-in kinematic system handles efficient character movement, AABB queries, and trigger-style interactions without requiring a full physics engine.
+- **A renderer built with performance in mind:** Use a modern GPU-driven rendering pipeline with features such as advanced shadows, screen-space reflections, clustered lighting, and water rendering. Hardware capabilities guide the renderer's path, allowing it to use more advanced GPU features where available and fall back to simpler rendering paths on less capable devices.
+- **Post-processing and visual quality:** Build richer scenes with effects including reflections, bloom, and advanced shadowing, while keeping rendering performance and hardware scalability part of the design.
+- **Tools that belong to the engine:** Work with a native editor, visual scripting, shader graphs, and asset workflows instead of treating the engine as only a runtime library.
+
+Voodoo Rust is an actively evolving project. Platform support, rendering features, and editor workflows continue to develop, so check the build guides and examples for the current state of each target before choosing it for production.
+
 ---
 
 ## Crate Architecture (Single Responsibility)
