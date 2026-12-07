@@ -33,6 +33,7 @@ pub struct NodeCanvasState {
     script_category: ScriptNodeCategory,
     add_script_kind: ScriptNodeKind,
     selected_asset_idx: usize,
+    selected_node: Option<NodeId>,
     pub modified: bool,
 }
 
@@ -59,6 +60,7 @@ impl Default for NodeCanvasState {
             script_category: ScriptNodeCategory::All,
             add_script_kind: ScriptNodeKind::AddMesh,
             selected_asset_idx: 0,
+            selected_node: None,
             modified: false,
         }
     }
@@ -67,12 +69,14 @@ impl Default for NodeCanvasState {
 impl NodeCanvasState {
     pub fn set_script_graph(&mut self, graph: NodeGraph<ScriptNodeKind>) {
         self.script_graph = graph;
+        self.selected_node = None;
         self.pending_output_pin = None;
         self.recompile_script();
     }
 
     pub fn set_shader_graph(&mut self, graph: NodeGraph<ShaderNodeKind>) {
         self.shader_graph = graph;
+        self.selected_node = None;
         self.pending_output_pin = None;
         self.recompile_shader();
     }
@@ -325,6 +329,7 @@ impl NodeCanvasState {
                     self.pan,
                     &mut self.shader_graph,
                     &mut self.pending_output_pin,
+                    &mut self.selected_node,
                 );
                 if dirty {
                     self.recompile_shader();
@@ -341,6 +346,7 @@ impl NodeCanvasState {
                     self.pan,
                     &mut self.script_graph,
                     &mut self.pending_output_pin,
+                    &mut self.selected_node,
                 );
                 if dirty {
                     self.recompile_script();
@@ -348,6 +354,27 @@ impl NodeCanvasState {
                 } else if moved {
                     self.modified = true;
                 }
+            }
+        }
+
+        let delete_selected = response.hovered()
+            && ui.input(|i| i.key_pressed(egui::Key::Delete))
+            && !ui.ctx().wants_keyboard_input();
+        if delete_selected {
+            if let Some(id) = self.selected_node.take() {
+                match self.active_tab {
+                    GraphEditorTab::ShaderNodes => {
+                        self.shader_graph.nodes.retain(|node| node.id != id);
+                        self.shader_graph.edges.retain(|edge| edge.from_node != id && edge.to_node != id);
+                        self.recompile_shader();
+                    }
+                    GraphEditorTab::VisualScript => {
+                        self.script_graph.nodes.retain(|node| node.id != id);
+                        self.script_graph.edges.retain(|edge| edge.from_node != id && edge.to_node != id);
+                        self.recompile_script();
+                    }
+                }
+                self.modified = true;
             }
         }
     }
@@ -377,6 +404,7 @@ fn draw_graph_nodes<K>(
     pan: Vec2,
     graph: &mut NodeGraph<K>,
     pending_output_pin: &mut Option<(NodeId, usize)>,
+    selected_node: &mut Option<NodeId>,
 ) -> (bool, bool) {
     let origin = canvas_rect.left_top().to_vec2() + pan;
     let mut graph_dirty = false;
@@ -440,6 +468,9 @@ fn draw_graph_nodes<K>(
             egui::Id::new(("node_hdr", node.id)),
             egui::Sense::click_and_drag(),
         );
+        if drag_resp.clicked() {
+            *selected_node = Some(node.id);
+        }
         if drag_resp.dragged() {
             let delta = drag_resp.drag_delta();
             if delta.length_sq() > 0.0 {
@@ -450,14 +481,23 @@ fn draw_graph_nodes<K>(
         }
 
         painter.rect_filled(node_rect, 6.0, Color32::from_rgb(31, 36, 48));
+        let is_selected = *selected_node == Some(node.id);
         painter.rect_stroke(
             node_rect,
             6.0,
-            Stroke::new(1.2_f32, Color32::from_rgb(70, 82, 108)),
+            Stroke::new(
+                if is_selected { 2.2 } else { 1.2 },
+                if is_selected { Color32::from_rgb(80, 220, 160) } else { Color32::from_rgb(70, 82, 108) },
+            ),
         );
         painter.rect_filled(header_rect, 6.0, Color32::from_rgb(44, 62, 92));
+        painter.circle_filled(
+            Pos2::new(top_left.x + 11.0, top_left.y + HEADER_H * 0.5),
+            4.0,
+            if is_selected { Color32::from_rgb(80, 220, 160) } else { Color32::from_rgb(105, 118, 140) },
+        );
         painter.text(
-            Pos2::new(top_left.x + 8.0, top_left.y + HEADER_H * 0.5),
+            Pos2::new(top_left.x + 22.0, top_left.y + HEADER_H * 0.5),
             egui::Align2::LEFT_CENTER,
             &node.title,
             egui::FontId::proportional(12.0),
