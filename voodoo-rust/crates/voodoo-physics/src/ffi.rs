@@ -24,6 +24,7 @@ pub struct VoodooJoltWorld {
 unsafe extern "C" {
     pub fn voodoo_jolt_create(gx: f32, gy: f32, gz: f32) -> *mut VoodooJoltWorld;
     pub fn voodoo_jolt_destroy(world: *mut VoodooJoltWorld);
+    pub fn voodoo_jolt_remove_body(world: *mut VoodooJoltWorld, body_id: u32);
     pub fn voodoo_jolt_add_box(
         world: *mut VoodooJoltWorld,
         hx: f32,
