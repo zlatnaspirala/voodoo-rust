@@ -2791,7 +2791,7 @@ impl VoodooEditorApp {
                     .open(&mut open)
                     .resizable(true)
                     .default_width(560.0)
-                    .frame(egui::Frame::window(&ctx.style()).inner_margin(egui::Margin::same(16)))
+                    .frame(egui::Frame::window(&ctx.style()).inner_margin(egui::Margin::same(16.0)))
                     .show(ctx, |ui| {
                         ui.spacing_mut().item_spacing.y = 8.0;
                         ui.label("Set up the external toolchains used by platform packaging.");
@@ -2864,7 +2864,7 @@ impl VoodooEditorApp {
                     .open(&mut open)
                     .resizable(true)
                     .default_width(410.0)
-                    .frame(egui::Frame::window(&ctx.style()).inner_margin(egui::Margin::same(16)))
+                    .frame(egui::Frame::window(&ctx.style()).inner_margin(egui::Margin::same(16.0)))
                     .show(ctx, |ui| {
                         ui.spacing_mut().item_spacing.y = 8.0;
                         ui.label("Export a standalone project bundle (.voodoo.json + manifest + assets).");
@@ -2929,7 +2929,7 @@ impl VoodooEditorApp {
                     .open(&mut open)
                     .resizable(true)
                     .default_width(490.0)
-                    .frame(egui::Frame::window(&ctx.style()).inner_margin(egui::Margin::same(16)))
+                    .frame(egui::Frame::window(&ctx.style()).inner_margin(egui::Margin::same(16.0)))
                     .show(ctx, |ui| {
                         ui.spacing_mut().item_spacing.y = 8.0;
                         let output = match target {
