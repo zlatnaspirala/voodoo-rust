@@ -22,6 +22,7 @@ typedef struct VoodooJoltCollisionEvent {
 
 VoodooJoltWorld* voodoo_jolt_create(float gx, float gy, float gz);
 void voodoo_jolt_destroy(VoodooJoltWorld* world);
+void voodoo_jolt_remove_body(VoodooJoltWorld* world, uint32_t body_id);
 uint32_t voodoo_jolt_add_box(VoodooJoltWorld* world, float hx, float hy, float hz, float px, float py, float pz, float qx, float qy, float qz, float qw, uint8_t motion_type, float mass);
 uint32_t voodoo_jolt_add_sphere(VoodooJoltWorld* world, float radius, float px, float py, float pz, uint8_t motion_type, float mass);
 uint32_t voodoo_jolt_add_convex_hull(
