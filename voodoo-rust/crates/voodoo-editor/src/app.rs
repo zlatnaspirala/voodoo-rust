@@ -2192,7 +2192,7 @@ impl VoodooEditorApp {
                 egui::Window::new("About Voodoo Rust")
                     .open(&mut open)
                     .resizable(false)
-                    .default_width(370.0)
+                    .default_width(400.0)
                     .show(ctx, |ui| {
                         ui.heading("Voodoo Rust (voodoo)");
                         ui.label("Version 0.1.0 — Rust + WebGPU / Emdawn 3D Engine & Editor");
@@ -2207,6 +2207,10 @@ impl VoodooEditorApp {
                         ui.small("• Right-Drag: Orbit Camera | Scroll: Zoom");
                         ui.small("• Gizmo: Select entity in Scene Hierarchy, drag X/Y/Z handles");
                         ui.small("• Undo / Redo: Ctrl+Z / Ctrl+Y (or Edit menu)");
+                        ui.separator();
+                        ui.label("Licenses & Asset Attribution:");
+                        ui.small("• Engine Source: Apache-2.0 License");
+                        ui.small("• Mixamo (mixamo.com): Character models & animation clips in assets/ are royalty-free assets provided by Adobe Mixamo under the Adobe General Terms of Use / Mixamo License (attribution: mixamo.com). Do not redistribute raw Mixamo source files as standalone stock assets.");
                         ui.separator();
                         if ui.button("Close").clicked() {
                             close_clicked = true;

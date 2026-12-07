@@ -425,7 +425,7 @@ pub fn load_obj_bytes(bytes: &[u8]) -> Result<SceneImport, GltfError> {
         });
         nodes.push(ImportedNode {
             name: b.name,
-            transform: Transform::IDENTITY,
+            transform: Transform::default(),
             parent: None,
             mesh_indices: vec![idx],
         });
