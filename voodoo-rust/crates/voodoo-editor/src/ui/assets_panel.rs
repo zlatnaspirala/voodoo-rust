@@ -259,8 +259,8 @@ fn build_preview(assets: &AssetRegistry, rel_path: &str) -> CachedAssetPreview {
                     )];
                     for t in doc.terrains.iter().take(3) {
                         summary_lines.push(format!(
-                            "Terrain '{}' ({}x{}m)",
-                            t.name, t.size_x, t.size_z
+                            "Terrain '{}' ({}x{}m, {}x{} grid)",
+                            t.name, t.width, t.depth, t.segments_x, t.segments_z
                         ));
                     }
                     CachedAssetPreview {
