@@ -210,7 +210,7 @@ fn build_preview(assets: &AssetRegistry, rel_path: &str) -> CachedAssetPreview {
                 let total_tris: usize = imported
                     .meshes
                     .iter()
-                    .map(|m| m.geometry.indices.len() / 3)
+                    .map(|m| m.geometry.lod_indices[0].len() / 3)
                     .sum();
                 let summary_lines = vec![
                     format!(
@@ -300,7 +300,7 @@ fn build_preview(assets: &AssetRegistry, rel_path: &str) -> CachedAssetPreview {
                 let total_tris: usize = imported
                     .meshes
                     .iter()
-                    .map(|m| m.geometry.indices.len() / 3)
+                    .map(|m| m.geometry.lod_indices[0].len() / 3)
                     .sum();
                 CachedAssetPreview {
                     rel_path: rel_path.to_string(),

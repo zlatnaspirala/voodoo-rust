@@ -25,7 +25,7 @@ pub struct WinitAppRunner {
     orbit_dragging: bool,
     fps_left_dragging: bool,
     active_touch_id: Option<u64>,
-    modifiers: winit::keyboard::Modifiers,
+    egui_modifiers: egui::Modifiers,
 }
 
 impl Default for WinitAppRunner {
@@ -55,18 +55,7 @@ impl WinitAppRunner {
             orbit_dragging: false,
             fps_left_dragging: false,
             active_touch_id: None,
-            modifiers: winit::keyboard::Modifiers::default(),
-        }
-    }
-
-    fn egui_modifiers(&self) -> egui::Modifiers {
-        let s = self.modifiers.state();
-        egui::Modifiers {
-            alt: s.alt_key(),
-            ctrl: s.control_key(),
-            shift: s.shift_key(),
-            mac_cmd: cfg!(target_os = "macos") && s.super_key(),
-            command: s.control_key() || (cfg!(target_os = "macos") && s.super_key()),
+            egui_modifiers: egui::Modifiers::default(),
         }
     }
 }
@@ -154,11 +143,18 @@ impl ApplicationHandler for WinitAppRunner {
                 }
             }
             WindowEvent::ModifiersChanged(mods) => {
-                self.modifiers = mods;
+                let s = mods.state();
+                self.egui_modifiers = egui::Modifiers {
+                    alt: s.alt_key(),
+                    ctrl: s.control_key(),
+                    shift: s.shift_key(),
+                    mac_cmd: cfg!(target_os = "macos") && s.super_key(),
+                    command: s.control_key() || (cfg!(target_os = "macos") && s.super_key()),
+                };
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 let pressed = event.state == ElementState::Pressed;
-                let mods = self.egui_modifiers();
+                let mods = self.egui_modifiers;
                 if let PhysicalKey::Code(code) = event.physical_key {
                     if let Some(egui_key) = winit_to_egui_key(code) {
                         self.events.push(egui::Event::Key {
@@ -306,7 +302,7 @@ impl ApplicationHandler for WinitAppRunner {
                 let now = Instant::now();
                 let dt = (now - self.last_frame).as_secs_f32().clamp(0.001, 0.1);
                 self.last_frame = now;
-                let mods = self.egui_modifiers();
+                let mods = self.egui_modifiers;
                 if let (Some(rhi), Some(app), Some(win)) =
                     (self.rhi.as_mut(), self.app.as_mut(), self.window.as_ref())
                 {
