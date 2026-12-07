@@ -24,7 +24,7 @@ pub struct RenderSettings {
 impl Default for RenderSettings {
     fn default() -> Self {
         Self {
-            enable_hiz_occlusion: true,
+            enable_hiz_occlusion: false,
             enable_ssr: true,
             enable_contact_shadows: true,
             enable_planar_water: true,
