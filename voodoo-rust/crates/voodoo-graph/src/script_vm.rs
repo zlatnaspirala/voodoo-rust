@@ -1058,13 +1058,16 @@ impl ScriptVm {
                     self.registers[*success as usize] = Value::Bool(parsed.is_some());
                 }
                 OpCode::BoolToString { dst, src } => {
-                    self.registers[*dst as usize] = Value::Str(self.registers[*src as usize].as_bool().to_string());
+                    let value = self.registers[*src as usize].as_bool();
+                    self.registers[*dst as usize] = Value::Str(value.to_string());
                 }
                 OpCode::NumberToBool { dst, src } => {
-                    self.registers[*dst as usize] = Value::Bool(self.registers[*src as usize].as_f32() != 0.0);
+                    let value = self.registers[*src as usize].as_f32();
+                    self.registers[*dst as usize] = Value::Bool(value != 0.0);
                 }
                 OpCode::BoolToNumber { dst, src } => {
-                    self.registers[*dst as usize] = Value::Float(if self.registers[*src as usize].as_bool() { 1.0 } else { 0.0 });
+                    let value = self.registers[*src as usize].as_bool();
+                    self.registers[*dst as usize] = Value::Float(if value { 1.0 } else { 0.0 });
                 }
                 OpCode::StringToVec2 { dst, success, src } => {
                     let text = self.registers[*src as usize].as_str();
