@@ -3263,51 +3263,78 @@ impl VoodooEditorApp {
                         ui.spacing_mut().item_spacing.y = 8.0;
                         ui.label("Set up the external toolchains used by platform packaging.");
                         ui.separator();
-                        ui.label("Android NDK root");
-                        ui.add(egui::TextEdit::singleline(&mut self.package_config.android_ndk_path)
-                            .desired_width(f32::INFINITY));
-                        match self.package_config.validate_ndk() {
-                            Ok(_) => ui.colored_label(egui::Color32::LIGHT_GREEN, "Valid Android NDK"),
-                            Err(e) => ui.colored_label(egui::Color32::YELLOW, e),
-                        };
-                        ui.separator();
-                        ui.label("Jolt Physics repository (absolute path)");
-                        ui.add(egui::TextEdit::singleline(&mut self.package_config.jolt_physics_path)
-                            .desired_width(f32::INFINITY));
-                        match self.package_config.validate_jolt() {
-                            Ok(_) => ui.colored_label(egui::Color32::LIGHT_GREEN, "Valid Jolt source tree"),
-                            Err(e) => ui.colored_label(egui::Color32::YELLOW, e),
-                        };
-                        ui.separator();
-                        ui.label("Emscripten SDK root");
-                        ui.add(egui::TextEdit::singleline(&mut self.package_config.emsdk_path)
-                            .desired_width(f32::INFINITY));
-                        match self.package_config.validate_emsdk() {
-                            Ok(_) => ui.colored_label(egui::Color32::LIGHT_GREEN, "Valid Emscripten SDK"),
-                            Err(e) => ui.colored_label(egui::Color32::YELLOW, e),
-                        };
-                        ui.separator();
-                        ui.label("Android Gradle project (optional; needed for signed AAB)");
-                        ui.add(egui::TextEdit::singleline(&mut self.package_config.android_gradle_project)
-                            .desired_width(f32::INFINITY));
-                        let gradle_path = Path::new(self.package_config.android_gradle_project.trim());
-                        if self.package_config.android_gradle_project.trim().is_empty() {
-                            ui.colored_label(egui::Color32::GRAY, "Not configured — Android native .so builds remain available");
-                        } else if gradle_path.is_absolute() && gradle_path.join("app").is_dir() {
-                            ui.colored_label(egui::Color32::LIGHT_GREEN, "Android Gradle app folder found");
-                        } else {
-                            ui.colored_label(egui::Color32::YELLOW, "Expected an absolute path containing app/");
-                        }
-                        ui.separator();
-                        ui.label("Google Play upload keystore");
-                        ui.add(egui::TextEdit::singleline(&mut self.package_config.android_keystore_path)
-                            .desired_width(f32::INFINITY));
-                        ui.horizontal(|ui| {
-                            ui.label("Key alias");
-                            ui.add(egui::TextEdit::singleline(&mut self.package_config.android_key_alias)
-                                .desired_width(220.0));
+                        ui.collapsing("Windows / Desktop", |ui| {
+                            ui.label("Desktop icon file (.ico, .png or .icns; optional)");
+                            ui.add(egui::TextEdit::singleline(&mut self.package_config.desktop_icon_path)
+                                .desired_width(f32::INFINITY));
+                            match self.package_config.validate_desktop_icon() {
+                                Ok(Some(_)) => { ui.colored_label(egui::Color32::LIGHT_GREEN, "Icon file validated; copied into desktop package output"); }
+                                Ok(None) => { ui.colored_label(egui::Color32::GRAY, "No custom icon selected"); }
+                                Err(e) => { ui.colored_label(egui::Color32::YELLOW, e); }
+                            }
+                            ui.checkbox(&mut self.package_config.desktop_start_fullscreen, "Start desktop app in fullscreen");
+                            ui.small("Fullscreen startup is applied by the desktop window backend on supported platforms.");
                         });
-                        ui.small("Keystore passwords are entered in the Android build popup and are never saved in this config.");
+                        ui.separator();
+                        ui.collapsing("Android", |ui| {
+                            ui.label("Android SDK root");
+                            ui.add(egui::TextEdit::singleline(&mut self.package_config.android_sdk_path)
+                                .desired_width(f32::INFINITY));
+                            match self.package_config.validate_android_sdk() {
+                                Ok(_) => { ui.colored_label(egui::Color32::LIGHT_GREEN, "Valid Android SDK"); }
+                                Err(e) => { ui.colored_label(egui::Color32::YELLOW, e); }
+                            }
+                            ui.separator();
+                            ui.label("Android NDK root");
+                            ui.add(egui::TextEdit::singleline(&mut self.package_config.android_ndk_path)
+                                .desired_width(f32::INFINITY));
+                            match self.package_config.validate_ndk() {
+                                Ok(_) => { ui.colored_label(egui::Color32::LIGHT_GREEN, "Valid Android NDK"); }
+                                Err(e) => { ui.colored_label(egui::Color32::YELLOW, e); }
+                            }
+                            ui.separator();
+                            ui.label("Android Gradle project (optional; needed for signed AAB)");
+                            ui.add(egui::TextEdit::singleline(&mut self.package_config.android_gradle_project)
+                                .desired_width(f32::INFINITY));
+                            let gradle_path = Path::new(self.package_config.android_gradle_project.trim());
+                            if self.package_config.android_gradle_project.trim().is_empty() {
+                                ui.colored_label(egui::Color32::GRAY, "Not configured — Android native .so builds remain available");
+                            } else if gradle_path.is_absolute() && gradle_path.join("app").is_dir() {
+                                ui.colored_label(egui::Color32::LIGHT_GREEN, "Android Gradle app folder found");
+                            } else {
+                                ui.colored_label(egui::Color32::YELLOW, "Expected an absolute path containing app/");
+                            }
+                            ui.separator();
+                            ui.label("Google Play upload keystore");
+                            ui.add(egui::TextEdit::singleline(&mut self.package_config.android_keystore_path)
+                                .desired_width(f32::INFINITY));
+                            ui.horizontal(|ui| {
+                                ui.label("Key alias");
+                                ui.add(egui::TextEdit::singleline(&mut self.package_config.android_key_alias)
+                                    .desired_width(220.0));
+                            });
+                            ui.small("Keystore passwords are entered in the Android build popup and are never saved in this config.");
+                        });
+                        ui.separator();
+                        ui.collapsing("Web / Emscripten", |ui| {
+                            ui.label("Emscripten SDK root");
+                            ui.add(egui::TextEdit::singleline(&mut self.package_config.emsdk_path)
+                                .desired_width(f32::INFINITY));
+                            match self.package_config.validate_emsdk() {
+                                Ok(_) => { ui.colored_label(egui::Color32::LIGHT_GREEN, "Valid Emscripten SDK"); }
+                                Err(e) => { ui.colored_label(egui::Color32::YELLOW, e); }
+                            }
+                        });
+                        ui.separator();
+                        ui.collapsing("Jolt Physics (shared)", |ui| {
+                            ui.label("Jolt Physics repository (absolute path)");
+                            ui.add(egui::TextEdit::singleline(&mut self.package_config.jolt_physics_path)
+                                .desired_width(f32::INFINITY));
+                            match self.package_config.validate_jolt() {
+                                Ok(_) => { ui.colored_label(egui::Color32::LIGHT_GREEN, "Valid Jolt source tree"); }
+                                Err(e) => { ui.colored_label(egui::Color32::YELLOW, e); }
+                            }
+                        });
                         ui.separator();
                         ui.horizontal(|ui| {
                             if ui.button("Save Configuration").clicked() {
