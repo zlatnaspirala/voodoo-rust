@@ -678,7 +678,7 @@ impl SubScriptWindowState {
                         egui::Vec2::new(half_width, ui.available_height()),
                         egui::Layout::top_down(egui::Align::LEFT),
                         |ui| {
-                            self.draw_3d_preview(ui, root_eid, root_name, scene, entity_physics_desc);
+                            self.draw_3d_preview(ui, root_eid, root_name, scene, entity_physics_desc, mesh_buckets);
                         },
                     );
 
@@ -832,9 +832,58 @@ impl SubScriptWindowState {
         painter.rect_filled(rect, 4.0, Color32::from_rgb(14, 18, 25));
         painter.rect_stroke(rect, 4.0, Stroke::new(1.5, Color32::from_rgb(45, 60, 85)));
 
-        // Camera projection
+        // Collect the complete sub-scene, not only the direct children. GLB mesh
+        // primitives are commonly attached to deeper nodes beneath the armature root.
+        let mut subtree_entities = vec![root_eid];
+        let mut cursor = 0;
+        while cursor < subtree_entities.len() {
+            let parent = subtree_entities[cursor];
+            subtree_entities.extend(scene.children_of(parent));
+            cursor += 1;
+        }
+        let root_world = scene.transforms.world(root_eid).unwrap_or(Mat4::IDENTITY);
+        let root_inverse = root_world.inverse();
+        let preview_meshes: Vec<(Mat4, &GeometryBucket, Color32)> = scene
+            .instances
+            .iter()
+            .filter(|instance| instance.visible && subtree_entities.contains(&instance.entity))
+            .filter_map(|instance| {
+                let geometry = mesh_buckets.get(&instance.mesh)?;
+                let world = scene.transforms.world(instance.entity).unwrap_or(Mat4::IDENTITY);
+                let color = if self.selected_child == Some(instance.entity) {
+                    Color32::from_rgb(75, 190, 245)
+                } else {
+                    Color32::from_rgb(105, 155, 205)
+                };
+                Some((root_inverse * world, geometry, color))
+            })
+            .collect();
+
+        let mut bounds_min = Vec3::splat(f32::MAX);
+        let mut bounds_max = Vec3::splat(f32::MIN);
+        for (transform, geometry, _) in &preview_meshes {
+            for vertex in &geometry.vertices {
+                let position = transform.transform_point3(Vec3::from_array(vertex.position));
+                bounds_min = bounds_min.min(position);
+                bounds_max = bounds_max.max(position);
+            }
+        }
+        let preview_center = if preview_meshes.is_empty() {
+            Vec3::ZERO
+        } else {
+            (bounds_min + bounds_max) * 0.5
+        };
+        let preview_radius = if preview_meshes.is_empty() {
+            4.0
+        } else {
+            ((bounds_max - bounds_min) * 0.5).length().max(0.25)
+        };
+
+        // Camera projection auto-fits imported geometry to the available viewport.
         let center_2d = rect.center() + self.preview_pan;
-        let scale_factor = 32.0 * self.preview_zoom;
+        let scale_factor = (rect.width().min(rect.height()).max(80.0) * 0.40
+            / preview_radius)
+            * self.preview_zoom;
 
         let cy = self.preview_yaw.cos();
         let sy = self.preview_yaw.sin();
@@ -843,12 +892,14 @@ impl SubScriptWindowState {
 
         // 3D to 2D projection closure: returns (screen_pos, depth_z)
         let project = |v: Vec3| -> (Pos2, f32) {
+            let v = v - preview_center;
             let x1 = cy * v.x + sy * v.z;
             let z1 = -sy * v.x + cy * v.z;
             let y1 = cp * v.y - sp * z1;
             let z2 = sp * v.y + cp * z1;
 
-            let pers_factor = 1.0 / (1.0 + z2 * 0.035).max(0.12);
+            let camera_distance = preview_radius * 3.5;
+            let pers_factor = camera_distance / (camera_distance + z2).max(camera_distance * 0.15);
             let screen_pos = Pos2::new(
                 center_2d.x + x1 * scale_factor * pers_factor,
                 center_2d.y - y1 * scale_factor * pers_factor,
@@ -928,6 +979,47 @@ impl SubScriptWindowState {
 
         let light_dir = Vec3::new(0.45, 0.85, 0.35).normalize();
 
+        // Draw the actual imported triangle meshes. Animation is already sampled into
+        // scene transforms by the editor tick, so this preview follows animated GLBs.
+        for (transform, geometry, base_color) in &preview_meshes {
+            for triangle in geometry.lod_indices[0].chunks_exact(3) {
+                let i0 = triangle[0] as usize;
+                let i1 = triangle[1] as usize;
+                let i2 = triangle[2] as usize;
+                let Some(v0) = geometry.vertices.get(i0) else { continue };
+                let Some(v1) = geometry.vertices.get(i1) else { continue };
+                let Some(v2) = geometry.vertices.get(i2) else { continue };
+
+                let p0 = transform.transform_point3(Vec3::from_array(v0.position));
+                let p1 = transform.transform_point3(Vec3::from_array(v1.position));
+                let p2 = transform.transform_point3(Vec3::from_array(v2.position));
+                let normal = (p1 - p0).cross(p2 - p0).normalize_or_zero();
+                let shade = if self.preview_lighting {
+                    0.28 + normal.dot(light_dir).max(0.0) * 0.72
+                } else {
+                    1.0
+                };
+                let color = Color32::from_rgb(
+                    (base_color.r() as f32 * shade) as u8,
+                    (base_color.g() as f32 * shade) as u8,
+                    (base_color.b() as f32 * shade) as u8,
+                );
+                let (screen0, depth0) = project(p0);
+                let (screen1, depth1) = project(p1);
+                let (screen2, depth2) = project(p2);
+                faces.push(RenderFace {
+                    depth: (depth0 + depth1 + depth2) / 3.0,
+                    points: vec![screen0, screen1, screen2],
+                    fill: color,
+                    stroke: if self.preview_wireframe {
+                        Stroke::new(0.45, Color32::from_rgb(24, 34, 48))
+                    } else {
+                        Stroke::NONE
+                    },
+                });
+            }
+        }
+
         // Helper to generate a 3D solid shaded box
         let mut add_solid_box = |center: Vec3,
                                  size: Vec3,
@@ -999,7 +1091,11 @@ impl SubScriptWindowState {
             (parent_scale.y * 1.5).clamp(0.8, 5.0),
             (parent_scale.z * 1.5).clamp(0.8, 5.0),
         );
-        let parent_center = Vec3::new(0.0, parent_box_size.y * 0.5, 0.0);
+        let parent_center = if preview_meshes.is_empty() {
+            Vec3::new(0.0, parent_box_size.y * 0.5, 0.0)
+        } else {
+            Vec3::ZERO
+        };
         let is_root_selected = self.selected_child == Some(root_eid);
 
         let parent_base_col = if is_root_selected {
@@ -1013,17 +1109,18 @@ impl SubScriptWindowState {
             Color32::from_rgb(250, 215, 80)
         };
 
-        add_solid_box(
-            parent_center,
-            parent_box_size,
-            parent_tr.rotation,
-            parent_base_col,
-            parent_wire_col,
-            self.preview_lighting,
-        );
+        if preview_meshes.is_empty() {
+            add_solid_box(
+                parent_center,
+                parent_box_size,
+                parent_tr.rotation,
+                parent_base_col,
+                parent_wire_col,
+                self.preview_lighting,
+            );
 
-        // 5. Generate Solid 3D Children Geometry
-        for child_eid in &children {
+            // Primitive-only sub-scenes retain the simple transform preview.
+            for child_eid in &children {
             let is_child_sel = self.selected_child == Some(*child_eid);
             let child_tr = scene.transforms.local(*child_eid).unwrap_or_default();
             let c_pos = child_tr.translation;
@@ -1045,14 +1142,15 @@ impl SubScriptWindowState {
                 (c_scale.z * 1.2).clamp(0.4, 4.0),
             );
 
-            add_solid_box(
-                c_pos,
-                c_size,
-                child_tr.rotation,
-                base_col,
-                wire_col,
-                self.preview_lighting,
-            );
+                add_solid_box(
+                    c_pos,
+                    c_size,
+                    child_tr.rotation,
+                    base_col,
+                    wire_col,
+                    self.preview_lighting,
+                );
+            }
         }
 
         // Sort all 3D faces from back to front for proper 3D depth
