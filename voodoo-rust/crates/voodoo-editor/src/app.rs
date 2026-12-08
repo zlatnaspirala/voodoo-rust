@@ -501,7 +501,7 @@ fn run_platform_package_build(
             };
             let script_tag = r#"<script src="./voodoo-editor.js"></script>"#;
             if !shell.contains("{{{ SCRIPT }}}") {
-                return format!("Web shell is missing the Emscripten {{{{ SCRIPT }}}} placeholder: {}", shell_path.display());
+                return "Web shell is missing the Emscripten script placeholder.".into();
             }
             let shell = shell.replace("{{{ SCRIPT }}}", script_tag);
             if let Err(e) = std::fs::write(output_dir.join("shell.html"), shell) {
