@@ -202,7 +202,12 @@ struct PackageBuildOptions {
 }
 
 pub fn desktop_start_fullscreen() -> bool {
-    PackageConfig::load().desktop_start_fullscreen
+    let packaged_setting = std::env::current_exe().ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join("voodoo.desktop.config.json")))
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .and_then(|json| serde_json::from_str::<serde_json::Value>(&json).ok())
+        .and_then(|value| value.get("desktop_start_fullscreen").and_then(serde_json::Value::as_bool));
+    packaged_setting.unwrap_or_else(|| PackageConfig::load().desktop_start_fullscreen)
 }
 
 fn package_workspace_root() -> PathBuf {
@@ -287,9 +292,17 @@ fn run_platform_package_build(
         return format!("Could not create output folder: {e}");
     }
     if matches!(target, PackageTarget::Windows | PackageTarget::SteamDeck) {
+        let desktop_settings = serde_json::json!({
+            "desktop_start_fullscreen": config.desktop_start_fullscreen
+        });
+        if let Ok(json) = serde_json::to_string_pretty(&desktop_settings) {
+            if let Err(e) = std::fs::write(output_dir.join("voodoo.desktop.config.json"), json) {
+                return format!("Could not write desktop startup settings: {e}");
+            }
+        }
         match config.validate_desktop_icon() {
             Ok(Some(icon_path)) => {
-                let extension = icon_path.extension().and_then(|value| value.to_str()).unwrap_or("ico");
+                let extension = icon_path.extension().and_then(|value| value.to_str()).unwrap_or("ico").to_ascii_lowercase();
                 if let Err(e) = std::fs::copy(&icon_path, output_dir.join(format!("desktop-icon.{extension}"))) {
                     return format!("Could not stage desktop icon {}: {e}", icon_path.display());
                 }
@@ -346,6 +359,7 @@ fn run_platform_package_build(
                 let shortcut = output_dir.join("Voodoo Rust.lnk");
                 let icon = config.validate_desktop_icon().ok().flatten()
                     .filter(|path| path.extension().and_then(|ext| ext.to_str()).map(|ext| ext.eq_ignore_ascii_case("ico")).unwrap_or(false))
+                    .map(|_| output_dir.join("desktop-icon.ico"))
                     .unwrap_or_else(|| destination.clone());
                 let quote = |path: &Path| format!("'{}'", path.to_string_lossy().replace('\'', "''"));
                 let script = format!(
