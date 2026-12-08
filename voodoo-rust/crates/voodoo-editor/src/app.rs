@@ -2114,9 +2114,23 @@ impl VoodooEditorApp {
         {
             let workspace = package_workspace_root();
             match Command::new("cargo").args(["run", "-p", "voodoo-signaling", "--release"])
-                .current_dir(&workspace).stdout(Stdio::null()).stderr(Stdio::null()).spawn()
+                .current_dir(&workspace).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()
             {
-                Ok(child) => {
+                Ok(mut child) => {
+                    let (tx, rx) = mpsc::channel();
+                    if let Some(stdout) = child.stdout.take() {
+                        let tx = tx.clone();
+                        thread::spawn(move || {
+                            for line in BufReader::new(stdout).lines().flatten() { let _ = tx.send(line); }
+                        });
+                    }
+                    if let Some(stderr) = child.stderr.take() {
+                        thread::spawn(move || {
+                            for line in BufReader::new(stderr).lines().flatten() { let _ = tx.send(format!("[stderr] {line}")); }
+                        });
+                    }
+                    self.signaling_log.clear();
+                    self.signaling_log_rx = Some(rx);
                     self.dedicated_server = Some(child);
                     self.dedicated_server_status = "Starting WebRTC signaling service on port 9090…".into();
                 }
@@ -2130,10 +2144,20 @@ impl VoodooEditorApp {
             let _ = child.kill();
             let _ = child.wait();
             self.dedicated_server_status = "WebRTC signaling service stopped".into();
+            self.signaling_log_rx = None;
         }
     }
 
     fn poll_dedicated_server(&mut self) {
+        let mut new_lines = Vec::new();
+        if let Some(rx) = &self.signaling_log_rx {
+            while let Ok(line) = rx.try_recv() { new_lines.push(line); }
+        }
+        self.signaling_log.extend(new_lines);
+        if self.signaling_log.len() > 500 {
+            let excess = self.signaling_log.len() - 500;
+            self.signaling_log.drain(..excess);
+        }
         let result = self.dedicated_server.as_mut().map(Child::try_wait);
         match result {
             Some(Ok(Some(status))) => {
@@ -3137,7 +3161,10 @@ impl VoodooEditorApp {
             if self.show_panels {
                 if self.show_hierarchy {
                     egui::SidePanel::left("hierarchy_panel")
-                        .default_width(275.0)
+                        .default_width(360.0)
+                        .min_width(300.0)
+                        .max_width(520.0)
+                        .resizable(true)
                         .show(ctx, |ui| {
                             self.hierarchy.draw(
                                 ui,
@@ -3145,17 +3172,31 @@ impl VoodooEditorApp {
                                 &mut self.physics,
                                 &mut self.net,
                                 &self.entity_sub_scripts,
+                                &self.imported_animations,
                             );
                         });
                 }
 
-                if self.show_render_panel || self.show_assets_panel {
+                if self.show_render_panel || self.show_assets_panel || self.dedicated_server.is_some() || !self.signaling_log.is_empty() {
                     egui::SidePanel::right("right_inspector_panel")
                         .default_width(290.0)
                         .show(ctx, |ui| {
                             egui::ScrollArea::vertical()
                                 .id_salt("right_panel_scroll")
                                 .show(ui, |ui| {
+                                    if self.dedicated_server.is_some() || !self.signaling_log.is_empty() {
+                                        egui::CollapsingHeader::new("WebRTC Signaling Console")
+                                            .default_open(true)
+                                            .show(ui, |ui| {
+                                                ui.small(&self.dedicated_server_status);
+                                                egui::ScrollArea::vertical().max_height(180.0).stick_to_bottom(true).show(ui, |ui| {
+                                                    for line in &self.signaling_log {
+                                                        ui.label(egui::RichText::new(line).monospace().size(11.0));
+                                                    }
+                                                });
+                                            });
+                                        ui.separator();
+                                    }
                                     if self.show_render_panel {
                                         let before_render = (
                                             self.renderer.settings.enable_hiz_occlusion,
