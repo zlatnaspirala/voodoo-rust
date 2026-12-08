@@ -3480,6 +3480,7 @@ impl VoodooEditorApp {
                 &self.assets,
                 &mut self.physics,
                 &mut self.entity_physics_desc,
+                &self.mesh_buckets,
             );
 
             let viewport_rect = ctx.available_rect();
