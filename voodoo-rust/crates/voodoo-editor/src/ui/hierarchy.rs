@@ -59,6 +59,7 @@ impl HierarchyUiState {
         physics: &mut PhysicsWorld,
         net: &mut NetworkSession,
         sub_scripts: &std::collections::HashMap<EntityId, crate::project::SubScriptData>,
+        imported_animations: &[(voodoo_gltf::AnimationClip, Vec<EntityId>)],
     ) {
         ui.heading("Scene Hierarchy (Flat SoA)");
         ui.label(format!(
@@ -96,7 +97,7 @@ impl HierarchyUiState {
         });
         ui.separator();
 
-        egui::ScrollArea::vertical().max_height(145.0).show(ui, |ui| {
+        egui::ScrollArea::vertical().max_height(180.0).show(ui, |ui| {
             let ids: Vec<(EntityId, String, bool, Option<EntityId>)> = scene
                 .entities
                 .iter()
@@ -104,18 +105,31 @@ impl HierarchyUiState {
                 .collect();
             for (id, name, active, parent) in ids {
                 let selected = self.selected_entity == Some(id);
-                let tag = match sub_scripts.get(&id) {
-                    Some(ss) if ss.is_controller => " [🎮 Ctrl]",
-                    Some(_) => " [📜 Sub]",
-                    None => "",
-                };
+                let mut tags = String::new();
+                if physics.has_body(id) { tags.push_str(" [phy]"); }
+                if scene.kinematic.bodies.values().any(|body| body.entity == Some(id)) {
+                    tags.push_str(" [kinematicCustom]");
+                }
+                if scene.instances.iter().any(|instance| instance.entity == id) {
+                    tags.push_str(" [static mesh]");
+                }
+                if imported_animations.iter().any(|(_, entities)| entities.contains(&id)) {
+                    tags.push_str(" [animation bvh]");
+                }
+                if let Some(ss) = sub_scripts.get(&id) {
+                    tags.push_str(if ss.is_controller { " [🎮 Ctrl]" } else { " [📜 Sub]" });
+                }
                 let indent = if parent.is_some() { "  ↳ " } else { "" };
                 let label = if active {
-                    format!("{indent}{name}{tag}")
+                    format!("{indent}{name}{tags}")
                 } else {
-                    format!("{indent}{name} (inactive){tag}")
+                    format!("{indent}{name} (inactive){tags}")
                 };
-                if ui.selectable_label(selected, label).clicked() {
+                let row = ui.add_sized(
+                    [ui.available_width(), 23.0],
+                    egui::SelectableLabel::new(selected, label),
+                );
+                if row.clicked() {
                     self.selected_entity = Some(id);
                 }
             }
