@@ -208,7 +208,6 @@ pub fn script_node_category(kind: ScriptNodeKind) -> ScriptNodeCategory {
         | ScriptNodeKind::GetPosition
         | ScriptNodeKind::GetRotation
         | ScriptNodeKind::GetScale
-        | ScriptNodeKind::GetCameraPosition
         | ScriptNodeKind::GetSunIntensity
         | ScriptNodeKind::AddMesh
         | ScriptNodeKind::AddGlb
@@ -282,10 +281,12 @@ pub fn script_node_category(kind: ScriptNodeKind) -> ScriptNodeCategory {
         | ScriptNodeKind::KinematicRaycast
         | ScriptNodeKind::KinematicOverlapCheck => ScriptNodeCategory::VertexAnimAndPhysics,
 
-        ScriptNodeKind::SwitchController => ScriptNodeCategory::Controllers,
+        ScriptNodeKind::SwitchController
+        | ScriptNodeKind::SetCameraMode
+        | ScriptNodeKind::SetCameraFov
+        | ScriptNodeKind::GetCameraPosition => ScriptNodeCategory::Controllers,
 
         ScriptNodeKind::SetMaterial
-        | ScriptNodeKind::SetCameraMode
         | ScriptNodeKind::SetSpriteAnim
         | ScriptNodeKind::AddHZB
         | ScriptNodeKind::AddBloom
@@ -299,7 +300,6 @@ pub fn script_node_category(kind: ScriptNodeKind) -> ScriptNodeCategory {
         | ScriptNodeKind::SetWaterWaveSpeed
         | ScriptNodeKind::SetBloomStrength
         | ScriptNodeKind::SetExposure
-        | ScriptNodeKind::SetCameraFov
         | ScriptNodeKind::SendImpulseRpc
         | ScriptNodeKind::NetConnect
         | ScriptNodeKind::NetGetPeers
