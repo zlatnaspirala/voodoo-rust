@@ -3273,7 +3273,23 @@ impl VoodooEditorApp {
                         }
                         if !self.package_status.is_empty() {
                             ui.separator();
-                            ui.label(&self.package_status);
+                            ui.horizontal(|ui| {
+                                ui.label("Build output");
+                                if ui.button("Copy output").clicked() {
+                                    ui.ctx().copy_text(self.package_status.clone());
+                                }
+                            });
+                            egui::ScrollArea::vertical()
+                                .max_height(280.0)
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| {
+                                    ui.add(
+                                        egui::Label::new(
+                                            egui::RichText::new(&self.package_status).monospace(),
+                                        )
+                                        .selectable(true),
+                                    );
+                                });
                         }
                         ui.separator();
                         ui.horizontal(|ui| {
