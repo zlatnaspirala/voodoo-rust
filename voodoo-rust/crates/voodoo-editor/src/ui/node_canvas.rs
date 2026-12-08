@@ -763,7 +763,6 @@ fn draw_graph_nodes<K>(
                     PinDefault::String(s) => {
                         let asset_filter = asset_filter_for_pin(&node.title, &pin.name);
                         if let (Some(registry), Some(filter)) = (assets, asset_filter) {
-                            let selected = if s.is_empty() { "Select asset".to_string() } else { s.clone() };
                             child.horizontal(|ui| {
                                 let text_width = (node_w - 122.0).max(32.0);
                                 if ui
@@ -784,7 +783,6 @@ fn draw_graph_nodes<K>(
                                         }
                                     });
                             });
-                            let _ = selected;
                         } else if child
                             .add(egui::TextEdit::singleline(s).desired_width((node_w - 86.0).max(48.0)))
                             .changed()
