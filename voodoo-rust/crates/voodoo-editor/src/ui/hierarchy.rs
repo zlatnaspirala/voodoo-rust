@@ -64,6 +64,7 @@ impl HierarchyUiState {
         hidden_entities: &std::collections::HashSet<EntityId>,
         imported_animations: &[(voodoo_gltf::AnimationClip, Vec<EntityId>)],
         signaling_status: &str,
+        signaling_log: &[String],
     ) {
         ui.heading("Scene Hierarchy (Flat SoA)");
         ui.label(format!(
@@ -489,9 +490,23 @@ impl HierarchyUiState {
 
         ui.separator();
         ui.heading("WebRTC Multiplayer");
-        ui.small("Signaling console · Left panel");
         ui.label(format!("Server: {signaling_status}"));
         ui.label(format!("Physics: {}", physics.backend_name()));
+        ui.label("Signaling Console");
+        egui::Frame::group(ui.style()).show(ui, |ui| {
+            egui::ScrollArea::vertical()
+                .max_height(180.0)
+                .stick_to_bottom(true)
+                .show(ui, |ui| {
+                    if signaling_log.is_empty() {
+                        ui.weak("No signaling output yet.");
+                    } else {
+                        for line in signaling_log {
+                            ui.label(egui::RichText::new(line).monospace().size(11.0));
+                        }
+                    }
+                });
+        });
         ui.text_edit_singleline(&mut self.signal_url);
         ui.text_edit_singleline(&mut self.room_name);
         ui.horizontal(|ui| {
