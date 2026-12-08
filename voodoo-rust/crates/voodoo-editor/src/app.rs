@@ -4148,7 +4148,13 @@ impl VoodooEditorApp {
                     .push((clip.clone(), resolved_entities.clone()));
             }
         }
-        if let Some((last_id, _)) = self.scene.entities.iter().last() {
+        if let Some((last_id, _)) = self
+            .scene
+            .entities
+            .iter()
+            .filter(|(id, _)| !self.hierarchy_hidden_entities.contains(id))
+            .last()
+        {
             self.hierarchy.selected_entity = Some(last_id);
         }
         self.project.status_message = format!("Spawned {rel_path}");
