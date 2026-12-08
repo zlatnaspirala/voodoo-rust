@@ -151,6 +151,63 @@ fn read_clipboard_text() -> Option<String> {
     None
 }
 
+#[cfg(target_os = "windows")]
+fn write_clipboard_text(text: &str) -> bool {
+    use std::ffi::c_void;
+
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn OpenClipboard(owner: *mut c_void) -> i32;
+        fn EmptyClipboard() -> i32;
+        fn CloseClipboard() -> i32;
+        fn SetClipboardData(format: u32, memory: *mut c_void) -> *mut c_void;
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GlobalAlloc(flags: u32, bytes: usize) -> *mut c_void;
+        fn GlobalLock(memory: *mut c_void) -> *mut c_void;
+        fn GlobalUnlock(memory: *mut c_void) -> i32;
+        fn GlobalFree(memory: *mut c_void) -> *mut c_void;
+    }
+
+    let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        if OpenClipboard(std::ptr::null_mut()) == 0 {
+            return false;
+        }
+        let result = (|| {
+            if EmptyClipboard() == 0 {
+                return false;
+            }
+            let bytes = wide.len() * std::mem::size_of::<u16>();
+            let memory = GlobalAlloc(0x0002, bytes); // GMEM_MOVEABLE
+            if memory.is_null() {
+                return false;
+            }
+            let destination = GlobalLock(memory) as *mut u16;
+            if destination.is_null() {
+                GlobalFree(memory);
+                return false;
+            }
+            std::ptr::copy_nonoverlapping(wide.as_ptr(), destination, wide.len());
+            GlobalUnlock(memory);
+            if SetClipboardData(13, memory).is_null() { // CF_UNICODETEXT
+                GlobalFree(memory);
+                false
+            } else {
+                true // The system owns the allocation after SetClipboardData succeeds.
+            }
+        })();
+        CloseClipboard();
+        result
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn write_clipboard_text(_text: &str) -> bool {
+    false
+}
+
 impl ApplicationHandler for WinitAppRunner {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.window.is_some() {
@@ -370,7 +427,14 @@ impl ApplicationHandler for WinitAppRunner {
                             events: std::mem::take(&mut self.events),
                             ..Default::default()
                         };
-                        app.update_and_render(rhi, dt, raw);
+                        let platform_output = app.update_and_render(rhi, dt, raw);
+                        for command in platform_output.commands {
+                            if let egui::OutputCommand::CopyText(text) = command {
+                                if !write_clipboard_text(&text) {
+                                    log::warn!("Could not write text to the system clipboard");
+                                }
+                            }
+                        }
                         if app.should_exit {
                             event_loop.exit();
                             return;
