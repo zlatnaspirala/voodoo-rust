@@ -286,6 +286,18 @@ fn run_platform_package_build(
     if let Err(e) = std::fs::create_dir_all(&output_dir) {
         return format!("Could not create output folder: {e}");
     }
+    if matches!(target, PackageTarget::Windows | PackageTarget::SteamDeck) {
+        match config.validate_desktop_icon() {
+            Ok(Some(icon_path)) => {
+                let extension = icon_path.extension().and_then(|value| value.to_str()).unwrap_or("ico");
+                if let Err(e) = std::fs::copy(&icon_path, output_dir.join(format!("desktop-icon.{extension}"))) {
+                    return format!("Could not stage desktop icon {}: {e}", icon_path.display());
+                }
+            }
+            Ok(None) => {}
+            Err(e) => return format!("Desktop icon validation failed: {e}"),
+        }
+    }
     let target_name = match target {
         PackageTarget::Windows => "windows",
         PackageTarget::Android => "android",
