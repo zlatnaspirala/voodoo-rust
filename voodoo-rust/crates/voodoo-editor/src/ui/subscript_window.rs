@@ -666,7 +666,9 @@ impl SubScriptWindowState {
                 self.draw_script_editor(ui, root_name, assets);
             }
             SubScriptViewMode::PreviewOnly => {
-                self.draw_3d_preview(ui, root_eid, root_name, scene, entity_physics_desc, mesh_buckets);
+                self.draw_3d_preview(
+                    ui, root_eid, root_name, scene, entity_physics_desc, mesh_buckets,
+                );
             }
             SubScriptViewMode::SplitBoth => {
                 let avail_width = ui.available_width();
@@ -1121,26 +1123,26 @@ impl SubScriptWindowState {
 
             // Primitive-only sub-scenes retain the simple transform preview.
             for child_eid in &children {
-            let is_child_sel = self.selected_child == Some(*child_eid);
-            let child_tr = scene.transforms.local(*child_eid).unwrap_or_default();
-            let c_pos = child_tr.translation;
-            let c_scale = child_tr.scale;
+                let is_child_sel = self.selected_child == Some(*child_eid);
+                let child_tr = scene.transforms.local(*child_eid).unwrap_or_default();
+                let c_pos = child_tr.translation;
+                let c_scale = child_tr.scale;
 
-            let (base_col, wire_col) = if scene.light_of_entity(*child_eid).is_some() {
-                (Color32::from_rgb(255, 230, 80), Color32::from_rgb(255, 255, 180))
-            } else if scene.water_entity == Some(*child_eid) {
-                (Color32::from_rgb(30, 160, 230), Color32::from_rgb(120, 220, 255))
-            } else if is_child_sel {
-                (Color32::from_rgb(56, 189, 248), Color32::from_rgb(224, 242, 254))
-            } else {
-                (Color32::from_rgb(45, 150, 210), Color32::from_rgb(125, 211, 252))
-            };
+                let (base_col, wire_col) = if scene.light_of_entity(*child_eid).is_some() {
+                    (Color32::from_rgb(255, 230, 80), Color32::from_rgb(255, 255, 180))
+                } else if scene.water_entity == Some(*child_eid) {
+                    (Color32::from_rgb(30, 160, 230), Color32::from_rgb(120, 220, 255))
+                } else if is_child_sel {
+                    (Color32::from_rgb(56, 189, 248), Color32::from_rgb(224, 242, 254))
+                } else {
+                    (Color32::from_rgb(45, 150, 210), Color32::from_rgb(125, 211, 252))
+                };
 
-            let c_size = Vec3::new(
-                (c_scale.x * 1.2).clamp(0.4, 4.0),
-                (c_scale.y * 1.2).clamp(0.4, 4.0),
-                (c_scale.z * 1.2).clamp(0.4, 4.0),
-            );
+                let c_size = Vec3::new(
+                    (c_scale.x * 1.2).clamp(0.4, 4.0),
+                    (c_scale.y * 1.2).clamp(0.4, 4.0),
+                    (c_scale.z * 1.2).clamp(0.4, 4.0),
+                );
 
                 add_solid_box(
                     c_pos,
