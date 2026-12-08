@@ -175,10 +175,8 @@ impl CullPass {
         };
         rhi.write_buffer(self.params_buf, 0, bytes_of(&uniforms));
         encoder.clear_buffer(self.draw_count_buf, 0, Some(16));
-        if !rhi.caps().multi_draw_indirect {
-            let clear_bytes = self.max_draws as u64 * std::mem::size_of::<DrawIndexedIndirectArgs>() as u64;
-            encoder.clear_buffer(self.indirect_buf, 0, Some(clear_bytes));
-        }
+        let clear_bytes = self.max_draws as u64 * std::mem::size_of::<DrawIndexedIndirectArgs>() as u64;
+        encoder.clear_buffer(self.indirect_buf, 0, Some(clear_bytes));
 
         let bg = rhi.create_bind_group(
             "CullPassBG",
