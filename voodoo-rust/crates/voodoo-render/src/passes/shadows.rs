@@ -370,7 +370,7 @@ impl ShadowPass {
         index_buf: BufferHandle,
         indirect_buf: BufferHandle,
         draw_count_buf: BufferHandle,
-        instance_count: u32,
+        _instance_count: u32,
         draw_capacity: u32,
         _width: u32,
         _height: u32,
