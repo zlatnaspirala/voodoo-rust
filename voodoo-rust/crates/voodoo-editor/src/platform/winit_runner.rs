@@ -428,12 +428,10 @@ impl ApplicationHandler for WinitAppRunner {
                             ..Default::default()
                         };
                         let platform_output = app.update_and_render(rhi, dt, raw);
-                        for command in platform_output.commands {
-                            if let egui::OutputCommand::CopyText(text) = command {
-                                if !write_clipboard_text(&text) {
-                                    log::warn!("Could not write text to the system clipboard");
-                                }
-                            }
+                        if !platform_output.copied_text.is_empty()
+                            && !write_clipboard_text(&platform_output.copied_text)
+                        {
+                            log::warn!("Could not write text to the system clipboard");
                         }
                         if app.should_exit {
                             event_loop.exit();
