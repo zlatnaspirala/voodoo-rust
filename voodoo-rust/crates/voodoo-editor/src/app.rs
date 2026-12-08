@@ -2636,7 +2636,8 @@ impl VoodooEditorApp {
                 mesh_buckets: &mut self.mesh_buckets,
                 assets: &self.assets,
                 net: &mut self.net,
-                camera_mode: &mut self.camera_mode,
+                active_controller: &mut self.active_controller,
+                cinematic_controller: &mut self.cinematic_controller,
                 ortho_height: &mut self.ortho_height,
                 pointer_entity_slot: 0,
                 pointer_world_position: Vec3::ZERO,
@@ -2749,7 +2750,7 @@ impl VoodooEditorApp {
         // 2. Camera mode update (Orbit, FPS, third-person, fly and pseudo-2D)
         let (w, h) = rhi.surface_size();
         self.scene.camera.aspect = w as f32 / h.max(1) as f32;
-        match self.camera_mode {
+        match self.active_controller {
             CameraControlMode::Orbit => {
                 self.scene.camera.projection = ProjectionMode::Perspective;
                 let dir = Vec3::new(self.camera_pitch.cos() * self.camera_yaw.sin(), self.camera_pitch.sin(),
@@ -2957,12 +2958,17 @@ impl VoodooEditorApp {
                                 (CameraControlMode::Platformer2D, "Platformer (pseudo 2D)"),
                                 (CameraControlMode::Cinematic, "Cinematic Camera"),
                             ] {
-                                if ui.selectable_label(self.camera_mode == mode, label).clicked() {
+                                if ui.selectable_label(self.active_controller == mode, label).clicked() {
                                     if mode == CameraControlMode::FirstPerson || mode == CameraControlMode::FlyMachine {
                                         self.fps.feet_pos = self.scene.camera.position - Vec3::Y * self.fps.eye_height;
                                         self.fps.vel = Vec3::ZERO;
                                     }
-                                    self.camera_mode = mode;
+                                    self.active_controller = mode;
+                                    if mode == CameraControlMode::Cinematic {
+                                        self.cinematic_controller.play();
+                                    } else {
+                                        self.cinematic_controller.stop();
+                                    }
                                     ui.close_menu();
                                 }
                             }
@@ -3174,22 +3180,25 @@ impl VoodooEditorApp {
                     ui.separator();
                     ui.label("Cam:");
                     if ui
-                        .selectable_label(self.camera_mode == CameraControlMode::Orbit, "Orbit")
+                        .selectable_label(self.active_controller == CameraControlMode::Orbit, "Orbit")
                         .clicked()
                     {
-                        self.camera_mode = CameraControlMode::Orbit;
+                        self.active_controller = CameraControlMode::Orbit;
+                        self.cinematic_controller.stop();
                     }
                     if ui
-                        .selectable_label(self.camera_mode == CameraControlMode::FirstPerson, "FPS")
+                        .selectable_label(self.active_controller == CameraControlMode::FirstPerson, "FPS")
                         .clicked()
                     {
-                        self.camera_mode = CameraControlMode::FirstPerson;
+                        self.active_controller = CameraControlMode::FirstPerson;
+                        self.cinematic_controller.stop();
                     }
                     if ui
-                        .selectable_label(self.camera_mode == CameraControlMode::Ortho2D, "Ortho2D")
+                        .selectable_label(self.active_controller == CameraControlMode::Ortho2D, "Ortho2D")
                         .clicked()
                     {
-                        self.camera_mode = CameraControlMode::Ortho2D;
+                        self.active_controller = CameraControlMode::Ortho2D;
+                        self.cinematic_controller.stop();
                     }
                     ui.separator();
                     ui.label(format!("FPS: {:.0}", 1.0 / dt.max(0.001)));
@@ -4446,7 +4455,7 @@ impl VoodooEditorApp {
         SavedProjectFile {
             version: 1,
             project_name: self.project.name.clone(),
-            camera_mode: match self.camera_mode {
+            camera_mode: match self.active_controller {
                 CameraControlMode::Orbit => 0,
                 CameraControlMode::FirstPerson => 1,
                 CameraControlMode::Ortho2D => 2,
@@ -4671,7 +4680,7 @@ impl VoodooEditorApp {
         }
         self.scene.transforms.propagate();
 
-        self.camera_mode = match doc.camera_mode {
+        self.active_controller = match doc.camera_mode {
             1 => CameraControlMode::FirstPerson,
             2 => CameraControlMode::Ortho2D,
             3 => CameraControlMode::ThirdPerson,
