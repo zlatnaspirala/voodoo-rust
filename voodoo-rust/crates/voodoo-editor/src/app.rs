@@ -1393,7 +1393,7 @@ impl<'a> EngineScriptHost for AppScriptHost<'a> {
     }
 
     fn set_camera_mode(&mut self, mode: u32, ortho_height: f32) {
-        *self.active_controller = match mode {
+        let next = match mode {
             1 => ControllerKind::FirstPerson,
             2 => ControllerKind::Ortho2D,
             3 => ControllerKind::ThirdPerson,
@@ -1402,22 +1402,29 @@ impl<'a> EngineScriptHost for AppScriptHost<'a> {
             6 => ControllerKind::Cinematic,
             _ => ControllerKind::Orbit,
         };
-        if *self.active_controller == ControllerKind::Cinematic {
+        if next == ControllerKind::Cinematic {
             self.cinematic_controller.play();
+            if !self.cinematic_controller.playing {
+                return;
+            }
         } else {
             self.cinematic_controller.stop();
         }
+        *self.active_controller = next;
         *self.ortho_height = ortho_height.max(1.0);
     }
 
     fn switch_controller(&mut self, mode: u32) {
         let next = ControllerKind::from_script_id(mode);
-        *self.active_controller = next;
         if next == ControllerKind::Cinematic {
             self.cinematic_controller.play();
+            if !self.cinematic_controller.playing {
+                return;
+            }
         } else {
             self.cinematic_controller.stop();
         }
+        *self.active_controller = next;
     }
 
     fn set_sprite_anim(
@@ -2967,21 +2974,27 @@ impl VoodooEditorApp {
                                         self.fps.feet_pos = self.scene.camera.position - Vec3::Y * self.fps.eye_height;
                                         self.fps.vel = Vec3::ZERO;
                                     }
-                                    self.active_controller = mode;
                                     if mode == ControllerKind::Cinematic {
                                         self.cinematic_controller.play();
+                                        if !self.cinematic_controller.playing {
+                                            ui.label("Add at least two keyframes first.");
+                                            continue;
+                                        }
                                     } else {
                                         self.cinematic_controller.stop();
                                     }
+                                    self.active_controller = mode;
                                     ui.close_menu();
                                 }
                             }
                             ui.separator();
                             ui.label("Cinematic Camera Path");
-                            ui.add(egui::Slider::new(
+                            if ui.add(egui::Slider::new(
                                 &mut self.cinematic_controller.path.duration_sec,
                                 0.5..=60.0,
-                            ).text("Duration (sec)"));
+                            ).text("Duration (sec)")).changed() {
+                                self.project.dirty = true;
+                            }
                             ui.horizontal(|ui| {
                                 ui.label("Interpolation");
                                 egui::ComboBox::from_id_salt("cinematic_interpolation")
@@ -2990,8 +3003,12 @@ impl VoodooEditorApp {
                                         crate::input::CameraPathInterpolation::CatmullRom => "Catmull-Rom",
                                     })
                                     .show_ui(ui, |ui| {
-                                        ui.selectable_value(&mut self.cinematic_controller.path.interpolation, crate::input::CameraPathInterpolation::CatmullRom, "Catmull-Rom");
-                                        ui.selectable_value(&mut self.cinematic_controller.path.interpolation, crate::input::CameraPathInterpolation::Linear, "Linear");
+                                        if ui.selectable_value(&mut self.cinematic_controller.path.interpolation, crate::input::CameraPathInterpolation::CatmullRom, "Catmull-Rom").changed() {
+                                            self.project.dirty = true;
+                                        }
+                                        if ui.selectable_value(&mut self.cinematic_controller.path.interpolation, crate::input::CameraPathInterpolation::Linear, "Linear").changed() {
+                                            self.project.dirty = true;
+                                        }
                                     });
                             });
                             ui.horizontal(|ui| {
@@ -3003,9 +3020,15 @@ impl VoodooEditorApp {
                                         crate::input::CameraPathLoopMode::PingPong => "Ping-Pong",
                                     })
                                     .show_ui(ui, |ui| {
-                                        ui.selectable_value(&mut self.cinematic_controller.path.loop_mode, crate::input::CameraPathLoopMode::Once, "Once");
-                                        ui.selectable_value(&mut self.cinematic_controller.path.loop_mode, crate::input::CameraPathLoopMode::Loop, "Loop");
-                                        ui.selectable_value(&mut self.cinematic_controller.path.loop_mode, crate::input::CameraPathLoopMode::PingPong, "Ping-Pong");
+                                        if ui.selectable_value(&mut self.cinematic_controller.path.loop_mode, crate::input::CameraPathLoopMode::Once, "Once").changed() {
+                                            self.project.dirty = true;
+                                        }
+                                        if ui.selectable_value(&mut self.cinematic_controller.path.loop_mode, crate::input::CameraPathLoopMode::Loop, "Loop").changed() {
+                                            self.project.dirty = true;
+                                        }
+                                        if ui.selectable_value(&mut self.cinematic_controller.path.loop_mode, crate::input::CameraPathLoopMode::PingPong, "Ping-Pong").changed() {
+                                            self.project.dirty = true;
+                                        }
                                     });
                             });
                             ui.horizontal(|ui| {
@@ -3015,10 +3038,12 @@ impl VoodooEditorApp {
                                         self.scene.camera.forward,
                                         self.scene.camera.fov_y_rad,
                                     );
+                                    self.project.dirty = true;
                                 }
                                 if ui.button("Clear Path").clicked() {
                                     self.cinematic_controller.path.keyframes.clear();
                                     self.cinematic_controller.stop();
+                                    self.project.dirty = true;
                                 }
                             });
                             let mut remove_keyframe = None;
@@ -3027,16 +3052,22 @@ impl VoodooEditorApp {
                                     ui.horizontal(|ui| {
                                         ui.label("Position");
                                         for axis in 0..3 {
-                                            ui.add(egui::DragValue::new(&mut keyframe.position[axis]).speed(0.05));
+                                            if ui.add(egui::DragValue::new(&mut keyframe.position[axis]).speed(0.05)).changed() {
+                                                self.project.dirty = true;
+                                            }
                                         }
                                     });
                                     ui.horizontal(|ui| {
                                         ui.label("Look At");
                                         for axis in 0..3 {
-                                            ui.add(egui::DragValue::new(&mut keyframe.look_at[axis]).speed(0.05));
+                                            if ui.add(egui::DragValue::new(&mut keyframe.look_at[axis]).speed(0.05)).changed() {
+                                                self.project.dirty = true;
+                                            }
                                         }
                                     });
-                                    ui.add(egui::Slider::new(&mut keyframe.fov_deg, 10.0..=120.0).text("FOV"));
+                                    if ui.add(egui::Slider::new(&mut keyframe.fov_deg, 10.0..=120.0).text("FOV")).changed() {
+                                        self.project.dirty = true;
+                                    }
                                     if ui.small_button("Remove Keyframe").clicked() {
                                         remove_keyframe = Some(index);
                                     }
@@ -4715,6 +4746,7 @@ impl VoodooEditorApp {
             3 => ControllerKind::ThirdPerson,
             4 => ControllerKind::FlyMachine,
             5 => ControllerKind::Platformer2D,
+            6 => ControllerKind::Cinematic,
             _ => ControllerKind::Orbit,
         };
         self.cinematic_controller.path = doc.cinematic_path;
