@@ -58,6 +58,12 @@
 
     var Module = {
       canvas: canvasEl,
+      locateFile: function (path, prefix) {
+        if (path.endsWith('.data') || path.endsWith('.wasm')) {
+          return './' + path.split('/').pop();
+        }
+        return prefix + path;
+      },
       print: function (text) { console.log(text); },
       printErr: function (text) { console.error(text); }
     };
