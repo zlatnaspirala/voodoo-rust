@@ -305,11 +305,11 @@ impl ApplicationHandler for WinitAppRunner {
                 if let Some(app) = self.app.as_mut() {
                     let look_active = (self.orbit_dragging
                         || (self.fps_left_dragging
-                            && app.camera_mode == CameraControlMode::FirstPerson))
+                            && app.controllers.active == CameraControlMode::FirstPerson))
                         && !app.gizmo.is_dragging();
-                    if look_active && app.camera_mode != CameraControlMode::Ortho2D {
-                        app.camera_yaw -= delta.x * 0.005;
-                        app.camera_pitch = (app.camera_pitch - delta.y * 0.005).clamp(-1.42, 1.42);
+                    if look_active && app.controllers.active != CameraControlMode::Ortho2D {
+                        app.controllers.orbit.yaw -= delta.x * 0.005;
+                        app.controllers.orbit.pitch = (app.controllers.orbit.pitch - delta.y * 0.005).clamp(-1.42, 1.42);
                     }
                 }
                 self.events.push(egui::Event::PointerMoved(pos));
@@ -370,9 +370,9 @@ impl ApplicationHandler for WinitAppRunner {
                         if self.orbit_dragging {
                             if let Some(app) = self.app.as_mut() {
                                 if !app.gizmo.is_dragging() {
-                                    app.camera_yaw -= delta.x * 0.005;
-                                    app.camera_pitch =
-                                        (app.camera_pitch - delta.y * 0.005).clamp(-1.4, 1.4);
+                                    app.controllers.orbit.yaw -= delta.x * 0.005;
+                                    app.controllers.orbit.pitch =
+                                        (app.controllers.orbit.pitch - delta.y * 0.005).clamp(-1.4, 1.4);
                                 }
                             }
                         } else if self.active_touch_id == Some(touch.id) {
@@ -406,10 +406,10 @@ impl ApplicationHandler for WinitAppRunner {
                 let zoom_delta = dy * 1.2;
                 if let Some(app) = self.app.as_mut() {
                     if !app.is_pointer_over_ui() {
-                        if app.camera_mode == CameraControlMode::Ortho2D {
-                            app.ortho_height = (app.ortho_height - zoom_delta).clamp(4.0, 40.0);
+                        if app.controllers.active == CameraControlMode::Ortho2D {
+                            app.controllers.ortho_height = (app.controllers.ortho_height - zoom_delta).clamp(4.0, 40.0);
                         } else {
-                            app.camera_dist = (app.camera_dist - zoom_delta).clamp(3.0, 60.0);
+                            app.controllers.orbit.distance = (app.controllers.orbit.distance - zoom_delta).clamp(3.0, 60.0);
                         }
                     }
                 }
