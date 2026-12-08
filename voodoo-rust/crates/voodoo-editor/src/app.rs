@@ -3538,30 +3538,18 @@ impl VoodooEditorApp {
                                 &self.hierarchy_hidden_entities,
                                 &self.imported_animations,
                                 &self.dedicated_server_status,
+                                &self.signaling_log,
                             );
                         });
                 }
 
-                if self.show_render_panel || self.show_assets_panel || self.dedicated_server.is_some() || !self.signaling_log.is_empty() {
+                if self.show_render_panel || self.show_assets_panel {
                     egui::SidePanel::right("right_inspector_panel")
                         .default_width(290.0)
                         .show(ctx, |ui| {
                             egui::ScrollArea::vertical()
                                 .id_salt("right_panel_scroll")
                                 .show(ui, |ui| {
-                                    if self.dedicated_server.is_some() || !self.signaling_log.is_empty() {
-                                        egui::CollapsingHeader::new("WebRTC Signaling Console")
-                                            .default_open(true)
-                                            .show(ui, |ui| {
-                                                ui.small(&self.dedicated_server_status);
-                                                egui::ScrollArea::vertical().max_height(180.0).stick_to_bottom(true).show(ui, |ui| {
-                                                    for line in &self.signaling_log {
-                                                        ui.label(egui::RichText::new(line).monospace().size(11.0));
-                                                    }
-                                                });
-                                            });
-                                        ui.separator();
-                                    }
                                     if self.show_render_panel {
                                         let before_render = (
                                             self.renderer.settings.enable_hiz_occlusion,
