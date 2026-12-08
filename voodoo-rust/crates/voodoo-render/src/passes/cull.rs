@@ -17,6 +17,7 @@ pub struct CullPass {
     pub visible_indices_buf: BufferHandle,
     pub draw_count_buf: BufferHandle,
     pub max_instances: u32,
+    pub max_draws: u32,
 }
 
 impl CullPass {
@@ -25,49 +26,19 @@ impl CullPass {
         let bgl = rhi.create_bind_group_layout(
             "CullPassBGL",
             &[
-                BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: ShaderStages::COMPUTE,
-                    kind: BindingKind::UniformBuffer,
-                },
-                BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: ShaderStages::COMPUTE,
-                    kind: BindingKind::UniformBuffer,
-                },
-                BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: ShaderStages::COMPUTE,
-                    kind: BindingKind::StorageBuffer { read_only: true },
-                },
-                BindGroupLayoutEntry {
-                    binding: 3,
-                    visibility: ShaderStages::COMPUTE,
-                    kind: BindingKind::StorageBuffer { read_only: true },
-                },
+                BindGroupLayoutEntry { binding: 0, visibility: ShaderStages::COMPUTE, kind: BindingKind::UniformBuffer },
+                BindGroupLayoutEntry { binding: 1, visibility: ShaderStages::COMPUTE, kind: BindingKind::UniformBuffer },
+                BindGroupLayoutEntry { binding: 2, visibility: ShaderStages::COMPUTE, kind: BindingKind::StorageBuffer { read_only: true } },
+                BindGroupLayoutEntry { binding: 3, visibility: ShaderStages::COMPUTE, kind: BindingKind::StorageBuffer { read_only: true } },
                 BindGroupLayoutEntry {
                     binding: 4,
                     visibility: ShaderStages::COMPUTE,
-                    kind: BindingKind::SampledTexture {
-                        dimension: TextureDimension::D2,
-                        filterable: false,
-                    },
+                    kind: BindingKind::SampledTexture { dimension: TextureDimension::D2, filterable: false },
                 },
-                BindGroupLayoutEntry {
-                    binding: 5,
-                    visibility: ShaderStages::COMPUTE,
-                    kind: BindingKind::StorageBuffer { read_only: false },
-                },
-                BindGroupLayoutEntry {
-                    binding: 6,
-                    visibility: ShaderStages::COMPUTE,
-                    kind: BindingKind::StorageBuffer { read_only: false },
-                },
-                BindGroupLayoutEntry {
-                    binding: 7,
-                    visibility: ShaderStages::COMPUTE,
-                    kind: BindingKind::StorageBuffer { read_only: false },
-                },
+                BindGroupLayoutEntry { binding: 5, visibility: ShaderStages::COMPUTE, kind: BindingKind::StorageBuffer { read_only: false } },
+                BindGroupLayoutEntry { binding: 6, visibility: ShaderStages::COMPUTE, kind: BindingKind::StorageBuffer { read_only: false } },
+                BindGroupLayoutEntry { binding: 7, visibility: ShaderStages::COMPUTE, kind: BindingKind::StorageBuffer { read_only: false } },
+                BindGroupLayoutEntry { binding: 8, visibility: ShaderStages::COMPUTE, kind: BindingKind::StorageBuffer { read_only: true } },
             ],
         );
 
@@ -104,10 +75,11 @@ impl CullPass {
             },
             None,
         );
+        let max_draws = max_instances.max(1);
         let indirect_buf = rhi.create_buffer(
             &BufferDescriptor {
                 label: "IndirectDrawArgs",
-                size: (max_instances as u64) * std::mem::size_of::<DrawIndexedIndirectArgs>() as u64,
+                size: max_draws as u64 * std::mem::size_of::<DrawIndexedIndirectArgs>() as u64,
                 usage: BufferUsage::STORAGE | BufferUsage::INDIRECT | BufferUsage::COPY_DST,
             },
             None,
@@ -115,7 +87,7 @@ impl CullPass {
         let visible_indices_buf = rhi.create_buffer(
             &BufferDescriptor {
                 label: "VisibleInstanceIndices",
-                size: (max_instances as u64) * 4,
+                size: max_draws as u64 * 4,
                 usage: BufferUsage::STORAGE | BufferUsage::COPY_DST,
             },
             None,
@@ -138,9 +110,38 @@ impl CullPass {
             visible_indices_buf,
             draw_count_buf,
             max_instances,
+            max_draws,
         }
     }
 
+    pub fn ensure_draw_capacity(&mut self, rhi: &mut dyn RhiDevice, requested: u32) {
+        let requested = requested.max(1);
+        if requested <= self.max_draws {
+            return;
+        }
+        let new_capacity = requested.max(self.max_draws.saturating_mul(2));
+        rhi.destroy_buffer(self.indirect_buf);
+        rhi.destroy_buffer(self.visible_indices_buf);
+        self.indirect_buf = rhi.create_buffer(
+            &BufferDescriptor {
+                label: "IndirectDrawArgs",
+                size: new_capacity as u64 * std::mem::size_of::<DrawIndexedIndirectArgs>() as u64,
+                usage: BufferUsage::STORAGE | BufferUsage::INDIRECT | BufferUsage::COPY_DST,
+            },
+            None,
+        );
+        self.visible_indices_buf = rhi.create_buffer(
+            &BufferDescriptor {
+                label: "VisibleInstanceIndices",
+                size: new_capacity as u64 * 4,
+                usage: BufferUsage::STORAGE | BufferUsage::COPY_DST,
+            },
+            None,
+        );
+        self.max_draws = new_capacity;
+    }
+
+    #[allow(clippy::too_many_arguments)]
     pub fn execute(
         &self,
         rhi: &mut dyn RhiDevice,
@@ -148,8 +149,10 @@ impl CullPass {
         cam_buf: BufferHandle,
         instances_buf: BufferHandle,
         meshes_buf: BufferHandle,
+        meshlets_buf: BufferHandle,
         hiz_view: TextureViewHandle,
         instance_count: u32,
+        draw_capacity: u32,
         hiz_mips: u32,
         enable_hiz: bool,
         mode: CullModeKind,
@@ -167,11 +170,13 @@ impl CullPass {
                 CullModeKind::LodBuckets => 0,
                 CullModeKind::Meshlet64 => 1,
             },
+            max_draw_count: self.max_draws.min(draw_capacity.max(1)),
+            _pad: [0; 3],
         };
         rhi.write_buffer(self.params_buf, 0, bytes_of(&uniforms));
         encoder.clear_buffer(self.draw_count_buf, 0, Some(16));
         if !rhi.caps().multi_draw_indirect {
-            let clear_bytes = (count as u64) * std::mem::size_of::<DrawIndexedIndirectArgs>() as u64;
+            let clear_bytes = self.max_draws as u64 * std::mem::size_of::<DrawIndexedIndirectArgs>() as u64;
             encoder.clear_buffer(self.indirect_buf, 0, Some(clear_bytes));
         }
 
@@ -179,75 +184,28 @@ impl CullPass {
             "CullPassBG",
             self.bgl,
             &[
-                BindGroupEntry {
-                    binding: 0,
-                    resource: BindingResource::Buffer {
-                        buffer: self.params_buf,
-                        offset: 0,
-                        size: None,
-                    },
-                },
-                BindGroupEntry {
-                    binding: 1,
-                    resource: BindingResource::Buffer {
-                        buffer: cam_buf,
-                        offset: 0,
-                        size: None,
-                    },
-                },
-                BindGroupEntry {
-                    binding: 2,
-                    resource: BindingResource::Buffer {
-                        buffer: instances_buf,
-                        offset: 0,
-                        size: None,
-                    },
-                },
-                BindGroupEntry {
-                    binding: 3,
-                    resource: BindingResource::Buffer {
-                        buffer: meshes_buf,
-                        offset: 0,
-                        size: None,
-                    },
-                },
-                BindGroupEntry {
-                    binding: 4,
-                    resource: BindingResource::TextureView(hiz_view),
-                },
-                BindGroupEntry {
-                    binding: 5,
-                    resource: BindingResource::Buffer {
-                        buffer: self.indirect_buf,
-                        offset: 0,
-                        size: None,
-                    },
-                },
-                BindGroupEntry {
-                    binding: 6,
-                    resource: BindingResource::Buffer {
-                        buffer: self.visible_indices_buf,
-                        offset: 0,
-                        size: None,
-                    },
-                },
-                BindGroupEntry {
-                    binding: 7,
-                    resource: BindingResource::Buffer {
-                        buffer: self.draw_count_buf,
-                        offset: 0,
-                        size: None,
-                    },
-                },
+                BindGroupEntry { binding: 0, resource: BindingResource::Buffer { buffer: self.params_buf, offset: 0, size: None } },
+                BindGroupEntry { binding: 1, resource: BindingResource::Buffer { buffer: cam_buf, offset: 0, size: None } },
+                BindGroupEntry { binding: 2, resource: BindingResource::Buffer { buffer: instances_buf, offset: 0, size: None } },
+                BindGroupEntry { binding: 3, resource: BindingResource::Buffer { buffer: meshes_buf, offset: 0, size: None } },
+                BindGroupEntry { binding: 4, resource: BindingResource::TextureView(hiz_view) },
+                BindGroupEntry { binding: 5, resource: BindingResource::Buffer { buffer: self.indirect_buf, offset: 0, size: None } },
+                BindGroupEntry { binding: 6, resource: BindingResource::Buffer { buffer: self.visible_indices_buf, offset: 0, size: None } },
+                BindGroupEntry { binding: 7, resource: BindingResource::Buffer { buffer: self.draw_count_buf, offset: 0, size: None } },
+                BindGroupEntry { binding: 8, resource: BindingResource::Buffer { buffer: meshlets_buf, offset: 0, size: None } },
             ],
         );
 
         {
             let mut cp = encoder.begin_compute_pass("GPUCullAndLOD");
-            let pipe = self.pipeline_subgroup.unwrap_or(self.pipeline_standard);
+            let pipe = if mode == CullModeKind::Meshlet64 {
+                self.pipeline_standard
+            } else {
+                self.pipeline_subgroup.unwrap_or(self.pipeline_standard)
+            };
             cp.set_pipeline(pipe);
             cp.set_bind_group(0, bg);
-            cp.dispatch_workgroups(instance_count.div_ceil(64), 1, 1);
+            cp.dispatch_workgroups(count.div_ceil(64), 1, 1);
         }
         rhi.destroy_bind_group(bg);
     }
