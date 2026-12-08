@@ -301,6 +301,7 @@ pub enum OpCode {
         mode_reg: u16,
         ortho_height_reg: u16,
     },
+    SwitchController { mode_reg: u16 },
     SetSpriteAnim {
         slot_reg: u16,
         enabled_reg: u16,

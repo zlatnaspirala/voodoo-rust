@@ -3,6 +3,7 @@ use voodoo_core::{
     LightData, ReflectionProbeData, SpriteSheetAnim, Transform, VertexAnimParams, WaterPlaneData,
 };
 use voodoo_graph::{NodeGraph, ScriptNodeKind, ShaderNodeKind};
+use crate::input::CinematicCameraPath;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum SavedPrimitiveKind {
@@ -112,6 +113,8 @@ pub struct SavedProjectFile {
     pub version: u32,
     pub project_name: String,
     pub camera_mode: u8,
+    #[serde(default)]
+    pub cinematic_path: CinematicCameraPath,
     pub camera_yaw: f32,
     pub camera_pitch: f32,
     pub camera_dist: f32,

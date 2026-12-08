@@ -15,6 +15,7 @@ pub enum ScriptNodeCategory {
     Flow,
     VertexAnimAndPhysics,
     RenderAndNet,
+    Controllers,
 }
 
 impl ScriptNodeCategory {
@@ -29,6 +30,7 @@ impl ScriptNodeCategory {
             Self::Flow => "Logic & Flow",
             Self::VertexAnimAndPhysics => "VertexAnim & Physics",
             Self::RenderAndNet => "Render & Net",
+            Self::Controllers => "Controllers",
         }
     }
 
@@ -43,6 +45,7 @@ impl ScriptNodeCategory {
             Self::Flow,
             Self::VertexAnimAndPhysics,
             Self::RenderAndNet,
+            Self::Controllers,
         ]
     }
 }
@@ -156,6 +159,7 @@ pub enum ScriptNodeKind {
     SetMaterial,
     AttachMorphTarget,
     SetCameraMode,
+    SwitchController,
     SetSpriteAnim,
 
     // Render Passes, Lighting, Shadows, Water & PostFX
@@ -277,6 +281,8 @@ pub fn script_node_category(kind: ScriptNodeKind) -> ScriptNodeCategory {
         | ScriptNodeKind::KinematicMoveAndSlide
         | ScriptNodeKind::KinematicRaycast
         | ScriptNodeKind::KinematicOverlapCheck => ScriptNodeCategory::VertexAnimAndPhysics,
+
+        ScriptNodeKind::SwitchController => ScriptNodeCategory::Controllers,
 
         ScriptNodeKind::SetMaterial
         | ScriptNodeKind::SetCameraMode
@@ -407,6 +413,7 @@ pub fn script_node_catalog() -> &'static [ScriptNodeKind] {
         // Material, Ortho/Sprite & Render
         ScriptNodeKind::SetMaterial,
         ScriptNodeKind::SetCameraMode,
+        ScriptNodeKind::SwitchController,
         ScriptNodeKind::SetSpriteAnim,
         ScriptNodeKind::AddHZB,
         ScriptNodeKind::AddBloom,
@@ -1278,6 +1285,14 @@ pub fn script_node_spec(kind: ScriptNodeKind) -> (&'static str, Vec<PinDef>, Vec
                 PinDef::input_exec("exec"),
                 PinDef::input("mode(0..2)", PinType::Float, PinDefault::Float(2.0)),
                 PinDef::input("ortho_height", PinType::Float, PinDefault::Float(12.0)),
+            ],
+            vec![PinDef::output("exec", PinType::Exec)],
+        ),
+        ScriptNodeKind::SwitchController => (
+            "Switch Active Controller",
+            vec![
+                PinDef::input_exec("exec"),
+                PinDef::input("controller (0 Orbit, 1 FPS, 2 Third, 3 Fly, 4 Platformer, 5 Ortho, 6 Cinematic)", PinType::Float, PinDefault::Float(1.0)),
             ],
             vec![PinDef::output("exec", PinType::Exec)],
         ),
@@ -2454,6 +2469,10 @@ fn emit_exec_node(
                 mode_reg,
                 ortho_height_reg,
             });
+        }
+        ScriptNodeKind::SwitchController => {
+            let mode_reg = resolve_in(node_id, 1);
+            ops.push(OpCode::SwitchController { mode_reg });
         }
         ScriptNodeKind::SetSpriteAnim => {
             let slot_reg = resolve_in(node_id, 1);

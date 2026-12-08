@@ -1,7 +1,7 @@
 use glam::Vec3;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum CameraControlMode {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum ControllerKind {
     #[default]
     Orbit,
     FirstPerson,
@@ -9,6 +9,149 @@ pub enum CameraControlMode {
     FlyMachine,
     Platformer2D,
     Ortho2D,
+    Cinematic,
+}
+
+pub type CameraControlMode = ControllerKind;
+
+impl ControllerKind {
+    pub fn from_script_id(id: u32) -> Self {
+        match id {
+            1 => Self::FirstPerson,
+            2 => Self::ThirdPerson,
+            3 => Self::FlyMachine,
+            4 => Self::Platformer2D,
+            5 => Self::Ortho2D,
+            6 => Self::Cinematic,
+            _ => Self::Orbit,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum CameraPathInterpolation {
+    Linear,
+    #[default]
+    CatmullRom,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum CameraPathLoopMode {
+    #[default]
+    Once,
+    Loop,
+    PingPong,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct CameraPathKeyframe {
+    pub position: [f32; 3],
+    pub look_at: [f32; 3],
+    pub fov_deg: f32,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct CinematicCameraPath {
+    pub keyframes: Vec<CameraPathKeyframe>,
+    pub duration_sec: f32,
+    pub interpolation: CameraPathInterpolation,
+    pub loop_mode: CameraPathLoopMode,
+}
+
+impl Default for CinematicCameraPath {
+    fn default() -> Self {
+        Self {
+            keyframes: Vec::new(),
+            duration_sec: 8.0,
+            interpolation: CameraPathInterpolation::CatmullRom,
+            loop_mode: CameraPathLoopMode::Once,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct CinematicControllerState {
+    pub path: CinematicCameraPath,
+    pub elapsed_sec: f32,
+    pub playing: bool,
+}
+
+impl CinematicControllerState {
+    pub fn add_current_pose(&mut self, position: Vec3, forward: Vec3, fov_rad: f32) {
+        let direction = forward.normalize_or_zero();
+        self.path.keyframes.push(CameraPathKeyframe {
+            position: position.to_array(),
+            look_at: (position + direction * 10.0).to_array(),
+            fov_deg: fov_rad.to_degrees().clamp(10.0, 120.0),
+        });
+    }
+
+    pub fn play(&mut self) {
+        self.elapsed_sec = 0.0;
+        self.playing = self.path.keyframes.len() >= 2;
+    }
+
+    pub fn stop(&mut self) {
+        self.playing = false;
+        self.elapsed_sec = 0.0;
+    }
+
+    pub fn sample_step(&mut self, dt: f32) -> Option<(Vec3, Vec3, f32)> {
+        let keys = &self.path.keyframes;
+        if keys.len() < 2 {
+            return None;
+        }
+        let duration = self.path.duration_sec.max(0.01);
+        if self.playing {
+            self.elapsed_sec += dt.max(0.0);
+        }
+        let mut progress = self.elapsed_sec / duration;
+        match self.path.loop_mode {
+            CameraPathLoopMode::Once => {
+                progress = progress.clamp(0.0, 1.0);
+                if self.elapsed_sec >= duration {
+                    self.playing = false;
+                }
+            }
+            CameraPathLoopMode::Loop => progress = progress.rem_euclid(1.0),
+            CameraPathLoopMode::PingPong => {
+                let cycle = progress.floor() as i32;
+                let local = progress.fract();
+                progress = if cycle.rem_euclid(2) == 0 { local } else { 1.0 - local };
+            }
+        }
+        let segment = progress * (keys.len() - 1) as f32;
+        let index = (segment.floor() as usize).min(keys.len() - 2);
+        let t = (segment - index as f32).clamp(0.0, 1.0);
+        let p0 = Vec3::from_array(keys[index.saturating_sub(1)].position);
+        let p1 = Vec3::from_array(keys[index].position);
+        let p2 = Vec3::from_array(keys[index + 1].position);
+        let p3 = Vec3::from_array(keys[(index + 2).min(keys.len() - 1)].position);
+        let l0 = Vec3::from_array(keys[index.saturating_sub(1)].look_at);
+        let l1 = Vec3::from_array(keys[index].look_at);
+        let l2 = Vec3::from_array(keys[index + 1].look_at);
+        let l3 = Vec3::from_array(keys[(index + 2).min(keys.len() - 1)].look_at);
+        let (position, target) = match self.path.interpolation {
+            CameraPathInterpolation::Linear => (p1.lerp(p2, t), l1.lerp(l2, t)),
+            CameraPathInterpolation::CatmullRom => (
+                catmull_rom(p0, p1, p2, p3, t),
+                catmull_rom(l0, l1, l2, l3, t),
+            ),
+        };
+        let fov = keys[index].fov_deg
+            + (keys[index + 1].fov_deg - keys[index].fov_deg) * t;
+        Some((position, (target - position).normalize_or_zero(), fov))
+    }
+}
+
+fn catmull_rom(p0: Vec3, p1: Vec3, p2: Vec3, p3: Vec3, t: f32) -> Vec3 {
+    let t2 = t * t;
+    let t3 = t2 * t;
+    0.5 * ((2.0 * p1)
+        + (-p0 + p2) * t
+        + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2
+        + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3)
 }
 
 #[derive(Debug, Clone, Default)]

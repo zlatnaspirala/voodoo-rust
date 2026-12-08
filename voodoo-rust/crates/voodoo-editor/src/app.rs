@@ -1,6 +1,6 @@
 use crate::assets::{AssetKind, AssetRegistry};
 use crate::egui_rhi::EguiRhiRenderer;
-use crate::input::{CameraControlMode, FpsControllerState, KeyboardState};
+use crate::input::{CameraControlMode, CinematicControllerState, FpsControllerState, KeyboardState};
 use crate::project::{
     ProjectState, SavedEntity, SavedMaterial, SavedPhysics, SavedPrimitiveKind, SavedProjectFile,
     SavedRenderSettings, SubScriptData,
@@ -566,7 +566,8 @@ struct AppScriptHost<'a> {
     mesh_buckets: &'a mut HashMap<MeshId, GeometryBucket>,
     assets: &'a AssetRegistry,
     net: &'a mut NetworkSession,
-    camera_mode: &'a mut CameraControlMode,
+    active_controller: &'a mut CameraControlMode,
+    cinematic_controller: &'a mut CinematicControllerState,
     ortho_height: &'a mut f32,
     pointer_entity_slot: usize,
     pointer_world_position: Vec3,
@@ -1392,15 +1393,27 @@ impl<'a> EngineScriptHost for AppScriptHost<'a> {
     }
 
     fn set_camera_mode(&mut self, mode: u32, ortho_height: f32) {
-        *self.camera_mode = match mode {
+        *self.active_controller = match mode {
             1 => CameraControlMode::FirstPerson,
             2 => CameraControlMode::Ortho2D,
             3 => CameraControlMode::ThirdPerson,
             4 => CameraControlMode::FlyMachine,
             5 => CameraControlMode::Platformer2D,
+            6 => CameraControlMode::Cinematic,
             _ => CameraControlMode::Orbit,
         };
+        self.cinematic_controller.stop();
         *self.ortho_height = ortho_height.max(1.0);
+    }
+
+    fn switch_controller(&mut self, mode: u32) {
+        let next = CameraControlMode::from_script_id(mode);
+        *self.active_controller = next;
+        if next == CameraControlMode::Cinematic {
+            self.cinematic_controller.play();
+        } else {
+            self.cinematic_controller.stop();
+        }
     }
 
     fn set_sprite_anim(
@@ -1877,7 +1890,8 @@ pub struct VoodooEditorApp {
     pub imported_animations: Vec<(AnimationClip, Vec<EntityId>)>,
     pub hierarchy_hidden_entities: HashSet<EntityId>,
     pub keys: KeyboardState,
-    pub camera_mode: CameraControlMode,
+    pub active_controller: CameraControlMode,
+    pub cinematic_controller: CinematicControllerState,
     pub fps: FpsControllerState,
     pub ortho_height: f32,
     pub camera_yaw: f32,
@@ -1986,7 +2000,8 @@ impl VoodooEditorApp {
             mesh_buckets: &mut self.mesh_buckets,
             assets: &self.assets,
             net: &mut self.net,
-            camera_mode: &mut self.camera_mode,
+            active_controller: &mut self.active_controller,
+            cinematic_controller: &mut self.cinematic_controller,
             ortho_height: &mut self.ortho_height,
             pointer_entity_slot: hit.1,
             pointer_world_position: hit.2,
@@ -2167,7 +2182,8 @@ impl VoodooEditorApp {
             imported_animations: Vec::new(),
             hierarchy_hidden_entities: HashSet::new(),
             keys: KeyboardState::default(),
-            camera_mode: CameraControlMode::Orbit,
+            active_controller: CameraControlMode::Orbit,
+            cinematic_controller: CinematicControllerState::default(),
             fps: FpsControllerState::default(),
             ortho_height: 12.0,
             camera_yaw: 0.45,
@@ -2784,6 +2800,17 @@ impl VoodooEditorApp {
                 self.scene.camera.position = self.fps.feet_pos;
                 self.scene.camera.forward = dir;
             }
+            CameraControlMode::Cinematic => {
+                self.scene.camera.projection = ProjectionMode::Perspective;
+                if let Some((position, forward, fov_deg)) =
+                    self.cinematic_controller.sample_step(dt)
+                {
+                    self.scene.camera.position = position;
+                    self.scene.camera.forward = forward;
+                    self.scene.camera.fov_y_rad = fov_deg.to_radians();
+                    self.scene.camera.up = Vec3::Y;
+                }
+            }
             CameraControlMode::Platformer2D | CameraControlMode::Ortho2D => {
                 self.scene.camera.projection = ProjectionMode::Orthographic;
                 self.scene.camera.ortho_height = self.ortho_height;
@@ -2928,6 +2955,7 @@ impl VoodooEditorApp {
                                 (CameraControlMode::ThirdPerson, "ThirdPerson"),
                                 (CameraControlMode::FlyMachine, "FlyMachine"),
                                 (CameraControlMode::Platformer2D, "Platformer (pseudo 2D)"),
+                                (CameraControlMode::Cinematic, "Cinematic Camera"),
                             ] {
                                 if ui.selectable_label(self.camera_mode == mode, label).clicked() {
                                     if mode == CameraControlMode::FirstPerson || mode == CameraControlMode::FlyMachine {
@@ -2938,6 +2966,66 @@ impl VoodooEditorApp {
                                     ui.close_menu();
                                 }
                             }
+                            ui.separator();
+                            ui.label("Cinematic Camera Path");
+                            ui.add(egui::Slider::new(
+                                &mut self.cinematic_controller.path.duration_sec,
+                                0.5..=60.0,
+                            ).text("Duration (sec)"));
+                            ui.horizontal(|ui| {
+                                ui.label("Interpolation");
+                                egui::ComboBox::from_id_salt("cinematic_interpolation")
+                                    .selected_text(match self.cinematic_controller.path.interpolation {
+                                        crate::input::CameraPathInterpolation::Linear => "Linear",
+                                        crate::input::CameraPathInterpolation::CatmullRom => "Catmull-Rom",
+                                    })
+                                    .show_ui(ui, |ui| {
+                                        ui.selectable_value(&mut self.cinematic_controller.path.interpolation, crate::input::CameraPathInterpolation::CatmullRom, "Catmull-Rom");
+                                        ui.selectable_value(&mut self.cinematic_controller.path.interpolation, crate::input::CameraPathInterpolation::Linear, "Linear");
+                                    });
+                            });
+                            ui.horizontal(|ui| {
+                                ui.label("Playback");
+                                egui::ComboBox::from_id_salt("cinematic_loop_mode")
+                                    .selected_text(match self.cinematic_controller.path.loop_mode {
+                                        crate::input::CameraPathLoopMode::Once => "Once",
+                                        crate::input::CameraPathLoopMode::Loop => "Loop",
+                                        crate::input::CameraPathLoopMode::PingPong => "Ping-Pong",
+                                    })
+                                    .show_ui(ui, |ui| {
+                                        ui.selectable_value(&mut self.cinematic_controller.path.loop_mode, crate::input::CameraPathLoopMode::Once, "Once");
+                                        ui.selectable_value(&mut self.cinematic_controller.path.loop_mode, crate::input::CameraPathLoopMode::Loop, "Loop");
+                                        ui.selectable_value(&mut self.cinematic_controller.path.loop_mode, crate::input::CameraPathLoopMode::PingPong, "Ping-Pong");
+                                    });
+                            });
+                            ui.horizontal(|ui| {
+                                if ui.button("Add Current Camera Pose").clicked() {
+                                    self.cinematic_controller.add_current_pose(
+                                        self.scene.camera.position,
+                                        self.scene.camera.forward,
+                                        self.scene.camera.fov_y_rad,
+                                    );
+                                }
+                                if ui.button("Clear Path").clicked() {
+                                    self.cinematic_controller.path.keyframes.clear();
+                                    self.cinematic_controller.stop();
+                                }
+                            });
+                            ui.label(format!("{} keyframes", self.cinematic_controller.path.keyframes.len()));
+                            ui.horizontal(|ui| {
+                                if ui.button("Play Path").clicked() {
+                                    self.cinematic_controller.play();
+                                    if self.cinematic_controller.playing {
+                                        self.active_controller = CameraControlMode::Cinematic;
+                                    }
+                                }
+                                if ui.button("Stop Path").clicked() {
+                                    self.cinematic_controller.stop();
+                                    if self.active_controller == CameraControlMode::Cinematic {
+                                        self.active_controller = CameraControlMode::Orbit;
+                                    }
+                                }
+                            });
                             ui.separator();
                             let ctrl_entry = self
                                 .entity_sub_scripts
@@ -4365,7 +4453,9 @@ impl VoodooEditorApp {
                 CameraControlMode::ThirdPerson => 3,
                 CameraControlMode::FlyMachine => 4,
                 CameraControlMode::Platformer2D => 5,
+                CameraControlMode::Cinematic => 6,
             },
+            cinematic_path: self.cinematic_controller.path.clone(),
             camera_yaw: self.camera_yaw,
             camera_pitch: self.camera_pitch,
             camera_dist: self.camera_dist,
@@ -4589,6 +4679,8 @@ impl VoodooEditorApp {
             5 => CameraControlMode::Platformer2D,
             _ => CameraControlMode::Orbit,
         };
+        self.cinematic_controller.path = doc.cinematic_path;
+        self.cinematic_controller.stop();
         self.camera_yaw = doc.camera_yaw;
         self.camera_pitch = doc.camera_pitch;
         self.camera_dist = doc.camera_dist;
