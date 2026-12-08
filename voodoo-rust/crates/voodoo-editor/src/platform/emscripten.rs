@@ -149,7 +149,7 @@ extern "C" fn main_loop_tick(arg: *mut c_void) {
         events: std::mem::take(&mut state.events),
         ..Default::default()
     };
-    state.app.update_and_render(&mut state.rhi, dt, raw);
+    let _ = state.app.update_and_render(&mut state.rhi, dt, raw);
 }
 
 pub fn run() {
