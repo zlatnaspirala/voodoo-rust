@@ -2308,7 +2308,7 @@ impl VoodooEditorApp {
         rhi: &mut dyn RhiDevice,
         dt: f32,
         raw_input: egui::RawInput,
-    ) {
+    ) -> egui::PlatformOutput {
         let mut primary_clicked = false;
         for event in &raw_input.events {
             match event {
@@ -3766,7 +3766,7 @@ impl VoodooEditorApp {
 
         // 4. Render 3D scene + egui overlay on single GPU command encoder
         let Ok(surface_view) = rhi.acquire_surface_view() else {
-            return;
+            return egui::PlatformOutput::default();
         };
         let mut encoder = rhi.create_command_encoder("VoodooFrame");
         self.renderer
@@ -3787,6 +3787,7 @@ impl VoodooEditorApp {
         );
 
         rhi.submit_and_present(encoder, surface_view);
+        full_output.platform_output
     }
 
     fn spawn_editor_primitive(&mut self, rhi: &mut dyn RhiDevice, kind: PendingSpawnKind) {
