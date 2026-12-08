@@ -814,8 +814,8 @@ impl ScriptVm {
                     let ortho_h = self.registers[*ortho_height_reg as usize].as_f32();
                     host.set_camera_mode(mode, ortho_h);
                 }
-                OpCode::SwitchController { mode_reg } => {
-                    let name = self.registers[*mode_reg as usize].as_str();
+                OpCode::SwitchController { controller_reg } => {
+                    let name = self.registers[*controller_reg as usize].as_str();
                     host.switch_controller(&name);
                 }
                 OpCode::SetSpriteAnim {

@@ -2471,8 +2471,8 @@ fn emit_exec_node(
             });
         }
         ScriptNodeKind::SwitchController => {
-            let mode_reg = resolve_in(node_id, 1);
-            ops.push(OpCode::SwitchController { mode_reg });
+            let controller_reg = resolve_in(node_id, 1);
+            ops.push(OpCode::SwitchController { controller_reg });
         }
         ScriptNodeKind::SetSpriteAnim => {
             let slot_reg = resolve_in(node_id, 1);
