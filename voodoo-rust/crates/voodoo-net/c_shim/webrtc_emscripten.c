@@ -60,6 +60,12 @@ EM_JS(void, voodoo_js_rtc_connect, (const char* url_ptr, const char* room_ptr), 
         } else if (msg.IceCandidate) {
             const pc = peers.get(msg.IceCandidate.from);
             if (pc) await pc.addIceCandidate(JSON.parse(msg.IceCandidate.candidate));
+        } else if (msg.PeerLeft) {
+            const pc = peers.get(msg.PeerLeft.peer_id);
+            if (pc) {
+                try { pc.close(); } catch (_) {}
+                peers.delete(msg.PeerLeft.peer_id);
+            }
         }
     };
     window.__voodooRtc = { ws, peers, inbox, myId };
@@ -75,6 +81,17 @@ EM_JS(void, voodoo_js_rtc_broadcast, (const uint8_t* ptr, uint32_t len), {
     }
 });
 
+EM_JS(int32_t, voodoo_js_rtc_poll_packet, (uint8_t* out_ptr, uint32_t max_len), {
+    if (!window.__voodooRtc || window.__voodooRtc.inbox.length === 0) return 0;
+    const pkt = window.__voodooRtc.inbox[0];
+    if (pkt.byteLength > max_len) {
+        return -(pkt.byteLength | 0);
+    }
+    window.__voodooRtc.inbox.shift();
+    HEAPU8.set(pkt, out_ptr);
+    return pkt.byteLength | 0;
+});
+
 EM_JS(int32_t, voodoo_js_rtc_peer_count, (), {
     return window.__voodooRtc ? window.__voodooRtc.peers.size : 0;
 });
@@ -85,6 +102,10 @@ void voodoo_rtc_connect(const char* url, const char* room) {
 
 void voodoo_rtc_broadcast(const uint8_t* data, uint32_t len) {
     voodoo_js_rtc_broadcast(data, len);
+}
+
+int32_t voodoo_rtc_poll_packet(uint8_t* out_ptr, uint32_t max_len) {
+    return voodoo_js_rtc_poll_packet(out_ptr, max_len);
 }
 
 int32_t voodoo_rtc_peer_count(void) {

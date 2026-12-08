@@ -13,6 +13,7 @@ pub trait NetTransport: Send + Sync {
 unsafe extern "C" {
     fn voodoo_rtc_connect(url: *const std::ffi::c_char, room: *const std::ffi::c_char);
     fn voodoo_rtc_broadcast(data: *const u8, len: u32);
+    fn voodoo_rtc_poll_packet(out_ptr: *mut u8, max_len: u32) -> i32;
     fn voodoo_rtc_peer_count() -> i32;
 }
 
@@ -51,7 +52,10 @@ pub struct NetworkSession {
     connected: bool,
     room: String,
     signaling_url: String,
+    inbox: Vec<ReplicationPacket>,
     outbox: Vec<ReplicationPacket>,
+    #[cfg(target_os = "emscripten")]
+    recv_scratch: Vec<u8>,
     tracked: HashMap<u32, NetObjectTrack>,
 }
 
@@ -78,9 +82,20 @@ impl NetworkSession {
             connected: false,
             room: "arena-01".into(),
             signaling_url: "ws://127.0.0.1:9090/ws".into(),
+            inbox: Vec::new(),
             outbox: Vec::new(),
+            #[cfg(target_os = "emscripten")]
+            recv_scratch: vec![0u8; 4096],
             tracked: HashMap::new(),
         }
+    }
+
+    pub fn push_incoming_packet(&mut self, packet: ReplicationPacket) {
+        self.inbox.push(packet);
+    }
+
+    pub fn drain_outbox(&mut self) -> Vec<ReplicationPacket> {
+        std::mem::take(&mut self.outbox)
     }
 
     pub fn room(&self) -> &str {
@@ -393,11 +408,41 @@ impl NetTransport for NetworkSession {
             unsafe { voodoo_rtc_broadcast(bytes.as_ptr(), bytes.len() as u32) };
             return;
         }
+        if self.outbox.len() >= 1024 {
+            self.outbox.drain(..512);
+        }
         self.outbox.push(packet.clone());
     }
 
     fn poll_packets(&mut self) -> Vec<ReplicationPacket> {
-        std::mem::take(&mut self.outbox)
+        #[cfg(target_os = "emscripten")]
+        {
+            loop {
+                let n = unsafe {
+                    voodoo_rtc_poll_packet(
+                        self.recv_scratch.as_mut_ptr(),
+                        self.recv_scratch.len() as u32,
+                    )
+                };
+                if n == 0 {
+                    break;
+                }
+                if n < 0 {
+                    let needed = (-n) as usize;
+                    if needed > 1024 * 1024 {
+                        break;
+                    }
+                    self.recv_scratch.resize(needed, 0);
+                    continue;
+                }
+                if let Ok(pkt) =
+                    serde_json::from_slice::<ReplicationPacket>(&self.recv_scratch[..n as usize])
+                {
+                    self.inbox.push(pkt);
+                }
+            }
+        }
+        std::mem::take(&mut self.inbox)
     }
 
     fn connected_peers(&self) -> usize {

@@ -1,6 +1,6 @@
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SoftBodyKind {
@@ -94,7 +94,7 @@ impl SoftBodyMesh {
         }
 
         let mut triangles = Vec::new();
-        let mut edge_set: HashSet<(usize, usize)> = HashSet::new();
+        let mut edge_set: BTreeSet<(usize, usize)> = BTreeSet::new();
         let mut adj: Vec<Vec<usize>> = vec![Vec::new(); particles.len()];
 
         for tri in indices.chunks_exact(3) {
@@ -126,7 +126,7 @@ impl SoftBodyMesh {
         }
 
         // 2-hop bending constraints prevent collapse/crease folding
-        let mut bend_set: HashSet<(usize, usize)> = HashSet::new();
+        let mut bend_set: BTreeSet<(usize, usize)> = BTreeSet::new();
         for (i, nbrs) in adj.iter().enumerate() {
             for &n1 in nbrs {
                 for &n2 in &adj[n1] {

@@ -258,10 +258,12 @@ impl<K> NodeGraph<K> {
             }
         }
 
-        let mut queue: VecDeque<NodeId> = indegree
+        let mut initial: Vec<NodeId> = indegree
             .iter()
             .filter_map(|(&id, &deg)| (deg == 0).then_some(id))
             .collect();
+        initial.sort_unstable();
+        let mut queue: VecDeque<NodeId> = initial.into();
 
         let mut order = Vec::with_capacity(self.nodes.len());
         while let Some(id) = queue.pop_front() {

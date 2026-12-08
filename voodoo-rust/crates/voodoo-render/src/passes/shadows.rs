@@ -22,7 +22,9 @@ pub struct ShadowPass {
     pub cascade_idx_bufs: [BufferHandle; 4],
     pub sdsm_bounds_buf: BufferHandle,
 
+    #[allow(dead_code)]
     sdsm_bgl: BindGroupLayoutHandle,
+    #[allow(dead_code)]
     sdsm_pipe: ComputePipelineHandle,
     csm_bgl: BindGroupLayoutHandle,
     csm_pipe: RenderPipelineHandle,
@@ -316,17 +318,23 @@ impl ShadowPass {
 
         let dir = sun_dir.normalize_or_zero();
         let up = if dir.y.abs() > 0.95 { Vec3::X } else { Vec3::Y };
+        let base_view = Mat4::look_to_rh(Vec3::ZERO, dir, up);
+        let inv_base_view = base_view.inverse();
 
         for (i, &split_far) in splits.iter().enumerate() {
             let center = camera.position + camera.forward * ((prev_split + split_far) * 0.5);
             let half_ext = split_far * 0.85;
 
-            // Texel-snapping in light space eliminates cascade swimming
-            let light_view = Mat4::look_to_rh(center - dir * 120.0, dir, up);
+            // Texel-snapping in a fixed light-space basis eliminates cascade swimming
             let texel_size = (half_ext * 2.0) / self.csm_res as f32;
-            let mut snapped = light_view.transform_point3(center);
-            snapped.x = (snapped.x / texel_size).floor() * texel_size;
-            snapped.y = (snapped.y / texel_size).floor() * texel_size;
+            let ls = base_view.transform_point3(center);
+            let snapped_ls = Vec3::new(
+                (ls.x / texel_size).floor() * texel_size,
+                (ls.y / texel_size).floor() * texel_size,
+                ls.z,
+            );
+            let snapped_center = inv_base_view.transform_point3(snapped_ls);
+            let light_view = Mat4::look_to_rh(snapped_center - dir * 120.0, dir, up);
             let ortho = Mat4::orthographic_rh(
                 -half_ext,
                 half_ext,
@@ -355,7 +363,7 @@ impl ShadowPass {
         &self,
         rhi: &mut dyn RhiDevice,
         encoder: &mut dyn RhiCommandEncoder,
-        depth_view: TextureViewHandle,
+        _depth_view: TextureViewHandle,
         instances_buf: BufferHandle,
         visible_indices_buf: BufferHandle,
         vertex_buf: BufferHandle,
@@ -363,39 +371,10 @@ impl ShadowPass {
         indirect_buf: BufferHandle,
         draw_count_buf: BufferHandle,
         instance_count: u32,
-        width: u32,
-        height: u32,
+        _width: u32,
+        _height: u32,
     ) {
-        // 1. SDSM depth bounds reduction
-        let init_bounds: [u32; 2] = [0x3f800000, 0];
-        rhi.write_buffer(self.sdsm_bounds_buf, 0, bytes_of(&init_bounds));
-        let sdsm_bg = rhi.create_bind_group(
-            "SdsmBG",
-            self.sdsm_bgl,
-            &[
-                BindGroupEntry {
-                    binding: 0,
-                    resource: BindingResource::TextureView(depth_view),
-                },
-                BindGroupEntry {
-                    binding: 1,
-                    resource: BindingResource::Buffer {
-                        buffer: self.sdsm_bounds_buf,
-                        offset: 0,
-                        size: None,
-                    },
-                },
-            ],
-        );
-        {
-            let mut cp = encoder.begin_compute_pass("SdsmDepthReduction");
-            cp.set_pipeline(self.sdsm_pipe);
-            cp.set_bind_group(0, sdsm_bg);
-            cp.dispatch_workgroups(width.div_ceil(8), height.div_ceil(8), 1);
-        }
-        rhi.destroy_bind_group(sdsm_bg);
-
-        // 2. Render 4 CSM cascades via GPU indirect buffers
+        // Render 4 CSM cascades via GPU indirect buffers
         let caps = rhi.caps();
         for c in 0..4 {
             let bg = rhi.create_bind_group(

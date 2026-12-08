@@ -26,6 +26,7 @@ pub struct HierarchyUiState {
     pub pending_spawn_object: Option<PendingSpawnKind>,
     pub pending_create_subscript: Option<EntityId>,
     pub pending_open_subscript: Option<EntityId>,
+    pub pending_delete_entity: Option<EntityId>,
     pub scene_modified: bool,
 }
 
@@ -44,6 +45,7 @@ impl Default for HierarchyUiState {
             pending_spawn_object: None,
             pending_create_subscript: None,
             pending_open_subscript: None,
+            pending_delete_entity: None,
             scene_modified: false,
         }
     }
@@ -490,9 +492,7 @@ impl HierarchyUiState {
             }
 
             if delete_selected {
-                scene.despawn_entity(eid);
-                self.selected_entity = scene.entities.keys().next();
-                self.scene_modified = true;
+                self.pending_delete_entity = Some(eid);
             }
         }
 

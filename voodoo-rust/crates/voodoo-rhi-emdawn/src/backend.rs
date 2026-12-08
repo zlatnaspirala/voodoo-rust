@@ -2,8 +2,9 @@ use crate::ffi::VoodooEmdawnCtx;
 use voodoo_rhi::*;
 use slotmap::SlotMap;
 use std::collections::HashMap;
+use std::sync::{Arc, RwLock};
 
-#[derive(Clone, Default)]
+#[derive(Default)]
 struct EmdawnIds {
     buffers: SlotMap<BufferHandle, u64>,
     textures: SlotMap<TextureHandle, u64>,
@@ -16,6 +17,8 @@ struct EmdawnIds {
     cpipes: SlotMap<ComputePipelineHandle, u64>,
 }
 
+type SharedEmdawnIds = Arc<RwLock<EmdawnIds>>;
+
 pub struct EmdawnRhiDevice {
     ctx: *mut VoodooEmdawnCtx,
     caps: DeviceCaps,
@@ -23,7 +26,7 @@ pub struct EmdawnRhiDevice {
     height: u32,
     is_webgl2: bool,
     wgsl_sources: HashMap<ShaderHandle, String>,
-    ids: EmdawnIds,
+    ids: SharedEmdawnIds,
 }
 
 // Single-threaded WASM executor safety marker
@@ -170,7 +173,7 @@ mod em_impl {
                 height: height.max(1),
                 is_webgl2: raw_caps.is_webgl2,
                 wgsl_sources: HashMap::new(),
-                ids: EmdawnIds::default(),
+                ids: Arc::new(RwLock::new(EmdawnIds::default())),
             })
         }
     }
@@ -184,33 +187,37 @@ mod em_impl {
     struct EmdawnEncoder {
         ctx: *mut VoodooEmdawnCtx,
         enc_id: u64,
-        ids: EmdawnIds,
+        ids: SharedEmdawnIds,
     }
 
-    struct EmdawnRenderPass<'a> {
+    struct EmdawnRenderPass {
         ctx: *mut VoodooEmdawnCtx,
         rp_id: u64,
-        ids: &'a EmdawnIds,
+        ids: SharedEmdawnIds,
     }
 
-    impl<'a> Drop for EmdawnRenderPass<'a> {
+    impl Drop for EmdawnRenderPass {
         fn drop(&mut self) {
             unsafe { voodoo_emdawn_rp_end(self.ctx, self.rp_id) };
         }
     }
 
-    impl<'a> RhiRenderPass for EmdawnRenderPass<'a> {
+    impl RhiRenderPass for EmdawnRenderPass {
         fn set_pipeline(&mut self, pipeline: RenderPipelineHandle) {
-            unsafe { voodoo_emdawn_rp_set_pipeline(self.ctx, self.rp_id, self.ids.rpipes[pipeline]) };
+            let id = self.ids.read().unwrap().rpipes[pipeline];
+            unsafe { voodoo_emdawn_rp_set_pipeline(self.ctx, self.rp_id, id) };
         }
         fn set_bind_group(&mut self, index: u32, bind_group: BindGroupHandle) {
-            unsafe { voodoo_emdawn_rp_set_bg(self.ctx, self.rp_id, index, self.ids.bgs[bind_group]) };
+            let id = self.ids.read().unwrap().bgs[bind_group];
+            unsafe { voodoo_emdawn_rp_set_bg(self.ctx, self.rp_id, index, id) };
         }
         fn set_vertex_buffer(&mut self, slot: u32, buffer: BufferHandle, offset: u64) {
-            unsafe { voodoo_emdawn_rp_set_vb(self.ctx, self.rp_id, slot, self.ids.buffers[buffer], offset) };
+            let id = self.ids.read().unwrap().buffers[buffer];
+            unsafe { voodoo_emdawn_rp_set_vb(self.ctx, self.rp_id, slot, id, offset) };
         }
         fn set_index_buffer_u32(&mut self, buffer: BufferHandle, offset: u64) {
-            unsafe { voodoo_emdawn_rp_set_ib_u32(self.ctx, self.rp_id, self.ids.buffers[buffer], offset) };
+            let id = self.ids.read().unwrap().buffers[buffer];
+            unsafe { voodoo_emdawn_rp_set_ib_u32(self.ctx, self.rp_id, id, offset) };
         }
         fn draw(&mut self, v: u32, i: u32, fv: u32, fi: u32) {
             unsafe { voodoo_emdawn_rp_draw(self.ctx, self.rp_id, v, i, fv, fi) };
@@ -219,34 +226,38 @@ mod em_impl {
             unsafe { voodoo_emdawn_rp_draw_indexed(self.ctx, self.rp_id, idx, inst, fidx, bv, fi) };
         }
         fn draw_indexed_indirect(&mut self, buf: BufferHandle, offset: u64) {
-            unsafe { voodoo_emdawn_rp_draw_indexed_indirect(self.ctx, self.rp_id, self.ids.buffers[buf], offset) };
+            let id = self.ids.read().unwrap().buffers[buf];
+            unsafe { voodoo_emdawn_rp_draw_indexed_indirect(self.ctx, self.rp_id, id, offset) };
         }
         fn multi_draw_indexed_indirect_count(&mut self, buf: BufferHandle, off: u64, _cnt: BufferHandle, _coff: u64, max: u32) {
+            let id = self.ids.read().unwrap().buffers[buf];
             for i in 0..max {
                 let stride = std::mem::size_of::<DrawIndexedIndirectArgs>() as u64;
-                unsafe { voodoo_emdawn_rp_draw_indexed_indirect(self.ctx, self.rp_id, self.ids.buffers[buf], off + i as u64 * stride) };
+                unsafe { voodoo_emdawn_rp_draw_indexed_indirect(self.ctx, self.rp_id, id, off + i as u64 * stride) };
             }
         }
     }
 
-    struct EmdawnComputePass<'a> {
+    struct EmdawnComputePass {
         ctx: *mut VoodooEmdawnCtx,
         cp_id: u64,
-        ids: &'a EmdawnIds,
+        ids: SharedEmdawnIds,
     }
 
-    impl<'a> Drop for EmdawnComputePass<'a> {
+    impl Drop for EmdawnComputePass {
         fn drop(&mut self) {
             unsafe { voodoo_emdawn_cp_end(self.ctx, self.cp_id) };
         }
     }
 
-    impl<'a> RhiComputePass for EmdawnComputePass<'a> {
+    impl RhiComputePass for EmdawnComputePass {
         fn set_pipeline(&mut self, pipeline: ComputePipelineHandle) {
-            unsafe { voodoo_emdawn_cp_set_pipeline(self.ctx, self.cp_id, self.ids.cpipes[pipeline]) };
+            let id = self.ids.read().unwrap().cpipes[pipeline];
+            unsafe { voodoo_emdawn_cp_set_pipeline(self.ctx, self.cp_id, id) };
         }
         fn set_bind_group(&mut self, index: u32, bind_group: BindGroupHandle) {
-            unsafe { voodoo_emdawn_cp_set_bg(self.ctx, self.cp_id, index, self.ids.bgs[bind_group]) };
+            let id = self.ids.read().unwrap().bgs[bind_group];
+            unsafe { voodoo_emdawn_cp_set_bg(self.ctx, self.cp_id, index, id) };
         }
         fn dispatch_workgroups(&mut self, x: u32, y: u32, z: u32) {
             unsafe { voodoo_emdawn_cp_dispatch(self.ctx, self.cp_id, x, y, z) };
@@ -255,11 +266,12 @@ mod em_impl {
 
     impl RhiCommandEncoder for EmdawnEncoder {
         fn begin_render_pass<'a>(&'a mut self, desc: &RenderPassDescriptor<'a>) -> Box<dyn RhiRenderPass + 'a> {
+            let ids_guard = self.ids.read().unwrap();
             let mut views = Vec::with_capacity(desc.color_attachments.len());
             let mut clears = Vec::with_capacity(desc.color_attachments.len() * 4);
             let mut flags = Vec::with_capacity(desc.color_attachments.len());
             for c in desc.color_attachments {
-                views.push(self.ids.views[c.view]);
+                views.push(ids_guard.views[c.view]);
                 let mut f = if c.store { 2 } else { 0 };
                 match c.load {
                     LoadOp::Load => clears.extend_from_slice(&[0.0; 4]),
@@ -277,30 +289,40 @@ mod em_impl {
                         LoadOp::Load => 1.0,
                         LoadOp::Clear(v) => { f |= 1; v }
                     };
-                    (self.ids.views[da.view], clr, f)
+                    (ids_guard.views[da.view], clr, f)
                 }
                 None => (0, 1.0, 0),
             };
+            drop(ids_guard);
             let rp_id = unsafe {
                 voodoo_emdawn_begin_render_pass(
                     self.ctx, self.enc_id, views.as_ptr(), clears.as_ptr(),
                     flags.as_ptr(), views.len() as u32, dv, dc, df,
                 )
             };
-            Box::new(EmdawnRenderPass { ctx: self.ctx, rp_id, ids: &self.ids })
+            Box::new(EmdawnRenderPass { ctx: self.ctx, rp_id, ids: Arc::clone(&self.ids) })
         }
 
         fn begin_compute_pass<'a>(&'a mut self, _label: &'a str) -> Box<dyn RhiComputePass + 'a> {
             let cp_id = unsafe { voodoo_emdawn_begin_compute_pass(self.ctx, self.enc_id) };
-            Box::new(EmdawnComputePass { ctx: self.ctx, cp_id, ids: &self.ids })
+            Box::new(EmdawnComputePass { ctx: self.ctx, cp_id, ids: Arc::clone(&self.ids) })
         }
 
         fn clear_buffer(&mut self, buffer: BufferHandle, offset: u64, size: Option<u64>) {
-            unsafe { voodoo_emdawn_clear_buffer(self.ctx, self.enc_id, self.ids.buffers[buffer], offset, size.unwrap_or(0)) };
+            let id = self.ids.read().unwrap().buffers[buffer];
+            unsafe { voodoo_emdawn_clear_buffer(self.ctx, self.enc_id, id, offset, size.unwrap_or(0)) };
         }
 
         fn copy_buffer_to_buffer(&mut self, src: BufferHandle, src_off: u64, dst: BufferHandle, dst_off: u64, size: u64) {
-            unsafe { voodoo_emdawn_copy_buffer(self.ctx, self.enc_id, self.ids.buffers[src], src_off, self.ids.buffers[dst], dst_off, size) };
+            let ids_guard = self.ids.read().unwrap();
+            let src_id = ids_guard.buffers[src];
+            let dst_id = ids_guard.buffers[dst];
+            drop(ids_guard);
+            unsafe { voodoo_emdawn_copy_buffer(self.ctx, self.enc_id, src_id, src_off, dst_id, dst_off, size) };
+        }
+
+        fn into_any(self: Box<Self>) -> Box<dyn std::any::Any> {
+            self
         }
     }
 
@@ -316,13 +338,14 @@ mod em_impl {
         fn create_buffer(&mut self, desc: &BufferDescriptor<'_>, initial_data: Option<&[u8]>) -> BufferHandle {
             let (ptr, len) = initial_data.map(|d| (d.as_ptr(), d.len() as u64)).unwrap_or((std::ptr::null(), 0));
             let id = unsafe { voodoo_emdawn_create_buffer(self.ctx, desc.size, desc.usage.bits(), ptr, len) };
-            self.ids.buffers.insert(id)
+            self.ids.write().unwrap().buffers.insert(id)
         }
         fn write_buffer(&mut self, buffer: BufferHandle, offset: u64, data: &[u8]) {
-            unsafe { voodoo_emdawn_write_buffer(self.ctx, self.ids.buffers[buffer], offset, data.as_ptr(), data.len() as u64) };
+            let id = self.ids.read().unwrap().buffers[buffer];
+            unsafe { voodoo_emdawn_write_buffer(self.ctx, id, offset, data.as_ptr(), data.len() as u64) };
         }
         fn destroy_buffer(&mut self, buffer: BufferHandle) {
-            if let Some(id) = self.ids.buffers.remove(buffer) {
+            if let Some(id) = self.ids.write().unwrap().buffers.remove(buffer) {
                 unsafe { voodoo_emdawn_destroy_buffer(self.ctx, id) };
             }
         }
@@ -333,27 +356,29 @@ mod em_impl {
                     desc.mip_levels, map_fmt(desc.format), desc.usage.bits(), map_dim(desc.dimension),
                 )
             };
-            self.ids.textures.insert(id)
+            self.ids.write().unwrap().textures.insert(id)
         }
         fn write_texture_2d(&mut self, tex: TextureHandle, mip: u32, layer: u32, w: u32, h: u32, bpr: u32, data: &[u8]) {
-            unsafe { voodoo_emdawn_write_texture_2d(self.ctx, self.ids.textures[tex], mip, layer, w, h, bpr, data.as_ptr(), data.len() as u64) };
+            let id = self.ids.read().unwrap().textures[tex];
+            unsafe { voodoo_emdawn_write_texture_2d(self.ctx, id, mip, layer, w, h, bpr, data.as_ptr(), data.len() as u64) };
         }
         fn create_texture_view(&mut self, desc: &TextureViewDescriptor<'_>) -> TextureViewHandle {
+            let tex_id = self.ids.read().unwrap().textures[desc.texture];
             let id = unsafe {
                 voodoo_emdawn_create_view(
-                    self.ctx, self.ids.textures[desc.texture], desc.base_mip_level,
+                    self.ctx, tex_id, desc.base_mip_level,
                     desc.mip_level_count, desc.base_array_layer, desc.array_layer_count, map_dim(desc.dimension),
                 )
             };
-            self.ids.views.insert(id)
+            self.ids.write().unwrap().views.insert(id)
         }
         fn destroy_texture(&mut self, texture: TextureHandle) {
-            if let Some(id) = self.ids.textures.remove(texture) {
+            if let Some(id) = self.ids.write().unwrap().textures.remove(texture) {
                 unsafe { voodoo_emdawn_destroy_texture(self.ctx, id) };
             }
         }
         fn destroy_texture_view(&mut self, view: TextureViewHandle) {
-            if let Some(id) = self.ids.views.remove(view) {
+            if let Some(id) = self.ids.write().unwrap().views.remove(view) {
                 unsafe { voodoo_emdawn_destroy_view(self.ctx, id) };
             }
         }
@@ -368,11 +393,11 @@ mod em_impl {
                     desc.compare.map(|c| map_cmp(c) as i32).unwrap_or(-1),
                 )
             };
-            self.ids.samplers.insert(id)
+            self.ids.write().unwrap().samplers.insert(id)
         }
         fn create_shader_wgsl(&mut self, _label: &str, wgsl: &str) -> Result<ShaderHandle, RhiError> {
             let id = unsafe { voodoo_emdawn_create_shader_wgsl(self.ctx, wgsl.as_ptr().cast(), wgsl.len() as u32) };
-            let handle = self.ids.shaders.insert(id);
+            let handle = self.ids.write().unwrap().shaders.insert(id);
             if self.is_webgl2 {
                 self.wgsl_sources.insert(handle, wgsl.to_string());
             }
@@ -393,25 +418,29 @@ mod em_impl {
                 }
             }
             let id = unsafe { voodoo_emdawn_create_bgl(self.ctx, packed.as_ptr(), entries.len() as u32) };
-            self.ids.bgls.insert(id)
+            self.ids.write().unwrap().bgls.insert(id)
         }
         fn create_bind_group(&mut self, _label: &str, layout: BindGroupLayoutHandle, entries: &[BindGroupEntry]) -> BindGroupHandle {
             let mut packed = Vec::with_capacity(entries.len() * 5);
-            for e in entries {
-                packed.push(e.binding as u64);
-                match e.resource {
-                    BindingResource::Buffer { buffer, offset, size } => {
-                        packed.extend_from_slice(&[0, self.ids.buffers[buffer], offset, size.unwrap_or(0)]);
+            let bgl_id = {
+                let ids_guard = self.ids.read().unwrap();
+                for e in entries {
+                    packed.push(e.binding as u64);
+                    match e.resource {
+                        BindingResource::Buffer { buffer, offset, size } => {
+                            packed.extend_from_slice(&[0, ids_guard.buffers[buffer], offset, size.unwrap_or(0)]);
+                        }
+                        BindingResource::TextureView(v) => packed.extend_from_slice(&[1, ids_guard.views[v], 0, 0]),
+                        BindingResource::Sampler(s) => packed.extend_from_slice(&[2, ids_guard.samplers[s], 0, 0]),
                     }
-                    BindingResource::TextureView(v) => packed.extend_from_slice(&[1, self.ids.views[v], 0, 0]),
-                    BindingResource::Sampler(s) => packed.extend_from_slice(&[2, self.ids.samplers[s], 0, 0]),
                 }
-            }
-            let id = unsafe { voodoo_emdawn_create_bg(self.ctx, self.ids.bgls[layout], packed.as_ptr(), entries.len() as u32) };
-            self.ids.bgs.insert(id)
+                ids_guard.bgls[layout]
+            };
+            let id = unsafe { voodoo_emdawn_create_bg(self.ctx, bgl_id, packed.as_ptr(), entries.len() as u32) };
+            self.ids.write().unwrap().bgs.insert(id)
         }
         fn destroy_bind_group(&mut self, bg: BindGroupHandle) {
-            if let Some(id) = self.ids.bgs.remove(bg) {
+            if let Some(id) = self.ids.write().unwrap().bgs.remove(bg) {
                 unsafe { voodoo_emdawn_destroy_bg(self.ctx, id) };
             }
         }
@@ -498,47 +527,63 @@ mod em_impl {
                         cull,
                     )
                 };
-                return self.ids.rpipes.insert(id);
+                return self.ids.write().unwrap().rpipes.insert(id);
             }
 
-            let bgls: Vec<u64> = desc.layouts.iter().map(|l| self.ids.bgls[*l]).collect();
+            let (bgls, vs_id, fs_id) = {
+                let ids_guard = self.ids.read().unwrap();
+                let bgls: Vec<u64> = desc.layouts.iter().map(|l| ids_guard.bgls[*l]).collect();
+                let vs_id = ids_guard.shaders[desc.vertex_shader];
+                let fs_id = desc.fragment_shader.map(|s| ids_guard.shaders[s]).unwrap_or(0);
+                (bgls, vs_id, fs_id)
+            };
             let vs_e = CString::new(desc.vertex_entry).unwrap();
             let fs_e = desc.fragment_entry.map(|s| CString::new(s).unwrap());
             let id = unsafe {
                 voodoo_emdawn_create_render_pipeline(
                     self.ctx, bgls.as_ptr(), bgls.len() as u32,
-                    self.ids.shaders[desc.vertex_shader], vs_e.as_ptr(),
-                    desc.fragment_shader.map(|s| self.ids.shaders[s]).unwrap_or(0),
+                    vs_id, vs_e.as_ptr(),
+                    fs_id,
                     fs_e.as_ref().map(|c| c.as_ptr()).unwrap_or(std::ptr::null()),
                     vdesc.as_ptr(), vdesc.len() as u32,
                     ctargets.as_ptr(), desc.color_targets.len() as u32,
                     df, dw, dc, cull,
                 )
             };
-            self.ids.rpipes.insert(id)
+            self.ids.write().unwrap().rpipes.insert(id)
         }
         fn create_compute_pipeline(&mut self, desc: &ComputePipelineDescriptor<'_>) -> ComputePipelineHandle {
-            let bgls: Vec<u64> = desc.layouts.iter().map(|l| self.ids.bgls[*l]).collect();
+            let (bgls, shader_id) = {
+                let ids_guard = self.ids.read().unwrap();
+                let bgls: Vec<u64> = desc.layouts.iter().map(|l| ids_guard.bgls[*l]).collect();
+                let shader_id = ids_guard.shaders[desc.shader];
+                (bgls, shader_id)
+            };
             let id = unsafe {
                 voodoo_emdawn_create_compute_pipeline(
                     self.ctx, bgls.as_ptr(), bgls.len() as u32,
-                    self.ids.shaders[desc.shader], desc.entry_point.as_ptr().cast(), desc.entry_point.len() as u32,
+                    shader_id, desc.entry_point.as_ptr().cast(), desc.entry_point.len() as u32,
                 )
             };
-            self.ids.cpipes.insert(id)
+            self.ids.write().unwrap().cpipes.insert(id)
         }
         fn acquire_surface_view(&mut self) -> Result<TextureViewHandle, RhiError> {
             let id = unsafe { voodoo_emdawn_acquire_surface_view(self.ctx) };
-            Ok(self.ids.views.insert(id))
+            if id == 0 {
+                return Err(RhiError::Surface("Failed to acquire WebGPU surface view".into()));
+            }
+            Ok(self.ids.write().unwrap().views.insert(id))
         }
         fn create_command_encoder(&mut self, _label: &str) -> Box<dyn RhiCommandEncoder> {
             let enc_id = unsafe { voodoo_emdawn_begin_encoder(self.ctx) };
-            Box::new(EmdawnEncoder { ctx: self.ctx, enc_id, ids: self.ids.clone() })
+            Box::new(EmdawnEncoder { ctx: self.ctx, enc_id, ids: Arc::clone(&self.ids) })
         }
         fn submit_and_present(&mut self, encoder: Box<dyn RhiCommandEncoder>, surface_view: TextureViewHandle) {
-            let raw = Box::into_raw(encoder) as *mut EmdawnEncoder;
-            let enc = unsafe { Box::from_raw(raw) };
-            let vid = self.ids.views.remove(surface_view).unwrap_or(0);
+            let enc = encoder
+                .into_any()
+                .downcast::<EmdawnEncoder>()
+                .expect("RhiCommandEncoder did not originate from EmdawnRhiDevice");
+            let vid = self.ids.write().unwrap().views.remove(surface_view).unwrap_or(0);
             unsafe { voodoo_emdawn_submit_and_present(self.ctx, enc.enc_id, vid) };
         }
     }

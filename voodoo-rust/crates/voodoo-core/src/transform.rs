@@ -273,3 +273,47 @@ impl TransformPool {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use slotmap::SlotMap;
+
+    #[test]
+    fn hierarchy_propagation_and_dirty_skip() {
+        let mut ids: SlotMap<EntityId, ()> = SlotMap::with_key();
+        let root = ids.insert(());
+        let child = ids.insert(());
+
+        let mut pool = TransformPool::new();
+        pool.insert(
+            root,
+            Transform::from_position(Vec3::new(10.0, 0.0, 0.0)),
+            None,
+        );
+        pool.insert(
+            child,
+            Transform::from_position(Vec3::new(0.0, 2.0, 0.0)),
+            Some(root),
+        );
+        pool.propagate();
+
+        let child_world = pool.world(child).expect("child world");
+        assert!((child_world.w_axis.truncate() - Vec3::new(10.0, 2.0, 0.0)).length() < 1e-4);
+
+        pool.propagate();
+        assert_eq!(pool.world(child), pool.prev_world(child));
+
+        pool.set_local(root, Transform::from_position(Vec3::new(20.0, 0.0, 0.0)));
+        pool.propagate();
+        let new_world = pool.world(child).expect("updated child world");
+        let prev_world = pool.prev_world(child).expect("prev child world");
+        assert!((new_world.w_axis.truncate() - Vec3::new(20.0, 2.0, 0.0)).length() < 1e-4);
+        assert!((prev_world.w_axis.truncate() - Vec3::new(10.0, 2.0, 0.0)).length() < 1e-4);
+
+        pool.remove(root);
+        assert!(pool.slot_of(root).is_none());
+        assert_eq!(pool.len(), 1);
+        assert_eq!(pool.slot_of(child), Some(0));
+    }
+}

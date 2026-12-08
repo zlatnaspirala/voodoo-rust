@@ -154,12 +154,13 @@ impl CullPass {
         enable_hiz: bool,
         mode: CullModeKind,
     ) {
-        if instance_count == 0 {
+        let count = instance_count.min(self.max_instances);
+        if count == 0 {
             encoder.clear_buffer(self.draw_count_buf, 0, Some(16));
             return;
         }
         let uniforms = GpuCullUniforms {
-            instance_count: instance_count.min(self.max_instances),
+            instance_count: count,
             hiz_mip_count: hiz_mips.max(1),
             enable_hiz: enable_hiz as u32,
             cull_mode: match mode {
@@ -169,6 +170,10 @@ impl CullPass {
         };
         rhi.write_buffer(self.params_buf, 0, bytes_of(&uniforms));
         encoder.clear_buffer(self.draw_count_buf, 0, Some(16));
+        if !rhi.caps().multi_draw_indirect {
+            let clear_bytes = (count as u64) * std::mem::size_of::<DrawIndexedIndirectArgs>() as u64;
+            encoder.clear_buffer(self.indirect_buf, 0, Some(clear_bytes));
+        }
 
         let bg = rhi.create_bind_group(
             "CullPassBG",

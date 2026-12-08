@@ -63,11 +63,15 @@ struct FallbackTerrainTri {
 
 pub struct PhysicsWorld {
     gravity: Vec3,
+    accum_dt: f32,
     body_to_entity: HashMap<u32, EntityId>,
     entity_to_body: HashMap<EntityId, u32>,
     entity_motions: HashMap<EntityId, MotionType>,
+    kinematic_targets_scratch: Vec<(u32, Vec3, Quat)>,
     #[cfg(feature = "jolt-cpp")]
     jolt_ptr: *mut crate::ffi::VoodooJoltWorld,
+    #[cfg(feature = "jolt-cpp")]
+    jolt_transform_scratch: Vec<crate::ffi::VoodooJoltBodyTransform>,
     #[cfg(not(feature = "jolt-cpp"))]
     fallback_bodies: Vec<FallbackBody>,
     #[cfg(not(feature = "jolt-cpp"))]
@@ -85,11 +89,15 @@ impl PhysicsWorld {
         let jolt_ptr = unsafe { crate::ffi::voodoo_jolt_create(gravity.x, gravity.y, gravity.z) };
         Self {
             gravity,
+            accum_dt: 0.0,
             body_to_entity: HashMap::new(),
             entity_to_body: HashMap::new(),
             entity_motions: HashMap::new(),
+            kinematic_targets_scratch: Vec::new(),
             #[cfg(feature = "jolt-cpp")]
             jolt_ptr,
+            #[cfg(feature = "jolt-cpp")]
+            jolt_transform_scratch: Vec::new(),
             #[cfg(not(feature = "jolt-cpp"))]
             fallback_bodies: Vec::new(),
             #[cfg(not(feature = "jolt-cpp"))]
@@ -97,6 +105,28 @@ impl PhysicsWorld {
             #[cfg(not(feature = "jolt-cpp"))]
             collisions: Vec::new(),
         }
+    }
+
+    pub fn clear(&mut self) {
+        self.accum_dt = 0.0;
+        #[cfg(feature = "jolt-cpp")]
+        {
+            let body_ids: Vec<u32> = self.body_to_entity.keys().copied().collect();
+            for bid in body_ids {
+                unsafe {
+                    crate::ffi::voodoo_jolt_remove_body(self.jolt_ptr, bid);
+                }
+            }
+        }
+        #[cfg(not(feature = "jolt-cpp"))]
+        {
+            self.fallback_bodies.clear();
+            self.fallback_terrain_tris.clear();
+            self.collisions.clear();
+        }
+        self.body_to_entity.clear();
+        self.entity_to_body.clear();
+        self.entity_motions.clear();
     }
 
     pub fn backend_name(&self) -> &'static str {
@@ -381,25 +411,38 @@ impl PhysicsWorld {
     }
 
     pub fn step_and_sync(&mut self, dt: f32, transforms: &mut TransformPool) -> Vec<CollisionEvent> {
-        let clamped_dt = dt.clamp(1.0 / 240.0, 1.0 / 30.0);
+        const FIXED_DT: f32 = 1.0 / 60.0;
+        const MAX_SUBSTEPS: usize = 4;
+
+        self.accum_dt = (self.accum_dt + dt.clamp(0.0, 0.1)).min(FIXED_DT * MAX_SUBSTEPS as f32);
+        let mut substeps = 0usize;
+        while self.accum_dt + 1e-6 >= FIXED_DT && substeps < MAX_SUBSTEPS {
+            self.accum_dt -= FIXED_DT;
+            substeps += 1;
+        }
+        if substeps == 0 {
+            return Vec::new();
+        }
 
         // Push Kinematic body transforms from ECS/VisualScript into PhysicsWorld before stepping
-        let kinematic_targets: Vec<(u32, Vec3, Quat)> = self
-            .entity_motions
-            .iter()
-            .filter_map(|(&eid, &motion)| {
-                if motion != MotionType::Kinematic {
-                    return None;
-                }
-                let &bid = self.entity_to_body.get(&eid)?;
-                let tr = transforms.local(eid)?;
-                Some((bid, tr.translation, tr.rotation.normalize()))
-            })
-            .collect();
+        self.kinematic_targets_scratch.clear();
+        for (&eid, &motion) in &self.entity_motions {
+            if motion != MotionType::Kinematic {
+                continue;
+            }
+            let Some(&bid) = self.entity_to_body.get(&eid) else {
+                continue;
+            };
+            let Some(tr) = transforms.local(eid) else {
+                continue;
+            };
+            self.kinematic_targets_scratch
+                .push((bid, tr.translation, tr.rotation.normalize()));
+        }
 
         #[cfg(feature = "jolt-cpp")]
         {
-            for (bid, pos, rot) in kinematic_targets {
+            for &(bid, pos, rot) in &self.kinematic_targets_scratch {
                 unsafe {
                     crate::ffi::voodoo_jolt_move_kinematic(
                         self.jolt_ptr,
@@ -411,21 +454,30 @@ impl PhysicsWorld {
                         rot.y,
                         rot.z,
                         rot.w,
-                        clamped_dt,
+                        FIXED_DT * substeps as f32,
                     );
                 }
             }
-            unsafe { crate::ffi::voodoo_jolt_step(self.jolt_ptr, clamped_dt) };
-            let mut buf =
-                vec![crate::ffi::VoodooJoltBodyTransform::default(); self.body_to_entity.len()];
-            let count = unsafe {
-                crate::ffi::voodoo_jolt_read_transforms(
-                    self.jolt_ptr,
-                    buf.as_mut_ptr(),
-                    buf.len() as u32,
-                )
+            for _ in 0..substeps {
+                unsafe { crate::ffi::voodoo_jolt_step(self.jolt_ptr, FIXED_DT) };
+            }
+            let body_len = self.body_to_entity.len();
+            if self.jolt_transform_scratch.len() < body_len {
+                self.jolt_transform_scratch
+                    .resize(body_len, crate::ffi::VoodooJoltBodyTransform::default());
+            }
+            let count = if body_len > 0 {
+                unsafe {
+                    crate::ffi::voodoo_jolt_read_transforms(
+                        self.jolt_ptr,
+                        self.jolt_transform_scratch.as_mut_ptr(),
+                        body_len as u32,
+                    )
+                }
+            } else {
+                0
             };
-            for bt in &buf[..count as usize] {
+            for bt in &self.jolt_transform_scratch[..count as usize] {
                 if let Some(&eid) = self.body_to_entity.get(&bt.body_id) {
                     if self.entity_motions.get(&eid).copied() != Some(MotionType::Dynamic) {
                         continue;
@@ -455,7 +507,7 @@ impl PhysicsWorld {
 
         #[cfg(not(feature = "jolt-cpp"))]
         {
-            for (bid, pos, rot) in kinematic_targets {
+            for &(bid, pos, rot) in &self.kinematic_targets_scratch {
                 if let Some(body) = self.fallback_bodies.get_mut((bid - 1) as usize) {
                     body.pos = pos;
                     body.rot = rot;
@@ -475,35 +527,41 @@ impl PhysicsWorld {
                 best_y
             };
 
-            for body in &mut self.fallback_bodies {
+            for _ in 0..substeps {
+                for body in &mut self.fallback_bodies {
+                    if body.motion != MotionType::Dynamic {
+                        continue;
+                    }
+                    body.vel += self.gravity * FIXED_DT;
+                    body.pos += body.vel * FIXED_DT;
+
+                    let support_y = terrain_y(body.pos.x, body.pos.z);
+                    let half_h = match &body.shape {
+                        BodyShape::Sphere { radius } => *radius,
+                        BodyShape::Box { half_extents } => half_extents.y,
+                        BodyShape::ConvexHull { points, .. } => points
+                            .iter()
+                            .map(|p| p[1].abs())
+                            .fold(0.5_f32, f32::max),
+                        BodyShape::TriangleMesh { .. } => 0.5,
+                    };
+                    let min_y = support_y + half_h;
+                    if body.pos.y < min_y {
+                        body.pos.y = min_y;
+                        if body.vel.y < -0.2 {
+                            body.vel.y = -body.vel.y * body.restitution.clamp(0.0, 0.9);
+                            body.vel.x *= 0.96;
+                            body.vel.z *= 0.96;
+                        } else {
+                            body.vel.y = 0.0;
+                        }
+                    }
+                }
+            }
+            for body in &self.fallback_bodies {
                 if body.motion != MotionType::Dynamic {
                     continue;
                 }
-                body.vel += self.gravity * clamped_dt;
-                body.pos += body.vel * clamped_dt;
-
-                let support_y = terrain_y(body.pos.x, body.pos.z);
-                let half_h = match &body.shape {
-                    BodyShape::Sphere { radius } => *radius,
-                    BodyShape::Box { half_extents } => half_extents.y,
-                    BodyShape::ConvexHull { points, .. } => points
-                        .iter()
-                        .map(|p| p[1].abs())
-                        .fold(0.5_f32, f32::max),
-                    BodyShape::TriangleMesh { .. } => 0.5,
-                };
-                let min_y = support_y + half_h;
-                if body.pos.y < min_y {
-                    body.pos.y = min_y;
-                    if body.vel.y < -0.2 {
-                        body.vel.y = -body.vel.y * body.restitution.clamp(0.0, 0.9);
-                        body.vel.x *= 0.96;
-                        body.vel.z *= 0.96;
-                    } else {
-                        body.vel.y = 0.0;
-                    }
-                }
-
                 if let Some(mut tr) = transforms.local(body.entity) {
                     tr.translation = body.pos;
                     tr.rotation = body.rot;

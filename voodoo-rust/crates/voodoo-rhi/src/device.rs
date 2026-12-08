@@ -59,6 +59,8 @@ pub trait RhiCommandEncoder {
         dst_offset: u64,
         size: u64,
     );
+
+    fn into_any(self: Box<Self>) -> Box<dyn std::any::Any>;
 }
 
 pub trait RhiDevice: Send + Sync {

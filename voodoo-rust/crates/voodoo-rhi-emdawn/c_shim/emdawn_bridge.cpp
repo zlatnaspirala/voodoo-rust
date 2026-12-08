@@ -601,10 +601,28 @@ uint64_t voodoo_emdawn_create_render_pipeline(
     }
 
     std::vector<WGPUColorTargetState> targets(color_target_count);
+    std::vector<WGPUBlendState> blend_states(color_target_count);
     for (uint32_t i = 0; i < color_target_count; ++i) {
         targets[i] = {};
         targets[i].format = map_tex_fmt(color_targets[i * 2]);
         targets[i].writeMask = WGPUColorWriteMask_All;
+        uint32_t blend_mode = color_targets[i * 2 + 1];
+        if (blend_mode == 1) {
+            // Alpha
+            blend_states[i].color = { WGPUBlendOperation_Add, WGPUBlendFactor_SrcAlpha, WGPUBlendFactor_OneMinusSrcAlpha };
+            blend_states[i].alpha = { WGPUBlendOperation_Add, WGPUBlendFactor_One, WGPUBlendFactor_OneMinusSrcAlpha };
+            targets[i].blend = &blend_states[i];
+        } else if (blend_mode == 2) {
+            // Additive
+            blend_states[i].color = { WGPUBlendOperation_Add, WGPUBlendFactor_One, WGPUBlendFactor_One };
+            blend_states[i].alpha = { WGPUBlendOperation_Add, WGPUBlendFactor_One, WGPUBlendFactor_One };
+            targets[i].blend = &blend_states[i];
+        } else if (blend_mode == 3) {
+            // PremultipliedAlpha
+            blend_states[i].color = { WGPUBlendOperation_Add, WGPUBlendFactor_One, WGPUBlendFactor_OneMinusSrcAlpha };
+            blend_states[i].alpha = { WGPUBlendOperation_Add, WGPUBlendFactor_One, WGPUBlendFactor_OneMinusSrcAlpha };
+            targets[i].blend = &blend_states[i];
+        }
     }
 
     WGPURenderPipelineDescriptor desc = {};
@@ -647,8 +665,12 @@ uint64_t voodoo_emdawn_acquire_surface_view(VoodooEmdawnCtx* ctx) {
     }
     WGPUSurfaceTexture st = {};
     wgpuSurfaceGetCurrentTexture(ctx->surface, &st);
+    if (!st.texture) {
+        return 0;
+    }
     uint64_t id = ctx->next_id++;
     ctx->views[id] = wgpuTextureCreateView(st.texture, nullptr);
+    wgpuTextureRelease(st.texture);
     return id;
 }
 

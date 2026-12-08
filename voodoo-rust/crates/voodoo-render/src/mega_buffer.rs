@@ -15,6 +15,13 @@ pub struct MegaGeometryPool {
     pub meshlet_buffer: BufferHandle,
 
     use_storage: bool,
+    vb_usage: BufferUsage,
+    ib_usage: BufferUsage,
+    meta_usage: BufferUsage,
+    vb_cap_bytes: u64,
+    ib_cap_bytes: u64,
+    mesh_desc_cap_bytes: u64,
+    meshlet_cap_bytes: u64,
     vertices: Vec<PackedVertex>,
     indices: Vec<u32>,
     mesh_descs: Vec<GpuMeshDesc>,
@@ -24,6 +31,10 @@ pub struct MegaGeometryPool {
     cpu_morph_scratch: Vec<PackedVertex>,
     cpu_morph_cache: HashMap<u32, (i32, f32)>,
     dirty: bool,
+    dirty_vtx_start: usize,
+    dirty_idx_start: usize,
+    dirty_mesh_start: usize,
+    dirty_meshlet_start: usize,
 }
 
 impl MegaGeometryPool {
@@ -45,10 +56,15 @@ impl MegaGeometryPool {
             BufferUsage::UNIFORM | BufferUsage::COPY_DST
         };
 
+        let vb_cap_bytes = 4 * 1024 * 1024;
+        let ib_cap_bytes = 2 * 1024 * 1024;
+        let mesh_desc_cap_bytes = if use_storage { 64 * 1024 } else { 256 };
+        let meshlet_cap_bytes = if use_storage { 256 * 1024 } else { 256 };
+
         let vertex_buffer = rhi.create_buffer(
             &BufferDescriptor {
                 label: "MegaVertexBuffer",
-                size: 4 * 1024 * 1024,
+                size: vb_cap_bytes,
                 usage: vb_usage,
             },
             None,
@@ -56,7 +72,7 @@ impl MegaGeometryPool {
         let index_buffer = rhi.create_buffer(
             &BufferDescriptor {
                 label: "MegaIndexBuffer",
-                size: 2 * 1024 * 1024,
+                size: ib_cap_bytes,
                 usage: ib_usage,
             },
             None,
@@ -64,7 +80,7 @@ impl MegaGeometryPool {
         let mesh_desc_buffer = rhi.create_buffer(
             &BufferDescriptor {
                 label: "MeshDescBuffer",
-                size: if use_storage { 64 * 1024 } else { 256 },
+                size: mesh_desc_cap_bytes,
                 usage: meta_usage,
             },
             None,
@@ -72,7 +88,7 @@ impl MegaGeometryPool {
         let meshlet_buffer = rhi.create_buffer(
             &BufferDescriptor {
                 label: "MeshletDescBuffer",
-                size: if use_storage { 256 * 1024 } else { 256 },
+                size: meshlet_cap_bytes,
                 usage: meta_usage,
             },
             None,
@@ -83,6 +99,13 @@ impl MegaGeometryPool {
             mesh_desc_buffer,
             meshlet_buffer,
             use_storage,
+            vb_usage,
+            ib_usage,
+            meta_usage,
+            vb_cap_bytes,
+            ib_cap_bytes,
+            mesh_desc_cap_bytes,
+            meshlet_cap_bytes,
             vertices: Vec::new(),
             indices: Vec::new(),
             mesh_descs: Vec::new(),
@@ -92,14 +115,21 @@ impl MegaGeometryPool {
             cpu_morph_scratch: Vec::new(),
             cpu_morph_cache: HashMap::new(),
             dirty: false,
+            dirty_vtx_start: usize::MAX,
+            dirty_idx_start: usize::MAX,
+            dirty_mesh_start: usize::MAX,
+            dirty_meshlet_start: usize::MAX,
         }
     }
 
     pub fn push_geometry(&mut self, bucket: &GeometryBucket) -> MeshId {
         let base_vertex = self.vertices.len() as i32;
+        self.dirty_vtx_start = self.dirty_vtx_start.min(self.vertices.len());
         self.vertices.extend_from_slice(&bucket.vertices);
         self.vertex_counts.push(bucket.vertices.len());
 
+        let idx_start = self.indices.len();
+        self.dirty_idx_start = self.dirty_idx_start.min(idx_start);
         let mut lods = [GpuLodDesc::default(); 4];
         for (i, lod_idx) in bucket.lod_indices.iter().enumerate() {
             let first_index = self.indices.len() as u32;
@@ -113,6 +143,7 @@ impl MegaGeometryPool {
         }
 
         let meshlet_offset = self.meshlets.len() as u32;
+        self.dirty_meshlet_start = self.dirty_meshlet_start.min(self.meshlets.len());
         let lod0_first = lods[0].first_index;
         for mut m in bucket.meshlets.iter().copied() {
             m.index_offset += lod0_first;
@@ -121,6 +152,7 @@ impl MegaGeometryPool {
         }
 
         let id = MeshId(self.mesh_descs.len() as u32);
+        self.dirty_mesh_start = self.dirty_mesh_start.min(self.mesh_descs.len());
         self.mesh_descs.push(GpuMeshDesc {
             lods,
             meshlet_offset,
@@ -136,6 +168,7 @@ impl MegaGeometryPool {
     /// returns the `morph_base_vertex` offset for GPU morph blending.
     pub fn push_morph_target(&mut self, morph_vertices: &[PackedVertex]) -> i32 {
         let base_vertex = self.vertices.len() as i32;
+        self.dirty_vtx_start = self.dirty_vtx_start.min(self.vertices.len());
         self.vertices.extend_from_slice(morph_vertices);
         self.dirty = true;
         base_vertex
@@ -253,20 +286,116 @@ impl MegaGeometryPool {
         if !self.dirty {
             return;
         }
-        if !self.vertices.is_empty() {
-            rhi.write_buffer(self.vertex_buffer, 0, cast_slice(&self.vertices));
+
+        let needed_vb = (self.vertices.len() * std::mem::size_of::<PackedVertex>()) as u64;
+        if needed_vb > self.vb_cap_bytes {
+            let new_cap = (self.vb_cap_bytes.saturating_mul(2)).max(needed_vb);
+            rhi.destroy_buffer(self.vertex_buffer);
+            self.vertex_buffer = rhi.create_buffer(
+                &BufferDescriptor {
+                    label: "MegaVertexBuffer",
+                    size: new_cap,
+                    usage: self.vb_usage,
+                },
+                None,
+            );
+            self.vb_cap_bytes = new_cap;
+            self.dirty_vtx_start = 0;
         }
-        if !self.indices.is_empty() {
-            rhi.write_buffer(self.index_buffer, 0, cast_slice(&self.indices));
+        if !self.vertices.is_empty() && self.dirty_vtx_start < self.vertices.len() {
+            let byte_offset =
+                (self.dirty_vtx_start * std::mem::size_of::<PackedVertex>()) as u64;
+            rhi.write_buffer(
+                self.vertex_buffer,
+                byte_offset,
+                cast_slice(&self.vertices[self.dirty_vtx_start..]),
+            );
         }
-        if self.use_storage && !self.mesh_descs.is_empty() {
-            rhi.write_buffer(self.mesh_desc_buffer, 0, cast_slice(&self.mesh_descs));
+
+        let needed_ib = (self.indices.len() * std::mem::size_of::<u32>()) as u64;
+        if needed_ib > self.ib_cap_bytes {
+            let new_cap = (self.ib_cap_bytes.saturating_mul(2)).max(needed_ib);
+            rhi.destroy_buffer(self.index_buffer);
+            self.index_buffer = rhi.create_buffer(
+                &BufferDescriptor {
+                    label: "MegaIndexBuffer",
+                    size: new_cap,
+                    usage: self.ib_usage,
+                },
+                None,
+            );
+            self.ib_cap_bytes = new_cap;
+            self.dirty_idx_start = 0;
         }
-        if self.use_storage && !self.meshlets.is_empty() {
-            rhi.write_buffer(self.meshlet_buffer, 0, cast_slice(&self.meshlets));
+        if !self.indices.is_empty() && self.dirty_idx_start < self.indices.len() {
+            let byte_offset = (self.dirty_idx_start * std::mem::size_of::<u32>()) as u64;
+            rhi.write_buffer(
+                self.index_buffer,
+                byte_offset,
+                cast_slice(&self.indices[self.dirty_idx_start..]),
+            );
         }
+
+        if self.use_storage {
+            let needed_desc =
+                (self.mesh_descs.len() * std::mem::size_of::<GpuMeshDesc>()) as u64;
+            if needed_desc > self.mesh_desc_cap_bytes {
+                let new_cap = (self.mesh_desc_cap_bytes.saturating_mul(2)).max(needed_desc);
+                rhi.destroy_buffer(self.mesh_desc_buffer);
+                self.mesh_desc_buffer = rhi.create_buffer(
+                    &BufferDescriptor {
+                        label: "MeshDescBuffer",
+                        size: new_cap,
+                        usage: self.meta_usage,
+                    },
+                    None,
+                );
+                self.mesh_desc_cap_bytes = new_cap;
+                self.dirty_mesh_start = 0;
+            }
+            if !self.mesh_descs.is_empty() && self.dirty_mesh_start < self.mesh_descs.len() {
+                let byte_offset =
+                    (self.dirty_mesh_start * std::mem::size_of::<GpuMeshDesc>()) as u64;
+                rhi.write_buffer(
+                    self.mesh_desc_buffer,
+                    byte_offset,
+                    cast_slice(&self.mesh_descs[self.dirty_mesh_start..]),
+                );
+            }
+
+            let needed_meshlet =
+                (self.meshlets.len() * std::mem::size_of::<Meshlet64>()) as u64;
+            if needed_meshlet > self.meshlet_cap_bytes {
+                let new_cap = (self.meshlet_cap_bytes.saturating_mul(2)).max(needed_meshlet);
+                rhi.destroy_buffer(self.meshlet_buffer);
+                self.meshlet_buffer = rhi.create_buffer(
+                    &BufferDescriptor {
+                        label: "MeshletDescBuffer",
+                        size: new_cap,
+                        usage: self.meta_usage,
+                    },
+                    None,
+                );
+                self.meshlet_cap_bytes = new_cap;
+                self.dirty_meshlet_start = 0;
+            }
+            if !self.meshlets.is_empty() && self.dirty_meshlet_start < self.meshlets.len() {
+                let byte_offset =
+                    (self.dirty_meshlet_start * std::mem::size_of::<Meshlet64>()) as u64;
+                rhi.write_buffer(
+                    self.meshlet_buffer,
+                    byte_offset,
+                    cast_slice(&self.meshlets[self.dirty_meshlet_start..]),
+                );
+            }
+        }
+
         self.cpu_morph_cache.clear();
         self.dirty = false;
+        self.dirty_vtx_start = usize::MAX;
+        self.dirty_idx_start = usize::MAX;
+        self.dirty_mesh_start = usize::MAX;
+        self.dirty_meshlet_start = usize::MAX;
     }
 
     pub fn mesh_count(&self) -> usize {

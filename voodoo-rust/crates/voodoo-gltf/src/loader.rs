@@ -40,7 +40,9 @@ pub struct SceneImport {
 }
 
 pub fn load_glb_bytes(bytes: &[u8]) -> Result<SceneImport, GltfError> {
-    let (doc, buffers, _images) = gltf::import_slice(bytes)?;
+    let gltf_data = gltf::Gltf::from_slice(bytes)?;
+    let doc = gltf_data.document;
+    let buffers = gltf::import_buffers(&doc, None, gltf_data.blob)?;
 
     let mut materials: Vec<PbrMaterialAsset> = doc
         .materials()
@@ -123,16 +125,52 @@ pub fn load_glb_bytes(bytes: &[u8]) -> Result<SceneImport, GltfError> {
         mesh_prim_map.push(prim_ids);
     }
 
-    let mut nodes = Vec::new();
-    let mut parent_lookup: Vec<Option<usize>> = vec![None; doc.nodes().len()];
+    let total_nodes = doc.nodes().len();
+    let mut parent_lookup: Vec<Option<usize>> = vec![None; total_nodes];
+    let mut children_of: Vec<Vec<usize>> = vec![Vec::new(); total_nodes];
+    let mut doc_nodes: Vec<Option<gltf::Node<'_>>> = vec![None; total_nodes];
     for node in doc.nodes() {
+        let idx = node.index();
         for child in node.children() {
-            parent_lookup[child.index()] = Some(node.index());
+            parent_lookup[child.index()] = Some(idx);
+            children_of[idx].push(child.index());
+        }
+        doc_nodes[idx] = Some(node);
+    }
+
+    let mut ordered_old_indices = Vec::with_capacity(total_nodes);
+    let mut old_to_new: Vec<Option<usize>> = vec![None; total_nodes];
+    let mut bfs = std::collections::VecDeque::new();
+    for (idx, p) in parent_lookup.iter().enumerate() {
+        if p.is_none() {
+            bfs.push_back(idx);
+        }
+    }
+    while let Some(old_idx) = bfs.pop_front() {
+        if old_to_new[old_idx].is_some() {
+            continue;
+        }
+        old_to_new[old_idx] = Some(ordered_old_indices.len());
+        ordered_old_indices.push(old_idx);
+        for &child in &children_of[old_idx] {
+            if old_to_new[child].is_none() {
+                bfs.push_back(child);
+            }
+        }
+    }
+    for idx in 0..total_nodes {
+        if old_to_new[idx].is_none() {
+            old_to_new[idx] = Some(ordered_old_indices.len());
+            ordered_old_indices.push(idx);
         }
     }
 
+    let mut nodes = Vec::with_capacity(total_nodes);
     let mut lights = Vec::new();
-    for node in doc.nodes() {
+    for &old_idx in &ordered_old_indices {
+        let Some(node) = doc_nodes[old_idx].as_ref() else {
+            continue;
+        };
         let (t, r, s) = node.transform().decomposed();
         let transform = Transform {
             translation: Vec3::from_array(t),
@@ -180,7 +218,7 @@ pub fn load_glb_bytes(bytes: &[u8]) -> Result<SceneImport, GltfError> {
         nodes.push(ImportedNode {
             name: node.name().unwrap_or("Node").to_string(),
             transform,
-            parent: parent_lookup[node.index()],
+            parent: parent_lookup[old_idx].and_then(|p| old_to_new[p]),
             mesh_indices,
         });
     }
@@ -212,8 +250,13 @@ pub fn load_glb_bytes(bytes: &[u8]) -> Result<SceneImport, GltfError> {
                 }
                 _ => continue,
             };
+            let target_old = chan.target().node().index();
+            let node_index = old_to_new
+                .get(target_old)
+                .and_then(|&n| n)
+                .unwrap_or(target_old);
             channels.push(AnimationChannel {
-                node_index: chan.target().node().index(),
+                node_index,
                 timestamps,
                 values,
             });

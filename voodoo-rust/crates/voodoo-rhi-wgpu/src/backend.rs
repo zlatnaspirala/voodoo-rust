@@ -453,6 +453,10 @@ impl RhiCommandEncoder for WgpuCommandEncoder {
             enc.copy_buffer_to_buffer(s, src_offset, d, dst_offset, size);
         }
     }
+
+    fn into_any(self: Box<Self>) -> Box<dyn std::any::Any> {
+        self
+    }
 }
 
 impl RhiDevice for WgpuRhiDevice {
@@ -947,8 +951,10 @@ impl RhiDevice for WgpuRhiDevice {
         encoder: Box<dyn RhiCommandEncoder>,
         surface_view: TextureViewHandle,
     ) {
-        let raw = Box::into_raw(encoder) as *mut WgpuCommandEncoder;
-        let wgpu_enc = unsafe { Box::from_raw(raw) };
+        let wgpu_enc = encoder
+            .into_any()
+            .downcast::<WgpuCommandEncoder>()
+            .expect("RhiCommandEncoder did not originate from WgpuRhiDevice");
         let cmd = wgpu_enc.into_command_buffer();
         self.queue.submit(std::iter::once(cmd));
         if let Some((handle, frame)) = self.pending_surface_frame.take() {

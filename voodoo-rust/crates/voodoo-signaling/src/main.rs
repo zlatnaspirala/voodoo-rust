@@ -57,7 +57,13 @@ async fn handle_peer(socket: WebSocket, state: Arc<RwLock<SignalingState>>) {
 
     let mut current_room: Option<String> = None;
 
-    while let Some(Ok(Message::Text(text))) = ws_rx.next().await {
+    while let Some(item) = ws_rx.next().await {
+        let text = match item {
+            Ok(Message::Text(t)) => t,
+            Ok(Message::Close(_)) => break,
+            Ok(Message::Ping(_) | Message::Pong(_) | Message::Binary(_)) => continue,
+            Err(_) => break,
+        };
         let Ok(sig) = serde_json::from_str::<SignalMessage>(&text) else {
             continue;
         };

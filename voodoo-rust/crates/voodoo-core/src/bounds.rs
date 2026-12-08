@@ -240,3 +240,52 @@ impl Frustum {
         true
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frustum_culls_behind_and_off_axis() {
+        let view = Mat4::look_to_rh(Vec3::ZERO, Vec3::NEG_Z, Vec3::Y);
+        let proj = Mat4::perspective_rh(60.0_f32.to_radians(), 16.0 / 9.0, 0.1, 100.0);
+        let frustum = Frustum::from_view_proj(proj * view);
+
+        let inside = BoundingSphere {
+            center: Vec3::new(0.0, 0.0, -5.0),
+            radius: 0.5,
+        };
+        let behind = BoundingSphere {
+            center: Vec3::new(0.0, 0.0, 5.0),
+            radius: 0.5,
+        };
+        let far_right = BoundingSphere {
+            center: Vec3::new(40.0, 0.0, -5.0),
+            radius: 0.5,
+        };
+
+        assert!(frustum.intersects_sphere(inside));
+        assert!(!frustum.intersects_sphere(behind));
+        assert!(!frustum.intersects_sphere(far_right));
+    }
+
+    #[test]
+    fn aabb_overlap_mtv_and_ray_intersect() {
+        let box_a = Aabb::from_center_half_extents(Vec3::new(0.0, 0.0, 0.0), Vec3::ONE);
+        let box_b = Aabb::from_center_half_extents(Vec3::new(1.5, 0.0, 0.0), Vec3::ONE);
+        let mtv = box_a.overlap_mtv(box_b).expect("overlapping boxes");
+        assert!((mtv - Vec3::new(-0.5, 0.0, 0.0)).length() < 1e-5);
+
+        let separated = Aabb::from_center_half_extents(Vec3::new(5.0, 0.0, 0.0), Vec3::ONE);
+        assert!(box_a.overlap_mtv(separated).is_none());
+
+        let (dist, normal) = box_a
+            .ray_intersect(Vec3::new(0.0, 0.0, 5.0), Vec3::NEG_Z, 20.0)
+            .expect("ray hit front face");
+        assert!((dist - 4.0).abs() < 1e-4);
+        assert!((normal - Vec3::Z).length() < 1e-4);
+        assert!(box_a
+            .ray_intersect(Vec3::new(0.0, 0.0, 5.0), Vec3::Z, 20.0)
+            .is_none());
+    }
+}

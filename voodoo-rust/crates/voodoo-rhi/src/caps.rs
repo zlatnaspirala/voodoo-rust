@@ -29,6 +29,7 @@ impl DeviceCaps {
         if !self.compute_supported
             || !self.indirect_draw_supported
             || !self.storage_buffers_in_vertex
+            || !self.indirect_first_instance
         {
             RenderTier::Tier3DirectCompat
         } else if self.subgroups && self.multi_draw_indirect {

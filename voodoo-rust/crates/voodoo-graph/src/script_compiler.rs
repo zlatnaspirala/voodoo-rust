@@ -2623,3 +2623,67 @@ fn emit_exec_node(
         emit_exec_node(graph, next_id, resolve_in, reg_map, ops, visited);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::script_vm::{EngineScriptHost, ScriptVm};
+
+    struct MockHost {
+        sun_intensity: f32,
+    }
+
+    impl EngineScriptHost for MockHost {
+        fn time_sec(&self) -> f32 {
+            1.0
+        }
+        fn delta_time(&self) -> f32 {
+            1.0 / 60.0
+        }
+        fn rotate_entity(&mut self, _slot: usize, _axis: Vec3, _angle_rad: f32) {}
+        fn apply_impulse(&mut self, _slot: usize, _impulse: Vec3) {}
+        fn set_sun_intensity(&mut self, intensity: f32) {
+            self.sun_intensity = intensity;
+        }
+    }
+
+    #[test]
+    fn topological_sort_is_deterministic_and_detects_cycles() {
+        let g = demo_visual_script();
+        let first = g.topological_order().expect("acyclic demo script");
+        for _ in 0..8 {
+            assert_eq!(g.topological_order().expect("acyclic"), first);
+        }
+
+        let mut cyclic = NodeGraph::new();
+        let a = add_script_node(&mut cyclic, ScriptNodeKind::Add, [0.0, 0.0]);
+        let b = add_script_node(&mut cyclic, ScriptNodeKind::Mul, [100.0, 0.0]);
+        cyclic.connect(a, 0, b, 0).unwrap();
+        cyclic.connect(b, 0, a, 0).unwrap();
+        assert!(cyclic.topological_order().is_err());
+    }
+
+    #[test]
+    fn compile_and_execute_visual_script_program() {
+        let mut g = NodeGraph::new();
+        let tick = add_script_node(&mut g, ScriptNodeKind::Event(EventKind::OnTick), [0.0, 0.0]);
+        let c = add_script_node(&mut g, ScriptNodeKind::ConstFloat, [0.0, 100.0]);
+        if let Some(n) = g.node_mut(c) {
+            n.inputs[0].default_value = PinDefault::Float(3.5);
+        }
+        let add = add_script_node(&mut g, ScriptNodeKind::Add, [120.0, 100.0]);
+        if let Some(n) = g.node_mut(add) {
+            n.inputs[1].default_value = PinDefault::Float(4.0);
+        }
+        let set_sun = add_script_node(&mut g, ScriptNodeKind::SetLightIntensity, [240.0, 0.0]);
+        g.connect(tick, 0, set_sun, 0).unwrap();
+        g.connect(c, 0, add, 0).unwrap();
+        g.connect(add, 0, set_sun, 1).unwrap();
+
+        let prog = compile_visual_script(&g).expect("compile graph");
+        let mut vm = ScriptVm::new();
+        let mut host = MockHost { sun_intensity: 0.0 };
+        vm.execute(&prog, EventKind::OnTick, &mut host);
+        assert!((host.sun_intensity - 7.5).abs() < 1e-5);
+    }
+}

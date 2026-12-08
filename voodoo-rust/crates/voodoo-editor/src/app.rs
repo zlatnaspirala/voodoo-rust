@@ -14,8 +14,9 @@ use crate::ui::viewport::draw_render_debugger;
 use glam::{EulerRot, Mat4, Quat, Vec3};
 use voodoo_graph::compile_visual_script;
 use voodoo_core::{
-    Aabb, EntityId, KinematicCollider, KinematicRole, LightData, LightId, LightKind, MeshId, ProbeId,
-    ProjectionMode, ReflectionProbeData, Scene, Transform, VertexAnimMode, WaterPlaneData,
+    Aabb, EntityId, KinematicCollider, KinematicRole, LightData, LightId, LightKind, MaterialId,
+    MeshId, ProbeId, ProjectionMode, ReflectionProbeData, Scene, Transform, VertexAnimMode,
+    WaterPlaneData,
 };
 use voodoo_gltf::{
     AnimationClip, BlockingVolumesDocument, GeometryBucket, PbrMaterialAsset, RgbColorJson,
@@ -425,12 +426,19 @@ fn run_platform_package_build(
     }
 }
 
+struct CachedModelAsset {
+    imported: SceneImport,
+    mesh_ids: Vec<MeshId>,
+    mat_ids: Vec<MaterialId>,
+}
+
 struct AppScriptHost<'a> {
     scene: &'a mut Scene,
     physics: &'a mut PhysicsWorld,
     renderer: &'a mut VoodooRenderer,
     rhi: &'a mut dyn RhiDevice,
     imported_animations: &'a mut Vec<(AnimationClip, Vec<EntityId>)>,
+    imported_asset_cache: &'a mut HashMap<String, CachedModelAsset>,
     mesh_hull_points: &'a mut HashMap<MeshId, Vec<[f32; 3]>>,
     mesh_buckets: &'a mut HashMap<MeshId, GeometryBucket>,
     assets: &'a AssetRegistry,
@@ -453,37 +461,51 @@ impl<'a> AppScriptHost<'a> {
         rot_deg: Vec3,
         scale: Vec3,
     ) -> usize {
-        let Some(bytes) = self.assets.read_bytes(asset_path) else {
-            log::warn!("[VisualScript] Asset not found in assets/: {asset_path}");
-            return 0;
-        };
-        let lower = asset_path.trim().to_ascii_lowercase();
-        let imported_res = if lower.ends_with(".obj") {
-            load_obj_bytes(&bytes)
-        } else {
-            load_glb_bytes(&bytes)
-        };
-        let Ok(imported) = imported_res else {
-            log::warn!("[VisualScript] Failed to decode model asset: {asset_path}");
-            return 0;
-        };
+        let cache_key = asset_path.trim().to_ascii_lowercase();
+        if !self.imported_asset_cache.contains_key(&cache_key) {
+            let Some(bytes) = self.assets.read_bytes(asset_path) else {
+                log::warn!("[VisualScript] Asset not found in assets/: {asset_path}");
+                return 0;
+            };
+            let imported_res = if cache_key.ends_with(".obj") {
+                load_obj_bytes(&bytes)
+            } else {
+                load_glb_bytes(&bytes)
+            };
+            let Ok(imported) = imported_res else {
+                log::warn!("[VisualScript] Failed to decode model asset: {asset_path}");
+                return 0;
+            };
 
-        let mat_ids: Vec<_> = imported
-            .materials
-            .iter()
-            .map(|m| self.renderer.push_material(self.rhi, m))
-            .collect();
-        let mesh_ids: Vec<_> = imported
-            .meshes
-            .iter()
-            .map(|m| {
-                let id = self.renderer.geometry.push_geometry(&m.geometry);
-                let pts: Vec<[f32; 3]> = m.geometry.vertices.iter().map(|v| v.position).collect();
-                self.mesh_hull_points.insert(id, pts);
-                self.mesh_buckets.insert(id, m.geometry.clone());
-                id
-            })
-            .collect();
+            let mat_ids: Vec<_> = imported
+                .materials
+                .iter()
+                .map(|m| self.renderer.push_material(self.rhi, m))
+                .collect();
+            let mesh_ids: Vec<_> = imported
+                .meshes
+                .iter()
+                .map(|m| {
+                    let id = self.renderer.geometry.push_geometry(&m.geometry);
+                    let pts: Vec<[f32; 3]> =
+                        m.geometry.vertices.iter().map(|v| v.position).collect();
+                    self.mesh_hull_points.insert(id, pts);
+                    self.mesh_buckets.insert(id, m.geometry.clone());
+                    id
+                })
+                .collect();
+            self.imported_asset_cache.insert(
+                cache_key.clone(),
+                CachedModelAsset {
+                    imported,
+                    mesh_ids,
+                    mat_ids,
+                },
+            );
+        }
+        let Some(cached) = self.imported_asset_cache.get(&cache_key) else {
+            return 0;
+        };
 
         let root_rot = Quat::from_euler(
             EulerRot::XYZ,
@@ -491,10 +513,10 @@ impl<'a> AppScriptHost<'a> {
             rot_deg.y.to_radians(),
             rot_deg.z.to_radians(),
         );
-        let mut node_entities: Vec<Option<EntityId>> = vec![None; imported.nodes.len()];
+        let mut node_entities: Vec<Option<EntityId>> = vec![None; cached.imported.nodes.len()];
         let mut root_eid: Option<EntityId> = None;
 
-        for (idx, node) in imported.nodes.iter().enumerate() {
+        for (idx, node) in cached.imported.nodes.iter().enumerate() {
             let parent_eid = node
                 .parent
                 .and_then(|p| node_entities.get(p).copied().flatten());
@@ -514,9 +536,10 @@ impl<'a> AppScriptHost<'a> {
             }
             node_entities[idx] = Some(eid);
             for &mi in &node.mesh_indices {
-                let mesh_id = mesh_ids[mi];
-                let mat_id = mat_ids[imported.meshes[mi].material_index.min(mat_ids.len() - 1)];
-                let bounds = imported.meshes[mi].geometry.bounds;
+                let mesh_id = cached.mesh_ids[mi];
+                let mat_id = cached.mat_ids
+                    [cached.imported.meshes[mi].material_index.min(cached.mat_ids.len() - 1)];
+                let bounds = cached.imported.meshes[mi].geometry.bounds;
                 self.scene.attach_mesh(eid, mesh_id, mat_id, bounds);
             }
         }
@@ -525,12 +548,12 @@ impl<'a> AppScriptHost<'a> {
             .into_iter()
             .map(|e| e.unwrap_or_default())
             .collect();
-        for l in imported.lights {
-            self.scene.lights.insert(l);
+        for l in &cached.imported.lights {
+            self.scene.lights.insert(*l);
         }
-        for clip in imported.animations {
+        for clip in &cached.imported.animations {
             self.imported_animations
-                .push((clip, resolved_entities.clone()));
+                .push((clip.clone(), resolved_entities.clone()));
         }
 
         root_eid
@@ -747,6 +770,7 @@ impl<'a> EngineScriptHost for AppScriptHost<'a> {
             return;
         }
         let eid = self.scene.transforms.entity_at_slot(slot);
+        self.physics.remove_entity(eid);
         self.scene.despawn_entity(eid);
     }
 
@@ -1580,6 +1604,7 @@ fn spawn_blocking_volumes_document(
 
     for t in &doc.terrains {
         if let Some(old_t) = scene.find_entity_by_name(&t.name) {
+            physics.remove_entity(old_t);
             scene.despawn_entity(old_t);
         }
         let bucket = terrain_entry_to_geometry(t);
@@ -1620,6 +1645,7 @@ fn spawn_blocking_volumes_document(
 
     for vol in &doc.volumes {
         if let Some(old_v) = scene.find_entity_by_name(&vol.name) {
+            physics.remove_entity(old_v);
             scene.despawn_entity(old_v);
         }
         let half = Vec3::from_array(vol.half_extents);
@@ -1777,6 +1803,7 @@ pub struct VoodooEditorApp {
     pub entity_sub_script_vms: HashMap<EntityId, ScriptVm>,
     sub_scripts_dispatched_loaded: std::collections::HashSet<EntityId>,
     sub_script_id_scratch: Vec<EntityId>,
+    imported_asset_cache: HashMap<String, CachedModelAsset>,
     pub tick_hook: Option<AppTickHook>,
     pub gpu_tick_hook: Option<AppGpuTickHook>,
     pub hud_hook: Option<AppHudHook>,
@@ -1787,6 +1814,21 @@ impl Drop for VoodooEditorApp {
 }
 
 impl VoodooEditorApp {
+    fn despawn_entity_full(&mut self, eid: EntityId) {
+        self.physics.remove_entity(eid);
+        self.entity_physics_desc.remove(&eid);
+        self.entity_primitives.remove(&eid);
+        self.entity_sub_scripts.remove(&eid);
+        self.entity_compiled_sub_scripts.remove(&eid);
+        self.entity_sub_script_vms.remove(&eid);
+        self.sub_scripts_dispatched_loaded.remove(&eid);
+        if self.subscript_window.active_root_entity == Some(eid) {
+            self.subscript_window.active_root_entity = None;
+            self.subscript_window.is_open = false;
+        }
+        self.scene.despawn_entity(eid);
+    }
+
     fn dispatch_pointer_script_event(
         &mut self,
         rhi: &mut dyn RhiDevice,
@@ -1804,6 +1846,7 @@ impl VoodooEditorApp {
             renderer: &mut self.renderer,
             rhi,
             imported_animations: &mut self.imported_animations,
+            imported_asset_cache: &mut self.imported_asset_cache,
             mesh_hull_points: &mut self.mesh_hull_points,
             mesh_buckets: &mut self.mesh_buckets,
             assets: &self.assets,
@@ -2044,6 +2087,7 @@ impl VoodooEditorApp {
             entity_sub_script_vms: HashMap::new(),
             sub_scripts_dispatched_loaded: std::collections::HashSet::new(),
             sub_script_id_scratch: Vec::with_capacity(16),
+            imported_asset_cache: HashMap::new(),
             tick_hook: None,
             gpu_tick_hook: None,
             hud_hook: None,
@@ -2423,6 +2467,7 @@ impl VoodooEditorApp {
                 renderer: &mut self.renderer,
                 rhi,
                 imported_animations: &mut self.imported_animations,
+                imported_asset_cache: &mut self.imported_asset_cache,
                 mesh_hull_points: &mut self.mesh_hull_points,
                 mesh_buckets: &mut self.mesh_buckets,
                 assets: &self.assets,
@@ -3307,8 +3352,7 @@ impl VoodooEditorApp {
                     .filter(|entity| !baseline.contains(entity))
                     .collect();
                 for entity in spawned {
-                    self.physics.remove_entity(entity);
-                    self.scene.despawn_entity(entity);
+                    self.despawn_entity_full(entity);
                 }
                 self.imported_animations.retain(|(_, entities)| {
                     entities.iter().any(|entity| self.scene.entities.contains_key(*entity))
@@ -3405,6 +3449,13 @@ impl VoodooEditorApp {
             if let Some(ss) = self.entity_sub_scripts.get(&eid).cloned() {
                 self.subscript_window.open_for_entity(eid, &ss);
             }
+        }
+
+        if let Some(eid) = self.hierarchy.pending_delete_entity.take() {
+            self.despawn_entity_full(eid);
+            self.hierarchy.selected_entity = self.scene.entities.keys().next();
+            self.project.dirty = true;
+            self.has_uncommitted_edit = true;
         }
 
         if let Some(kind) = self.subscript_window.pending_add_child.take() {
@@ -3537,10 +3588,7 @@ impl VoodooEditorApp {
         }
 
         if let Some(child_eid) = self.subscript_window.pending_delete_child.take() {
-            self.physics.remove_entity(child_eid);
-            self.entity_physics_desc.remove(&child_eid);
-            self.entity_primitives.remove(&child_eid);
-            self.scene.despawn_entity(child_eid);
+            self.despawn_entity_full(child_eid);
             self.subscript_window.selected_child = self.subscript_window.active_root_entity;
             self.project.dirty = true;
             self.has_uncommitted_edit = true;
@@ -3764,10 +3812,14 @@ impl VoodooEditorApp {
 
     fn reset_to_new_project(&mut self, rhi: &mut dyn RhiDevice) {
         self.scene = Scene::new();
-        self.physics = PhysicsWorld::new(Vec3::new(0.0, -9.81, 0.0));
+        self.physics.clear();
         self.imported_animations.clear();
         self.entity_primitives.clear();
         self.entity_physics_desc.clear();
+        self.entity_sub_scripts.clear();
+        self.entity_compiled_sub_scripts.clear();
+        self.entity_sub_script_vms.clear();
+        self.sub_scripts_dispatched_loaded.clear();
         self.node_canvas.set_shader_graph(voodoo_graph::demo_shader_graph());
         self.node_canvas.set_script_graph(voodoo_graph::NodeGraph::new());
         self.node_canvas.modified = false;
@@ -3841,14 +3893,78 @@ impl VoodooEditorApp {
             return;
         }
 
-        let Some(bytes) = self.assets.read_bytes(rel_path) else {
-            self.project.status_message = format!("Failed reading assets/{rel_path}");
-            return;
-        };
-        if lower.ends_with(".obj") {
-            self.import_obj(rhi, &bytes);
-        } else {
-            self.import_glb(rhi, &bytes);
+        let cache_key = rel_path.trim().to_ascii_lowercase();
+        if !self.imported_asset_cache.contains_key(&cache_key) {
+            let Some(bytes) = self.assets.read_bytes(rel_path) else {
+                self.project.status_message = format!("Failed reading assets/{rel_path}");
+                return;
+            };
+            let imported_res = if lower.ends_with(".obj") {
+                load_obj_bytes(&bytes)
+            } else {
+                load_glb_bytes(&bytes)
+            };
+            let Ok(imported) = imported_res else {
+                self.project.status_message = format!("Failed decoding assets/{rel_path}");
+                return;
+            };
+            let mat_ids: Vec<_> = imported
+                .materials
+                .iter()
+                .map(|m| self.renderer.push_material(rhi, m))
+                .collect();
+            let mesh_ids: Vec<_> = imported
+                .meshes
+                .iter()
+                .map(|m| {
+                    let id = self.renderer.geometry.push_geometry(&m.geometry);
+                    self.mesh_hull_points.insert(
+                        id,
+                        m.geometry.vertices.iter().map(|v| v.position).collect(),
+                    );
+                    self.mesh_buckets.insert(id, m.geometry.clone());
+                    id
+                })
+                .collect();
+            self.imported_asset_cache.insert(
+                cache_key.clone(),
+                CachedModelAsset {
+                    imported,
+                    mesh_ids,
+                    mat_ids,
+                },
+            );
+        }
+        if let Some(cached) = self.imported_asset_cache.get(&cache_key) {
+            let mut node_entities: Vec<Option<EntityId>> =
+                vec![None; cached.imported.nodes.len()];
+            for (idx, node) in cached.imported.nodes.iter().enumerate() {
+                let parent_eid = node
+                    .parent
+                    .and_then(|p| node_entities.get(p).copied().flatten());
+                let eid = self.scene.spawn_entity(&node.name, node.transform, parent_eid);
+                node_entities[idx] = Some(eid);
+                for &mi in &node.mesh_indices {
+                    let mesh_id = cached.mesh_ids[mi];
+                    let mat_id = cached.mat_ids
+                        [cached.imported.meshes[mi].material_index.min(cached.mat_ids.len() - 1)];
+                    let bounds = cached.imported.meshes[mi].geometry.bounds;
+                    self.scene.attach_mesh(eid, mesh_id, mat_id, bounds);
+                }
+            }
+            let resolved_entities: Vec<EntityId> = node_entities
+                .into_iter()
+                .map(|e| e.unwrap_or_default())
+                .collect();
+            for (idx, l) in cached.imported.lights.iter().enumerate() {
+                let eid = self.scene.spawn_light(format!("Light_{idx}"), *l);
+                self.entity_primitives
+                    .insert(eid, SavedPrimitiveKind::Light);
+            }
+            for clip in &cached.imported.animations {
+                self.imported_animations
+                    .push((clip.clone(), resolved_entities.clone()));
+            }
         }
         if let Some((last_id, _)) = self.scene.entities.iter().last() {
             self.hierarchy.selected_entity = Some(last_id);
@@ -4107,7 +4223,7 @@ impl VoodooEditorApp {
         self.scene = Scene::new();
         self.scene.lights.clear();
         self.scene.probes.clear();
-        self.physics = PhysicsWorld::new(Vec3::new(0.0, -9.81, 0.0));
+        self.physics.clear();
         self.imported_animations.clear();
         self.entity_primitives.clear();
         self.entity_physics_desc.clear();

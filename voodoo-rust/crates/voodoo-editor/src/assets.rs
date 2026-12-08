@@ -133,12 +133,21 @@ fn legacy_alias(normalized: &str) -> Option<&'static str> {
 fn sanitize_rel_path(raw: &str) -> Option<String> {
     let trimmed = raw.trim().replace('\\', "/");
     let stripped = trimmed
-        .strip_prefix("assets/")
-        .or_else(|| trimmed.strip_prefix("./assets/"))
+        .strip_prefix("./assets/")
         .or_else(|| trimmed.strip_prefix("/assets/"))
+        .or_else(|| trimmed.strip_prefix("assets/"))
+        .or_else(|| trimmed.strip_prefix("./"))
         .unwrap_or(&trimmed);
 
-    if stripped.is_empty() || stripped.starts_with('/') || stripped.contains("..") {
+    if stripped.is_empty()
+        || stripped.starts_with('/')
+        || stripped.contains(':')
+        || stripped.contains('\0')
+        || Path::new(stripped).is_absolute()
+        || !Path::new(stripped)
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
+    {
         return None;
     }
     Some(stripped.to_string())

@@ -806,17 +806,21 @@ impl VoodooRenderer {
                     );
                 });
 
-                self.graph.record("HiZBuild", encoder, |enc| {
-                    gpu.hiz_pass.execute(
-                        rhi,
-                        enc,
-                        targets.depth_view,
-                        &targets.hiz_mip_views,
-                        targets.width,
-                        targets.height,
-                    );
-                });
-                gpu.hiz_valid = true;
+                if self.settings.enable_hiz_occlusion {
+                    self.graph.record("HiZBuild", encoder, |enc| {
+                        gpu.hiz_pass.execute(
+                            rhi,
+                            enc,
+                            targets.depth_view,
+                            &targets.hiz_mip_views,
+                            targets.width,
+                            targets.height,
+                        );
+                    });
+                    gpu.hiz_valid = true;
+                } else {
+                    gpu.hiz_valid = false;
+                }
 
                 self.graph.record("SdsmAndCsmShadows", encoder, |enc| {
                     gpu.shadow_pass.execute_sdsm_and_csm(
@@ -938,6 +942,13 @@ impl VoodooRenderer {
                 self.stats.total_instances = instance_count as usize;
                 self.stats.light_count = light_count as usize;
                 self.stats.pass_count = self.graph.executed_passes().len();
+
+                if self.settings.enable_ssr {
+                    if let Some(targets_mut) = gpu.targets.as_mut() {
+                        std::mem::swap(&mut targets_mut.ssr_tex, &mut targets_mut.ssr_hist_tex);
+                        std::mem::swap(&mut targets_mut.ssr_view, &mut targets_mut.ssr_hist_view);
+                    }
+                }
             }
         }
     }
