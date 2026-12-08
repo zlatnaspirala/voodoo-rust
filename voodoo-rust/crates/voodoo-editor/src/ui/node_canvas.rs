@@ -114,207 +114,154 @@ impl NodeCanvasState {
         }
     }
 
-    pub fn draw(&mut self, ui: &mut egui::Ui, assets: &mut AssetRegistry) {
-        ui.horizontal_wrapped(|ui| {
-            if ui
-                .selectable_value(
-                    &mut self.active_tab,
-                    GraphEditorTab::ShaderNodes,
-                    "Shader Node Graph (WGSL)",
-                )
-                .clicked()
-            {
-                self.pending_output_pin = None;
-            }
-            if ui
-                .selectable_value(
-                    &mut self.active_tab,
-                    GraphEditorTab::VisualScript,
-                    "Visual Script VM",
-                )
-                .clicked()
-            {
-                self.pending_output_pin = None;
-            }
-            ui.separator();
-
-            match self.active_tab {
-                GraphEditorTab::ShaderNodes => {
-                    let catalog = shader_node_catalog();
-                    let cur_name = shader_node_spec(catalog[self.add_shader_idx]).0;
-                    egui::ComboBox::from_id_salt("add_shader_node_cb")
-                        .selected_text(cur_name)
-                        .show_ui(ui, |ui| {
-                            for (idx, &kind) in catalog.iter().enumerate() {
-                                let (name, _, _) = shader_node_spec(kind);
-                                ui.selectable_value(&mut self.add_shader_idx, idx, name);
-                            }
-                        });
-                    if ui.button("+ Add Shader Node").clicked() {
-                        let offset = self.shader_graph.nodes.len() as f32 * 24.0;
-                        add_shader_node(
-                            &mut self.shader_graph,
-                            catalog[self.add_shader_idx],
-                            [180.0 + (offset % 240.0), 80.0 + (offset % 140.0)],
-                        );
-                        self.recompile_shader();
-                        self.modified = true;
-                    }
-                    ui.separator();
-                    if ui.button("Compile & Validate").clicked() {
-                        self.recompile_shader();
-                    }
-                    ui.checkbox(&mut self.show_wgsl_source, "Show WGSL");
-                    if self.validation.valid {
-                        ui.colored_label(Color32::from_rgb(90, 220, 140), "WGSL Valid (naga)");
-                    } else {
-                        ui.colored_label(Color32::from_rgb(240, 90, 90), "WGSL Error");
+    fn draw_visual_script_toolbar(
+        &mut self,
+        ui: &mut egui::Ui,
+        assets: &AssetRegistry,
+        allow_rescan: bool,
+        allow_vm_controls: bool,
+    ) -> bool {
+        let mut rescan_clicked = false;
+        egui::ComboBox::from_id_salt(if allow_vm_controls {
+            "script_cat_cb"
+        } else {
+            "subscript_cat_cb"
+        })
+        .selected_text(self.script_category.label())
+        .show_ui(ui, |ui| {
+            for &cat in ScriptNodeCategory::all() {
+                if ui
+                    .selectable_value(&mut self.script_category, cat, cat.label())
+                    .clicked()
+                {
+                    if let Some(&first) = script_node_catalog().iter().find(|&&k| {
+                        cat == ScriptNodeCategory::All || script_node_category(k) == cat
+                    }) {
+                        self.add_script_kind = first;
                     }
                 }
-                GraphEditorTab::VisualScript => {
-                    egui::ComboBox::from_id_salt("script_cat_cb")
-                        .selected_text(self.script_category.label())
-                        .show_ui(ui, |ui| {
-                            for &cat in ScriptNodeCategory::all() {
-                                if ui
-                                    .selectable_value(&mut self.script_category, cat, cat.label())
-                                    .clicked()
-                                {
-                                    if let Some(&first) = script_node_catalog()
-                                        .iter()
-                                        .find(|&&k| {
-                                            cat == ScriptNodeCategory::All
-                                                || script_node_category(k) == cat
-                                        })
-                                    {
-                                        self.add_script_kind = first;
-                                    }
-                                }
-                            }
-                        });
-
-                    let cur_name = script_node_spec(self.add_script_kind).0;
-                    egui::ComboBox::from_id_salt("add_script_node_cb")
-                        .selected_text(cur_name)
-                        .show_ui(ui, |ui| {
-                            for &kind in script_node_catalog() {
-                                if self.script_category != ScriptNodeCategory::All
-                                    && script_node_category(kind) != self.script_category
-                                {
-                                    continue;
-                                }
-                                let (name, _, _) = script_node_spec(kind);
-                                ui.selectable_value(&mut self.add_script_kind, kind, name);
-                            }
-                        });
-
-                    if ui.button("+ Add Node").clicked() {
-                        let offset = self.script_graph.nodes.len() as f32 * 24.0;
-                        add_script_node(
-                            &mut self.script_graph,
-                            self.add_script_kind,
-                            [200.0 + (offset % 320.0), 60.0 + (offset % 180.0)],
-                        );
-                        self.recompile_script();
-                        self.modified = true;
-                    }
-
-                    ui.separator();
-                    let spawnable: Vec<&crate::assets::AssetEntry> = assets
-                        .entries
-                        .iter()
-                        .filter(|e| {
-                            matches!(
-                                e.kind,
-                                AssetKind::ModelGlb | AssetKind::ModelObj | AssetKind::TerrainJson
-                            )
-                        })
-                        .collect();
-                    if !spawnable.is_empty() {
-                        if self.selected_asset_idx >= spawnable.len() {
-                            self.selected_asset_idx = 0;
-                        }
-                        let sel_label = &spawnable[self.selected_asset_idx].rel_path;
-                        egui::ComboBox::from_id_salt("assets_folder_cb")
-                            .selected_text(format!("assets/{sel_label}"))
-                            .show_ui(ui, |ui| {
-                                for (idx, entry) in spawnable.iter().enumerate() {
-                                    let text = format!(
-                                        "[{}] {}",
-                                        entry.kind.label(),
-                                        entry.rel_path
-                                    );
-                                    ui.selectable_value(&mut self.selected_asset_idx, idx, text);
-                                }
-                            });
-                        if ui.button("+ Asset Node").clicked() {
-                            let entry = spawnable[self.selected_asset_idx];
-                            let offset = self.script_graph.nodes.len() as f32 * 26.0;
-                            let pos = [240.0 + (offset % 300.0), 80.0 + (offset % 160.0)];
-                            let kind = match entry.kind {
-                                AssetKind::TerrainJson => ScriptNodeKind::AddJsonTerrain,
-                                _ => ScriptNodeKind::AddGlb,
-                            };
-                            let nid = add_script_node(&mut self.script_graph, kind, pos);
-                            if let Some(n) = self.script_graph.node_mut(nid) {
-                                n.inputs[1].default_value =
-                                    PinDefault::String(entry.rel_path.clone());
-                            }
-                            self.recompile_script();
-                            self.modified = true;
-                        }
-                    }
-                    if ui.button("Rescan assets/").clicked() {
-                        assets.rescan();
-                    }
-
-                    ui.separator();
-                    if self.script_running {
-                        if ui.add(egui::Button::new("■ STOP").fill(Color32::from_rgb(150, 45, 52))).clicked() {
-                            self.stop_requested = true;
-                        }
-                    } else if ui.add(egui::Button::new("▶ PLAY").fill(Color32::from_rgb(35, 125, 75))).clicked() {
-                        if self.recompile_script() {
-                            self.play_requested = true;
-                        }
-                    }
-                    if ui.button("Compile").clicked() {
-                        self.recompile_script();
-                    }
-                    ui.label(format!(
-                        "Start: {} | Tick: {} | Regs: {}",
-                        self.compiled_script.on_start.len(),
-                        self.compiled_script.on_tick.len(),
-                        self.compiled_script.register_count
-                    ));
-                    if !self.script_status.is_empty() {
-                        ui.colored_label(
-                            if self.script_running { Color32::LIGHT_GREEN } else { Color32::GRAY },
-                            &self.script_status,
-                        );
-                    }
-                }
-            }
-            if self.pending_output_pin.is_some() {
-                ui.colored_label(
-                    Color32::from_rgb(255, 220, 90),
-                    "Click an Input socket to connect (Right-Click to cancel)",
-                );
             }
         });
 
-        if self.active_tab == GraphEditorTab::ShaderNodes && !self.validation.valid {
-            if let Some(err) = &self.validation.error {
-                ui.colored_label(Color32::from_rgb(255, 110, 110), err);
+        let cur_name = script_node_spec(self.add_script_kind).0;
+        egui::ComboBox::from_id_salt(if allow_vm_controls {
+            "add_script_node_cb"
+        } else {
+            "add_subscript_node_cb"
+        })
+        .selected_text(cur_name)
+        .show_ui(ui, |ui| {
+            for &kind in script_node_catalog() {
+                if self.script_category != ScriptNodeCategory::All
+                    && script_node_category(kind) != self.script_category
+                {
+                    continue;
+                }
+                let (name, _, _) = script_node_spec(kind);
+                ui.selectable_value(&mut self.add_script_kind, kind, name);
+            }
+        });
+
+        if ui.button("+ Add Node").clicked() {
+            let offset = self.script_graph.nodes.len() as f32 * 24.0;
+            add_script_node(
+                &mut self.script_graph,
+                self.add_script_kind,
+                [200.0 + (offset % 320.0), 60.0 + (offset % 180.0)],
+            );
+            self.recompile_script();
+            self.modified = true;
+        }
+
+        ui.separator();
+        let spawnable: Vec<&crate::assets::AssetEntry> = assets
+            .entries
+            .iter()
+            .filter(|e| {
+                matches!(
+                    e.kind,
+                    AssetKind::ModelGlb | AssetKind::ModelObj | AssetKind::TerrainJson
+                )
+            })
+            .collect();
+        if !spawnable.is_empty() {
+            if self.selected_asset_idx >= spawnable.len() {
+                self.selected_asset_idx = 0;
+            }
+            let sel_label = &spawnable[self.selected_asset_idx].rel_path;
+            egui::ComboBox::from_id_salt(if allow_vm_controls {
+                "assets_folder_cb"
+            } else {
+                "subscript_assets_folder_cb"
+            })
+            .selected_text(format!("assets/{sel_label}"))
+            .show_ui(ui, |ui| {
+                for (idx, entry) in spawnable.iter().enumerate() {
+                    let text = format!("[{}] {}", entry.kind.label(), entry.rel_path);
+                    ui.selectable_value(&mut self.selected_asset_idx, idx, text);
+                }
+            });
+            if ui.button("+ Asset Node").clicked() {
+                let entry = spawnable[self.selected_asset_idx];
+                let offset = self.script_graph.nodes.len() as f32 * 26.0;
+                let pos = [240.0 + (offset % 300.0), 80.0 + (offset % 160.0)];
+                let kind = match entry.kind {
+                    AssetKind::TerrainJson => ScriptNodeKind::AddJsonTerrain,
+                    _ => ScriptNodeKind::AddGlb,
+                };
+                let nid = add_script_node(&mut self.script_graph, kind, pos);
+                if let Some(n) = self.script_graph.node_mut(nid) {
+                    n.inputs[1].default_value = PinDefault::String(entry.rel_path.clone());
+                }
+                self.recompile_script();
+                self.modified = true;
             }
         }
-
-        if self.active_tab == GraphEditorTab::ShaderNodes && self.show_wgsl_source {
-            egui::ScrollArea::vertical().max_height(150.0).show(ui, |ui| {
-                ui.code(&self.validation.wgsl_source);
-            });
+        if allow_rescan && ui.button("Rescan assets/").clicked() {
+            rescan_clicked = true;
         }
 
+        ui.separator();
+        if allow_vm_controls {
+            if self.script_running {
+                if ui
+                    .add(egui::Button::new("■ STOP").fill(Color32::from_rgb(150, 45, 52)))
+                    .clicked()
+                {
+                    self.stop_requested = true;
+                }
+            } else if ui
+                .add(egui::Button::new("▶ PLAY").fill(Color32::from_rgb(35, 125, 75)))
+                .clicked()
+            {
+                if self.recompile_script() {
+                    self.play_requested = true;
+                }
+            }
+        }
+        if ui.button("Compile").clicked() {
+            self.recompile_script();
+        }
+        ui.label(format!(
+            "Start: {} | Tick: {} | Regs: {}",
+            self.compiled_script.on_start.len(),
+            self.compiled_script.on_tick.len(),
+            self.compiled_script.register_count
+        ));
+        if !self.script_status.is_empty() {
+            ui.colored_label(
+                if self.script_running {
+                    Color32::LIGHT_GREEN
+                } else {
+                    Color32::GRAY
+                },
+                &self.script_status,
+            );
+        }
+        rescan_clicked
+    }
+
+    fn draw_canvas_area(&mut self, ui: &mut egui::Ui) {
         let (rect, response) =
             ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
         let painter = ui.painter_at(rect);
@@ -395,18 +342,125 @@ impl NodeCanvasState {
                 match self.active_tab {
                     GraphEditorTab::ShaderNodes => {
                         self.shader_graph.nodes.retain(|node| node.id != id);
-                        self.shader_graph.edges.retain(|edge| edge.from_node != id && edge.to_node != id);
+                        self.shader_graph
+                            .edges
+                            .retain(|edge| edge.from_node != id && edge.to_node != id);
                         self.recompile_shader();
                     }
                     GraphEditorTab::VisualScript => {
                         self.script_graph.nodes.retain(|node| node.id != id);
-                        self.script_graph.edges.retain(|edge| edge.from_node != id && edge.to_node != id);
+                        self.script_graph
+                            .edges
+                            .retain(|edge| edge.from_node != id && edge.to_node != id);
                         self.recompile_script();
                     }
                 }
                 self.modified = true;
             }
         }
+    }
+
+    pub fn draw_visual_script(&mut self, ui: &mut egui::Ui, assets: &AssetRegistry) {
+        self.active_tab = GraphEditorTab::VisualScript;
+        ui.horizontal_wrapped(|ui| {
+            self.draw_visual_script_toolbar(ui, assets, false, false);
+            if self.pending_output_pin.is_some() {
+                ui.colored_label(
+                    Color32::from_rgb(255, 220, 90),
+                    "Click an Input socket to connect (Right-Click to cancel)",
+                );
+            }
+        });
+        self.draw_canvas_area(ui);
+    }
+
+    pub fn draw(&mut self, ui: &mut egui::Ui, assets: &mut AssetRegistry) {
+        let mut rescan_assets = false;
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .selectable_value(
+                    &mut self.active_tab,
+                    GraphEditorTab::ShaderNodes,
+                    "Shader Node Graph (WGSL)",
+                )
+                .clicked()
+            {
+                self.pending_output_pin = None;
+            }
+            if ui
+                .selectable_value(
+                    &mut self.active_tab,
+                    GraphEditorTab::VisualScript,
+                    "Visual Script VM",
+                )
+                .clicked()
+            {
+                self.pending_output_pin = None;
+            }
+            ui.separator();
+
+            match self.active_tab {
+                GraphEditorTab::ShaderNodes => {
+                    let catalog = shader_node_catalog();
+                    let cur_name = shader_node_spec(catalog[self.add_shader_idx]).0;
+                    egui::ComboBox::from_id_salt("add_shader_node_cb")
+                        .selected_text(cur_name)
+                        .show_ui(ui, |ui| {
+                            for (idx, &kind) in catalog.iter().enumerate() {
+                                let (name, _, _) = shader_node_spec(kind);
+                                ui.selectable_value(&mut self.add_shader_idx, idx, name);
+                            }
+                        });
+                    if ui.button("+ Add Shader Node").clicked() {
+                        let offset = self.shader_graph.nodes.len() as f32 * 24.0;
+                        add_shader_node(
+                            &mut self.shader_graph,
+                            catalog[self.add_shader_idx],
+                            [180.0 + (offset % 240.0), 80.0 + (offset % 140.0)],
+                        );
+                        self.recompile_shader();
+                        self.modified = true;
+                    }
+                    ui.separator();
+                    if ui.button("Compile & Validate").clicked() {
+                        self.recompile_shader();
+                    }
+                    ui.checkbox(&mut self.show_wgsl_source, "Show WGSL");
+                    if self.validation.valid {
+                        ui.colored_label(Color32::from_rgb(90, 220, 140), "WGSL Valid (naga)");
+                    } else {
+                        ui.colored_label(Color32::from_rgb(240, 90, 90), "WGSL Error");
+                    }
+                }
+                GraphEditorTab::VisualScript => {
+                    rescan_assets = self.draw_visual_script_toolbar(ui, assets, true, true);
+                }
+            }
+            if self.pending_output_pin.is_some() {
+                ui.colored_label(
+                    Color32::from_rgb(255, 220, 90),
+                    "Click an Input socket to connect (Right-Click to cancel)",
+                );
+            }
+        });
+
+        if rescan_assets {
+            assets.rescan();
+        }
+
+        if self.active_tab == GraphEditorTab::ShaderNodes && !self.validation.valid {
+            if let Some(err) = &self.validation.error {
+                ui.colored_label(Color32::from_rgb(255, 110, 110), err);
+            }
+        }
+
+        if self.active_tab == GraphEditorTab::ShaderNodes && self.show_wgsl_source {
+            egui::ScrollArea::vertical().max_height(150.0).show(ui, |ui| {
+                ui.code(&self.validation.wgsl_source);
+            });
+        }
+
+        self.draw_canvas_area(ui);
     }
 }
 

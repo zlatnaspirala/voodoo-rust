@@ -2,11 +2,10 @@ use crate::assets::AssetRegistry;
 use crate::project::SubScriptData;
 use crate::ui::hierarchy::PendingSpawnKind;
 use crate::ui::node_canvas::NodeCanvasState;
-use egui::{Color32, Pos2, Rect, Stroke, Vec2};
-use glam::{EulerRot, Mat4, Quat, Vec3};
+use egui::{Color32, Pos2, Stroke, Vec2};
+use glam::{EulerRot, Quat, Vec3};
 use std::collections::HashMap;
-use voodoo_core::{EntityId, LightData, LightKind, Scene, Transform, WaterPlaneData};
-use voodoo_graph::{EventKind, ScriptNodeKind, compile_visual_script};
+use voodoo_core::{EntityId, Scene};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SubScriptViewMode {
@@ -175,7 +174,6 @@ impl SubScriptWindowState {
                 .map(|ss| ss.is_controller)
                 .unwrap_or(false);
 
-            let old_is_controller = is_controller;
             if ui.checkbox(&mut is_controller, "Mark as Controller").changed() {
                 if let Some(ss) = sub_scripts.get_mut(&root_eid) {
                     ss.is_controller = is_controller;
@@ -536,7 +534,6 @@ impl SubScriptWindowState {
             .map(|m| m.col(3).truncate())
             .unwrap_or(Vec3::ZERO);
 
-        let root_local_tr = scene.transforms.local(root_eid).unwrap_or_default();
         let root_2d = project(Vec3::ZERO);
 
         // Root axes
