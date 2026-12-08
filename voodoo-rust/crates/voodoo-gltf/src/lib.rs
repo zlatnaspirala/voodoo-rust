@@ -9,7 +9,7 @@ pub mod terrain_json;
 pub use animation::{AnimationChannel, AnimationClip, AnimationValues};
 pub use geometry::{GeometryBucket, LodRange, Meshlet64, PackedVertex, PbrMaterialAsset};
 pub use loader::{ImportedMesh, ImportedNode, SceneImport, load_glb_bytes, load_obj_bytes};
-pub use lod_builder::{build_lod_chain, build_meshlets};
+pub use lod_builder::{build_lod_chain, build_lod_chain_with_optimization, build_meshlets};
 pub use morph::{blend_morph_vertices, build_morph_to_target};
 pub use procedural::{
     create_box, create_capsule, create_cone, create_cylinder, create_icosphere, create_pbr_sphere,
