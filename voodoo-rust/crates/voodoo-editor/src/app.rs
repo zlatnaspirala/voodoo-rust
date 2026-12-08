@@ -23,7 +23,7 @@ use voodoo_gltf::{
     SceneImport, VolumeJson, VolumePhysicsJson, build_blocking_volumes_document,
     build_morph_to_target, create_box, create_capsule, create_cone, create_cylinder,
     create_icosphere, create_pbr_sphere, create_plane, create_sprite_quad, create_terrain_grid,
-    create_torus, create_torus_knot, export_blocking_volumes_json, import_blocking_volumes_json,
+    create_torus, create_torus_knot, create_named_geometry, export_blocking_volumes_json, import_blocking_volumes_json,
     load_glb_bytes, load_obj_bytes, terrain_entry_to_geometry,
 };
 use voodoo_graph::{EngineScriptHost, EventKind, ScriptVm};
@@ -2888,6 +2888,77 @@ impl VoodooEditorApp {
                         }
                     });
 
+
+                    ui.menu_button("Add", |ui| {
+                        ui.menu_button("Geometry", |ui| {
+                            for name in ["halfPipe","quad","cube","sphere","pyramid","star","circle","circle2",
+                                "diamond","meteor","rock","thunder","shard","circlePlane","ring","icosahedron",
+                                "dodecahedron","torusKnot","mobius","crystal","starPrism","crescent","pyramidFractal"] {
+                                if ui.button(name).clicked() {
+                                    self.hierarchy.pending_spawn_geometry=Some(name.to_string());
+                                    ui.close_menu();
+                                }
+                            }
+                            ui.separator();
+                            ui.label("Destruction vertex animations");
+                            for name in ["shatter","crumble","splinter","implode","scatter"] {
+                                ui.add_enabled(false, egui::Button::new(name));
+                            }
+                        });
+                        ui.menu_button("Lights", |ui| {
+                            for (kind,label) in [(LightKind::Point,"Point Light"),(LightKind::Spot,"Spot Light")] {
+                                if ui.button(label).clicked() {
+                                    let index=self.scene.lights.len();
+                                    let light=LightData{kind,position:Vec3::new(0.0,4.0,0.0),
+                                        intensity:8.0,range:28.0,casts_shadows:false,..Default::default()};
+                                    let eid=self.scene.spawn_light(format!("{label}_{index}"),light);
+                                    self.hierarchy.selected_entity=Some(eid);
+                                    self.project.dirty=true; self.has_uncommitted_edit=true; ui.close_menu();
+                                }
+                            }
+                            ui.add_enabled(false,egui::Button::new("Area Light · pending renderer support"));
+                        });
+                        ui.menu_button("Terrain", |ui| {
+                            ui.label("Terrain JSON · blocking-volumes-v1");
+                            ui.add(egui::TextEdit::multiline(&mut self.hierarchy.terrain_json)
+                                .desired_rows(6).desired_width(280.0));
+                            ui.horizontal(|ui| {
+                                if ui.button("Import JSON Terrain").clicked() {
+                                    if self.hierarchy.terrain_json.trim().is_empty() {
+                                        self.hierarchy.terrain_status="Paste a blocking-volumes-v1 JSON document first.".into();
+                                    } else {
+                                        match import_blocking_volumes_json(&self.hierarchy.terrain_json) {
+                                            Ok(doc)=>{
+                                                if let Some(t)=doc.terrains.first(){self.hierarchy.terrain_height_scale=t.height_scale;}
+                                                self.hierarchy.terrain_status=format!("Loaded {} volumes, {} terrains",doc.volumes.len(),doc.terrains.len());
+                                                self.hierarchy.pending_terrain_spawn=Some(doc);
+                                                self.hierarchy.scene_modified=true; ui.close_menu();
+                                            }
+                                            Err(e)=>self.hierarchy.terrain_status=format!("Parse Error: {e}"),
+                                        }
+                                    }
+                                }
+                                if ui.button("Export JSON").clicked(){self.hierarchy.pending_terrain_export=true;ui.close_menu();}
+                            });
+                            ui.add(egui::DragValue::new(&mut self.hierarchy.terrain_height_scale).speed(0.1).prefix("Height scale: "));
+                            if !self.hierarchy.terrain_status.is_empty(){ui.small(&self.hierarchy.terrain_status);}
+                        });
+                        ui.menu_button("Physics", |ui| {
+                            if ui.button("Add Cube Collider (no render)").clicked() {
+                                let index=self.scene.entities.len();
+                                let transform=Transform::from_position(Vec3::new(0.0,1.5,0.0));
+                                let eid=self.scene.spawn_entity(format!("PhysicsCollider_{index}"),transform,None);
+                                let desc=BodyDesc{shape:BodyShape::Box{half_extents:Vec3::splat(0.75)},
+                                    motion:MotionType::Static,mass:1.0,restitution:0.1};
+                                self.physics.add_body(eid,transform,desc.clone());
+                                self.entity_physics_desc.insert(eid,desc);
+                                self.hierarchy.selected_entity=Some(eid);
+                                self.project.dirty=true;self.has_uncommitted_edit=true;ui.close_menu();
+                            }
+                            ui.add_enabled(false,egui::Button::new("Field Force Area · pending physics field support"));
+                        });
+                    });
+
                     ui.menu_button("Edit", |ui| {
                         let can_undo = !self.undo_stack.is_empty() || self.has_uncommitted_edit;
                         let undo_label = format!("Undo ({})   Ctrl+Z", self.undo_stack.len());
@@ -3257,6 +3328,7 @@ impl VoodooEditorApp {
                                 &mut self.net,
                                 &self.entity_sub_scripts,
                                 &self.hierarchy_hidden_entities,
+                                &self.dedicated_server_status,
                             );
                         });
                 }
@@ -3739,6 +3811,12 @@ impl VoodooEditorApp {
             self.has_uncommitted_edit = true;
         }
 
+        if let Some(name) = self.hierarchy.pending_spawn_geometry.take() {
+            self.spawn_editor_geometry(rhi, &name);
+            self.project.dirty = true;
+            self.has_uncommitted_edit = true;
+        }
+
         if let Some(eid) = self.hierarchy.pending_create_subscript.take() {
             let root_name = self
                 .scene
@@ -4059,6 +4137,23 @@ impl VoodooEditorApp {
 
         rhi.submit_and_present(encoder, surface_view);
         full_output.platform_output
+    }
+
+
+    fn spawn_editor_geometry(&mut self,rhi:&mut dyn RhiDevice,name:&str) {
+        let bucket=create_named_geometry(name);
+        let mesh=self.renderer.geometry.push_geometry(&bucket);
+        self.mesh_hull_points.insert(mesh,bucket.vertices.iter().map(|v|v.position).collect());
+        self.mesh_buckets.insert(mesh,bucket.clone());
+        let material=self.renderer.push_material(rhi,&PbrMaterialAsset{
+            name:format!("{name}_Material"),base_color:[0.72,0.80,0.94,1.0],
+            metallic:0.18,roughness:0.38,emissive:[0.0;3],ior:1.5,transmission:0.0,
+        });
+        let index=self.scene.entities.len();
+        let transform=Transform::from_position(Vec3::new(0.0,2.5,0.0));
+        let entity=self.scene.spawn_entity(format!("{name}_{index}"),transform,None);
+        self.scene.attach_mesh(entity,mesh,material,bucket.bounds);
+        self.hierarchy.selected_entity=Some(entity);
     }
 
     fn spawn_editor_primitive(&mut self, rhi: &mut dyn RhiDevice, kind: PendingSpawnKind) {
