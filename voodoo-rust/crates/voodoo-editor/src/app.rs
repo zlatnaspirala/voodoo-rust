@@ -149,6 +149,7 @@ enum PackageTarget {
     Windows,
     Android,
     Web,
+    SteamDeck,
 }
 
 #[derive(Debug, Clone)]
@@ -246,6 +247,7 @@ fn run_platform_package_build(
         PackageTarget::Windows => "windows",
         PackageTarget::Android => "android",
         PackageTarget::Web => "web",
+        PackageTarget::SteamDeck => "steamdeck",
     };
     let target_dir = output_dir.join(".voodoo-build").join(target_name);
     let mut command = Command::new("cargo");
@@ -509,6 +511,39 @@ fn run_platform_package_build(
             }
 
             format!("Web build completed: shell.html, voodoo-editor.js, voodoo_editor.data and voodoo_editor.wasm copied to {}", output_dir.display())
+        }
+        PackageTarget::SteamDeck => {
+            command.args(["build", "-p", "voodoo-editor", "--release"]);
+            if !cfg!(target_os = "linux") {
+                command.args(["--target", "x86_64-unknown-linux-gnu"]);
+            }
+            if options.use_jolt {
+                command.args(["--features", "voodoo-physics/jolt-cpp"]);
+            }
+            if let Err(e) = run_package_command(&mut command, "Steam Deck / Linux release build") {
+                return e;
+            }
+            let exe = target_dir
+                .join(if cfg!(target_os = "linux") { "release" } else { "x86_64-unknown-linux-gnu/release" })
+                .join("voodoo-editor");
+            let exe = if exe.is_file() {
+                exe
+            } else if let Some(found) = find_package_artifact(&target_dir, "voodoo-editor") {
+                found
+            } else {
+                return format!("Build completed, but Linux executable was not found under {}", target_dir.display());
+            };
+            let destination = output_dir.join("voodoo-editor");
+            if let Err(e) = std::fs::copy(&exe, &destination) {
+                return format!("Could not copy executable: {e}");
+            }
+            let assets = workspace.join("assets");
+            if assets.is_dir() {
+                if let Err(e) = copy_package_directory(&assets, &output_dir.join("assets")) {
+                    return e;
+                }
+            }
+            format!("Steam Deck / Linux package ready: {}", destination.display())
         }
     }
 }
@@ -1859,6 +1894,8 @@ pub struct VoodooEditorApp {
     package_windows_output: String,
     package_android_output: String,
     package_web_output: String,
+    package_steamdeck_output: String,
+    show_console_roadmap_popup: bool,
     package_use_jolt: bool,
     package_android_arm64: bool,
     package_android_armv7: bool,
@@ -1959,6 +1996,7 @@ impl VoodooEditorApp {
                 PackageTarget::Windows => self.package_windows_output.clone(),
                 PackageTarget::Android => self.package_android_output.clone(),
                 PackageTarget::Web => self.package_web_output.clone(),
+                PackageTarget::SteamDeck => self.package_steamdeck_output.clone(),
             },
             use_jolt: self.package_use_jolt,
             android_arm64: self.package_android_arm64,
@@ -3410,13 +3448,15 @@ impl VoodooEditorApp {
                 &mut self.scene,
                 &mut self.entity_sub_scripts,
                 &self.assets,
+                &mut self.physics,
+                &mut self.entity_physics_desc,
             );
 
             let viewport_rect = ctx.available_rect();
             let screen_rect = ctx.screen_rect();
             viewport_rect_out = Some(viewport_rect);
             screen_rect_out = Some(screen_rect);
-            if self.gizmo.draw_and_interact(
+            if !self.subscript_window.is_open && self.gizmo.draw_and_interact(
                 ctx,
                 viewport_rect,
                 screen_rect,

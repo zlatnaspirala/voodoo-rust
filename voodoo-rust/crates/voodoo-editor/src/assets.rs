@@ -8,6 +8,8 @@ pub enum AssetKind {
     ModelPly,
     TerrainJson,
     Texture,
+    AnimBvh,
+    Font,
     Other,
 }
 
@@ -19,6 +21,8 @@ impl AssetKind {
             Self::ModelPly => "PLY",
             Self::TerrainJson => "JSON",
             Self::Texture => "TEX",
+            Self::AnimBvh => "BVH",
+            Self::Font => "FONT",
             Self::Other => "FILE",
         }
     }
@@ -29,6 +33,28 @@ pub struct AssetEntry {
     pub rel_path: String,
     pub kind: AssetKind,
     pub byte_len: usize,
+}
+
+impl AssetEntry {
+    pub fn file_name(&self) -> &str {
+        self.rel_path.rsplit('/').next().unwrap_or(&self.rel_path)
+    }
+
+    pub fn folder(&self) -> &str {
+        if let Some(idx) = self.rel_path.rfind('/') {
+            &self.rel_path[..idx]
+        } else {
+            ""
+        }
+    }
+
+    pub fn extension(&self) -> String {
+        Path::new(&self.rel_path)
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|s| s.to_ascii_lowercase())
+            .unwrap_or_default()
+    }
 }
 
 const BUNDLED_PYRAMID_GLB: &[u8] = include_bytes!("../../../assets/models/obj/pyramid.glb");
@@ -167,6 +193,8 @@ fn classify_extension(path: &Path) -> AssetKind {
         Some("png") | Some("jpg") | Some("jpeg") | Some("webp") | Some("tga") | Some("bmp") => {
             AssetKind::Texture
         }
+        Some("bvh") => AssetKind::AnimBvh,
+        Some("ttf") | Some("otf") => AssetKind::Font,
         _ => AssetKind::Other,
     }
 }

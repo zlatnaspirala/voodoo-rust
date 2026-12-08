@@ -1507,33 +1507,13 @@ pub fn demo_visual_script() -> NodeGraph<ScriptNodeKind> {
     g
 }
 
-pub fn create_subscript_graph(owner_name: &str, is_controller: bool) -> NodeGraph<ScriptNodeKind> {
+pub fn create_subscript_graph(_owner_name: &str, _is_controller: bool) -> NodeGraph<ScriptNodeKind> {
     let mut g = NodeGraph::new();
-    let loaded = add_script_node(
+    let _loaded = add_script_node(
         &mut g,
         ScriptNodeKind::Event(EventKind::LoadedInScene),
-        [40.0, 40.0],
+        [60.0, 60.0],
     );
-    let log_node = add_script_node(&mut g, ScriptNodeKind::PrintLog, [280.0, 40.0]);
-    if let Some(n) = g.node_mut(log_node) {
-        n.inputs[0].default_value = PinDefault::String(format!(
-            "{}{}: Loaded In Scene",
-            owner_name,
-            if is_controller { " [Controller]" } else { "" }
-        ));
-    }
-    let _ = g.connect(loaded, 0, log_node, 0);
-
-    let tick = add_script_node(
-        &mut g,
-        ScriptNodeKind::Event(EventKind::OnTick),
-        [40.0, 240.0],
-    );
-    let rot = add_script_node(&mut g, ScriptNodeKind::RotateEuler, [280.0, 240.0]);
-    if let Some(n) = g.node_mut(rot) {
-        n.inputs[2].default_value = PinDefault::Vec3([0.0, if is_controller { 0.5 } else { 1.0 }, 0.0]);
-    }
-    let _ = g.connect(tick, 0, rot, 0);
     g
 }
 
