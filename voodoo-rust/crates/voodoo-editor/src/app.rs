@@ -32,16 +32,21 @@ use voodoo_physics::{BodyDesc, BodyShape, MotionType, PhysicsWorld};
 use voodoo_render::{CullModeKind, VoodooRenderer};
 use voodoo_rhi::RhiDevice;
 use std::collections::{HashMap, HashSet};
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
+use std::thread;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 struct PackageConfig {
     android_ndk_path: String,
+    android_sdk_path: String,
     jolt_physics_path: String,
     emsdk_path: String,
+    desktop_icon_path: String,
+    desktop_start_fullscreen: bool,
     android_gradle_project: String,
     android_keystore_path: String,
     android_key_alias: String,
@@ -53,8 +58,13 @@ impl Default for PackageConfig {
             android_ndk_path: std::env::var("ANDROID_NDK_HOME")
                 .or_else(|_| std::env::var("ANDROID_NDK_ROOT"))
                 .unwrap_or_default(),
+            android_sdk_path: std::env::var("ANDROID_HOME")
+                .or_else(|_| std::env::var("ANDROID_SDK_ROOT"))
+                .unwrap_or_default(),
             jolt_physics_path: std::env::var("JOLT_PHYSICS_DIR").unwrap_or_default(),
             emsdk_path: std::env::var("EMSDK").unwrap_or_default(),
+            desktop_icon_path: String::new(),
+            desktop_start_fullscreen: false,
             android_gradle_project: String::new(),
             android_keystore_path: String::new(),
             android_key_alias: String::new(),
@@ -90,6 +100,35 @@ impl PackageConfig {
             return Err("Not a valid Android NDK root (source.properties / LLVM toolchain missing)".into());
         }
         Ok(path)
+    }
+
+    fn validate_android_sdk(&self) -> Result<PathBuf, String> {
+        let path = PathBuf::from(self.android_sdk_path.trim());
+        if !path.is_absolute() {
+            return Err("Enter an absolute Android SDK path".into());
+        }
+        if !path.join("platform-tools").is_dir()
+            || !path.join("platforms").is_dir()
+            || !path.join("build-tools").is_dir()
+        {
+            return Err("Not a valid Android SDK root (platform-tools, platforms and build-tools are required)".into());
+        }
+        Ok(path)
+    }
+
+    fn validate_desktop_icon(&self) -> Result<Option<PathBuf>, String> {
+        if self.desktop_icon_path.trim().is_empty() {
+            return Ok(None);
+        }
+        let path = PathBuf::from(self.desktop_icon_path.trim());
+        if !path.is_absolute() || !path.is_file() {
+            return Err("Choose an existing icon file using an absolute path".into());
+        }
+        let ext = path.extension().and_then(|value| value.to_str()).unwrap_or("").to_ascii_lowercase();
+        if !["ico", "png", "icns"].contains(&ext.as_str()) {
+            return Err("Icon must be .ico, .png or .icns".into());
+        }
+        Ok(Some(path))
     }
 
     fn validate_jolt(&self) -> Result<PathBuf, String> {
@@ -160,6 +199,15 @@ struct PackageBuildOptions {
     android_armv7: bool,
     android_signing: bool,
     android_keystore_password: String,
+}
+
+pub fn desktop_start_fullscreen() -> bool {
+    let packaged_setting = std::env::current_exe().ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join("voodoo.desktop.config.json")))
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .and_then(|json| serde_json::from_str::<serde_json::Value>(&json).ok())
+        .and_then(|value| value.get("desktop_start_fullscreen").and_then(serde_json::Value::as_bool));
+    packaged_setting.unwrap_or_else(|| PackageConfig::load().desktop_start_fullscreen)
 }
 
 fn package_workspace_root() -> PathBuf {
@@ -243,6 +291,26 @@ fn run_platform_package_build(
     if let Err(e) = std::fs::create_dir_all(&output_dir) {
         return format!("Could not create output folder: {e}");
     }
+    if matches!(target, PackageTarget::Windows | PackageTarget::SteamDeck) {
+        let desktop_settings = serde_json::json!({
+            "desktop_start_fullscreen": config.desktop_start_fullscreen
+        });
+        if let Ok(json) = serde_json::to_string_pretty(&desktop_settings) {
+            if let Err(e) = std::fs::write(output_dir.join("voodoo.desktop.config.json"), json) {
+                return format!("Could not write desktop startup settings: {e}");
+            }
+        }
+        match config.validate_desktop_icon() {
+            Ok(Some(icon_path)) => {
+                let extension = icon_path.extension().and_then(|value| value.to_str()).unwrap_or("ico").to_ascii_lowercase();
+                if let Err(e) = std::fs::copy(&icon_path, output_dir.join(format!("desktop-icon.{extension}"))) {
+                    return format!("Could not stage desktop icon {}: {e}", icon_path.display());
+                }
+            }
+            Ok(None) => {}
+            Err(e) => return format!("Desktop icon validation failed: {e}"),
+        }
+    }
     let target_name = match target {
         PackageTarget::Windows => "windows",
         PackageTarget::Android => "android",
@@ -286,6 +354,22 @@ fn run_platform_package_build(
             if let Err(e) = std::fs::copy(&exe, &destination) {
                 return format!("Could not copy executable: {e}");
             }
+            #[cfg(windows)]
+            {
+                let shortcut = output_dir.join("Voodoo Rust.lnk");
+                let icon = config.validate_desktop_icon().ok().flatten()
+                    .filter(|path| path.extension().and_then(|ext| ext.to_str()).map(|ext| ext.eq_ignore_ascii_case("ico")).unwrap_or(false))
+                    .map(|_| output_dir.join("desktop-icon.ico"))
+                    .unwrap_or_else(|| destination.clone());
+                let quote = |path: &Path| format!("'{}'", path.to_string_lossy().replace('\'', "''"));
+                let script = format!(
+                    "$s=(New-Object -ComObject WScript.Shell).CreateShortcut({});$s.TargetPath={};$s.WorkingDirectory={};$s.IconLocation={};$s.Save()",
+                    quote(&shortcut), quote(&destination), quote(&output_dir), quote(&icon)
+                );
+                if let Ok(status) = Command::new("powershell").args(["-NoProfile", "-Command", &script]).status() {
+                    if !status.success() { log::warn!("Could not create Windows desktop shortcut (exit {status})"); }
+                }
+            }
             let assets = workspace.join("assets");
             if assets.is_dir() {
                 if let Err(e) = copy_package_directory(&assets, &output_dir.join("assets")) {
@@ -308,6 +392,14 @@ fn run_platform_package_build(
             let mut ndk_command = Command::new("cargo");
             ndk_command.current_dir(&workspace);
             ndk_command.env("CARGO_TARGET_DIR", &target_dir);
+            if !config.android_sdk_path.trim().is_empty() {
+                let sdk = match config.validate_android_sdk() {
+                    Ok(path) => path,
+                    Err(e) => return format!("Android SDK validation failed: {e}"),
+                };
+                ndk_command.env("ANDROID_HOME", &sdk);
+                ndk_command.env("ANDROID_SDK_ROOT", &sdk);
+            }
             ndk_command.env("ANDROID_NDK_HOME", &ndk);
             ndk_command.env("ANDROID_NDK_ROOT", &ndk);
             ndk_command.env("NDK_HOME", &ndk);
@@ -376,6 +468,14 @@ fn run_platform_package_build(
                 c
             };
             gradle_cmd.current_dir(&gradle_root);
+            if !config.android_sdk_path.trim().is_empty() {
+                let sdk = match config.validate_android_sdk() {
+                    Ok(path) => path,
+                    Err(e) => return format!("Android SDK validation failed: {e}"),
+                };
+                gradle_cmd.env("ANDROID_HOME", &sdk);
+                gradle_cmd.env("ANDROID_SDK_ROOT", &sdk);
+            }
             if let Err(e) = run_package_command(&mut gradle_cmd, "Android Gradle bundleRelease") {
                 return e;
             }
@@ -1913,6 +2013,8 @@ pub struct VoodooEditorApp {
     pub package_status: String,
     pub dedicated_server_status: String,
     dedicated_server: Option<Child>,
+    signaling_log: Vec<String>,
+    signaling_log_rx: Option<Receiver<String>>,
     package_config: PackageConfig,
     show_package_config_popup: bool,
     package_target_popup: Option<PackageTarget>,
@@ -2095,9 +2197,23 @@ impl VoodooEditorApp {
         {
             let workspace = package_workspace_root();
             match Command::new("cargo").args(["run", "-p", "voodoo-signaling", "--release"])
-                .current_dir(&workspace).stdout(Stdio::null()).stderr(Stdio::null()).spawn()
+                .current_dir(&workspace).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()
             {
-                Ok(child) => {
+                Ok(mut child) => {
+                    let (tx, rx) = mpsc::channel();
+                    if let Some(stdout) = child.stdout.take() {
+                        let tx = tx.clone();
+                        thread::spawn(move || {
+                            for line in BufReader::new(stdout).lines().flatten() { let _ = tx.send(line); }
+                        });
+                    }
+                    if let Some(stderr) = child.stderr.take() {
+                        thread::spawn(move || {
+                            for line in BufReader::new(stderr).lines().flatten() { let _ = tx.send(format!("[stderr] {line}")); }
+                        });
+                    }
+                    self.signaling_log.clear();
+                    self.signaling_log_rx = Some(rx);
                     self.dedicated_server = Some(child);
                     self.dedicated_server_status = "Starting WebRTC signaling service on port 9090…".into();
                 }
@@ -2111,10 +2227,20 @@ impl VoodooEditorApp {
             let _ = child.kill();
             let _ = child.wait();
             self.dedicated_server_status = "WebRTC signaling service stopped".into();
+            self.signaling_log_rx = None;
         }
     }
 
     fn poll_dedicated_server(&mut self) {
+        let mut new_lines = Vec::new();
+        if let Some(rx) = &self.signaling_log_rx {
+            while let Ok(line) = rx.try_recv() { new_lines.push(line); }
+        }
+        self.signaling_log.extend(new_lines);
+        if self.signaling_log.len() > 500 {
+            let excess = self.signaling_log.len() - 500;
+            self.signaling_log.drain(..excess);
+        }
         let result = self.dedicated_server.as_mut().map(Child::try_wait);
         match result {
             Some(Ok(Some(status))) => {
@@ -2196,6 +2322,8 @@ impl VoodooEditorApp {
             package_status: String::new(),
             dedicated_server_status: "Dedicated server stopped".into(),
             dedicated_server: None,
+            signaling_log: Vec::new(),
+            signaling_log_rx: None,
             package_config: PackageConfig::load(),
             show_package_config_popup: false,
             package_target_popup: None,
@@ -3118,6 +3246,10 @@ impl VoodooEditorApp {
                             self.package_target_popup = Some(PackageTarget::Web);
                             ui.close_menu();
                         }
+                        if ui.button("Build Steam Deck…").clicked() {
+                            self.package_target_popup = Some(PackageTarget::SteamDeck);
+                            ui.close_menu();
+                        }
                     });
 
                     ui.menu_button("View", |ui| {
@@ -3248,7 +3380,9 @@ impl VoodooEditorApp {
             if self.show_panels {
                 if self.show_hierarchy {
                     egui::SidePanel::left("hierarchy_panel")
-                        .default_width(275.0)
+                        .default_width(360.0)
+                        .width_range(300.0..=520.0)
+                        .resizable(true)
                         .show(ctx, |ui| {
                             self.hierarchy.draw(
                                 ui,
@@ -3257,17 +3391,31 @@ impl VoodooEditorApp {
                                 &mut self.net,
                                 &self.entity_sub_scripts,
                                 &self.hierarchy_hidden_entities,
+                                &self.imported_animations,
                             );
                         });
                 }
 
-                if self.show_render_panel || self.show_assets_panel {
+                if self.show_render_panel || self.show_assets_panel || self.dedicated_server.is_some() || !self.signaling_log.is_empty() {
                     egui::SidePanel::right("right_inspector_panel")
                         .default_width(290.0)
                         .show(ctx, |ui| {
                             egui::ScrollArea::vertical()
                                 .id_salt("right_panel_scroll")
                                 .show(ui, |ui| {
+                                    if self.dedicated_server.is_some() || !self.signaling_log.is_empty() {
+                                        egui::CollapsingHeader::new("WebRTC Signaling Console")
+                                            .default_open(true)
+                                            .show(ui, |ui| {
+                                                ui.small(&self.dedicated_server_status);
+                                                egui::ScrollArea::vertical().max_height(180.0).stick_to_bottom(true).show(ui, |ui| {
+                                                    for line in &self.signaling_log {
+                                                        ui.label(egui::RichText::new(line).monospace().size(11.0));
+                                                    }
+                                                });
+                                            });
+                                        ui.separator();
+                                    }
                                     if self.show_render_panel {
                                         let before_render = (
                                             self.renderer.settings.enable_hiz_occlusion,
@@ -3334,51 +3482,78 @@ impl VoodooEditorApp {
                         ui.spacing_mut().item_spacing.y = 8.0;
                         ui.label("Set up the external toolchains used by platform packaging.");
                         ui.separator();
-                        ui.label("Android NDK root");
-                        ui.add(egui::TextEdit::singleline(&mut self.package_config.android_ndk_path)
-                            .desired_width(f32::INFINITY));
-                        match self.package_config.validate_ndk() {
-                            Ok(_) => ui.colored_label(egui::Color32::LIGHT_GREEN, "Valid Android NDK"),
-                            Err(e) => ui.colored_label(egui::Color32::YELLOW, e),
-                        };
-                        ui.separator();
-                        ui.label("Jolt Physics repository (absolute path)");
-                        ui.add(egui::TextEdit::singleline(&mut self.package_config.jolt_physics_path)
-                            .desired_width(f32::INFINITY));
-                        match self.package_config.validate_jolt() {
-                            Ok(_) => ui.colored_label(egui::Color32::LIGHT_GREEN, "Valid Jolt source tree"),
-                            Err(e) => ui.colored_label(egui::Color32::YELLOW, e),
-                        };
-                        ui.separator();
-                        ui.label("Emscripten SDK root");
-                        ui.add(egui::TextEdit::singleline(&mut self.package_config.emsdk_path)
-                            .desired_width(f32::INFINITY));
-                        match self.package_config.validate_emsdk() {
-                            Ok(_) => ui.colored_label(egui::Color32::LIGHT_GREEN, "Valid Emscripten SDK"),
-                            Err(e) => ui.colored_label(egui::Color32::YELLOW, e),
-                        };
-                        ui.separator();
-                        ui.label("Android Gradle project (optional; needed for signed AAB)");
-                        ui.add(egui::TextEdit::singleline(&mut self.package_config.android_gradle_project)
-                            .desired_width(f32::INFINITY));
-                        let gradle_path = Path::new(self.package_config.android_gradle_project.trim());
-                        if self.package_config.android_gradle_project.trim().is_empty() {
-                            ui.colored_label(egui::Color32::GRAY, "Not configured — Android native .so builds remain available");
-                        } else if gradle_path.is_absolute() && gradle_path.join("app").is_dir() {
-                            ui.colored_label(egui::Color32::LIGHT_GREEN, "Android Gradle app folder found");
-                        } else {
-                            ui.colored_label(egui::Color32::YELLOW, "Expected an absolute path containing app/");
-                        }
-                        ui.separator();
-                        ui.label("Google Play upload keystore");
-                        ui.add(egui::TextEdit::singleline(&mut self.package_config.android_keystore_path)
-                            .desired_width(f32::INFINITY));
-                        ui.horizontal(|ui| {
-                            ui.label("Key alias");
-                            ui.add(egui::TextEdit::singleline(&mut self.package_config.android_key_alias)
-                                .desired_width(220.0));
+                        ui.collapsing("Windows / Desktop", |ui| {
+                            ui.label("Desktop icon file (.ico, .png or .icns; optional)");
+                            ui.add(egui::TextEdit::singleline(&mut self.package_config.desktop_icon_path)
+                                .desired_width(f32::INFINITY));
+                            match self.package_config.validate_desktop_icon() {
+                                Ok(Some(_)) => { ui.colored_label(egui::Color32::LIGHT_GREEN, "Icon file validated; copied into desktop package output"); }
+                                Ok(None) => { ui.colored_label(egui::Color32::GRAY, "No custom icon selected"); }
+                                Err(e) => { ui.colored_label(egui::Color32::YELLOW, e); }
+                            }
+                            ui.checkbox(&mut self.package_config.desktop_start_fullscreen, "Start desktop app in fullscreen");
+                            ui.small("Fullscreen startup is applied by the desktop window backend on supported platforms.");
                         });
-                        ui.small("Keystore passwords are entered in the Android build popup and are never saved in this config.");
+                        ui.separator();
+                        ui.collapsing("Android", |ui| {
+                            ui.label("Android SDK root");
+                            ui.add(egui::TextEdit::singleline(&mut self.package_config.android_sdk_path)
+                                .desired_width(f32::INFINITY));
+                            match self.package_config.validate_android_sdk() {
+                                Ok(_) => { ui.colored_label(egui::Color32::LIGHT_GREEN, "Valid Android SDK"); }
+                                Err(e) => { ui.colored_label(egui::Color32::YELLOW, e); }
+                            }
+                            ui.separator();
+                            ui.label("Android NDK root");
+                            ui.add(egui::TextEdit::singleline(&mut self.package_config.android_ndk_path)
+                                .desired_width(f32::INFINITY));
+                            match self.package_config.validate_ndk() {
+                                Ok(_) => { ui.colored_label(egui::Color32::LIGHT_GREEN, "Valid Android NDK"); }
+                                Err(e) => { ui.colored_label(egui::Color32::YELLOW, e); }
+                            }
+                            ui.separator();
+                            ui.label("Android Gradle project (optional; needed for signed AAB)");
+                            ui.add(egui::TextEdit::singleline(&mut self.package_config.android_gradle_project)
+                                .desired_width(f32::INFINITY));
+                            let gradle_path = Path::new(self.package_config.android_gradle_project.trim());
+                            if self.package_config.android_gradle_project.trim().is_empty() {
+                                ui.colored_label(egui::Color32::GRAY, "Not configured — Android native .so builds remain available");
+                            } else if gradle_path.is_absolute() && gradle_path.join("app").is_dir() {
+                                ui.colored_label(egui::Color32::LIGHT_GREEN, "Android Gradle app folder found");
+                            } else {
+                                ui.colored_label(egui::Color32::YELLOW, "Expected an absolute path containing app/");
+                            }
+                            ui.separator();
+                            ui.label("Google Play upload keystore");
+                            ui.add(egui::TextEdit::singleline(&mut self.package_config.android_keystore_path)
+                                .desired_width(f32::INFINITY));
+                            ui.horizontal(|ui| {
+                                ui.label("Key alias");
+                                ui.add(egui::TextEdit::singleline(&mut self.package_config.android_key_alias)
+                                    .desired_width(220.0));
+                            });
+                            ui.small("Keystore passwords are entered in the Android build popup and are never saved in this config.");
+                        });
+                        ui.separator();
+                        ui.collapsing("Web / Emscripten", |ui| {
+                            ui.label("Emscripten SDK root");
+                            ui.add(egui::TextEdit::singleline(&mut self.package_config.emsdk_path)
+                                .desired_width(f32::INFINITY));
+                            match self.package_config.validate_emsdk() {
+                                Ok(_) => { ui.colored_label(egui::Color32::LIGHT_GREEN, "Valid Emscripten SDK"); }
+                                Err(e) => { ui.colored_label(egui::Color32::YELLOW, e); }
+                            }
+                        });
+                        ui.separator();
+                        ui.collapsing("Jolt Physics (shared)", |ui| {
+                            ui.label("Jolt Physics repository (absolute path)");
+                            ui.add(egui::TextEdit::singleline(&mut self.package_config.jolt_physics_path)
+                                .desired_width(f32::INFINITY));
+                            match self.package_config.validate_jolt() {
+                                Ok(_) => { ui.colored_label(egui::Color32::LIGHT_GREEN, "Valid Jolt source tree"); }
+                                Err(e) => { ui.colored_label(egui::Color32::YELLOW, e); }
+                            }
+                        });
                         ui.separator();
                         ui.horizontal(|ui| {
                             if ui.button("Save Configuration").clicked() {

@@ -1,4 +1,4 @@
-use crate::app::VoodooEditorApp;
+use crate::app::{desktop_start_fullscreen, VoodooEditorApp};
 use crate::input::CameraControlMode;
 use voodoo_rhi::RhiDevice;
 use voodoo_rhi_wgpu::WgpuRhiDevice;
@@ -213,9 +213,15 @@ impl ApplicationHandler for WinitAppRunner {
         if self.window.is_some() {
             return;
         }
+        let fullscreen = desktop_start_fullscreen();
         let attrs = Window::default_attributes()
             .with_title(self.title.clone())
-            .with_inner_size(winit::dpi::LogicalSize::new(1440.0, 900.0));
+            .with_inner_size(winit::dpi::LogicalSize::new(1440.0, 900.0))
+            .with_fullscreen(if fullscreen {
+                Some(winit::window::Fullscreen::Borderless(None))
+            } else {
+                None
+            });
         let win = Arc::new(event_loop.create_window(attrs).expect("create window"));
         let sz = win.inner_size();
         let mut rhi = WgpuRhiDevice::new(win.clone(), sz.width.max(1), sz.height.max(1))
