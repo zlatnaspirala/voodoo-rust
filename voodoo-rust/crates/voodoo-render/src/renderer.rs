@@ -240,6 +240,10 @@ impl FrameTargets {
     }
 }
 
+const MAX_GPU_INSTANCES: usize = 16384;
+const MAX_GPU_LIGHTS: usize = 256;
+const MAX_GPU_PROBES: usize = 32;
+
 struct GpuDrivenPipeline {
     cam_buf: BufferHandle,
     instances_buf: BufferHandle,
@@ -255,6 +259,11 @@ struct GpuDrivenPipeline {
     lighting_pass: LightingPass,
     reflection_pass: ReflectionPass,
     postfx_pass: PostFxPass,
+    gpu_instances_scratch: Vec<GpuInstance>,
+    gpu_lights_scratch: Vec<GpuLight>,
+    gpu_probes_scratch: Vec<GpuProbe>,
+    uploaded_lights: Vec<GpuLight>,
+    uploaded_probes: Vec<GpuProbe>,
 }
 
 struct CompatPipelineState {
@@ -367,7 +376,7 @@ impl VoodooRenderer {
             let instances_buf = rhi.create_buffer(
                 &BufferDescriptor {
                     label: "GpuInstances",
-                    size: 16384 * std::mem::size_of::<GpuInstance>() as u64,
+                    size: (MAX_GPU_INSTANCES * std::mem::size_of::<GpuInstance>()) as u64,
                     usage: BufferUsage::STORAGE | BufferUsage::COPY_DST,
                 },
                 None,
@@ -383,7 +392,7 @@ impl VoodooRenderer {
             let lights_buf = rhi.create_buffer(
                 &BufferDescriptor {
                     label: "GpuLights",
-                    size: 256 * std::mem::size_of::<GpuLight>() as u64,
+                    size: (MAX_GPU_LIGHTS * std::mem::size_of::<GpuLight>()) as u64,
                     usage: BufferUsage::STORAGE | BufferUsage::COPY_DST,
                 },
                 None,
@@ -391,7 +400,7 @@ impl VoodooRenderer {
             let probes_buf = rhi.create_buffer(
                 &BufferDescriptor {
                     label: "GpuProbes",
-                    size: 32 * std::mem::size_of::<GpuProbe>() as u64,
+                    size: (MAX_GPU_PROBES * std::mem::size_of::<GpuProbe>()) as u64,
                     usage: BufferUsage::STORAGE | BufferUsage::COPY_DST,
                 },
                 None,
@@ -405,13 +414,18 @@ impl VoodooRenderer {
                 probes_buf,
                 targets: Some(FrameTargets::create(rhi, w, h)),
                 hiz_valid: false,
-                cull_pass: CullPass::new(rhi, 16384),
+                cull_pass: CullPass::new(rhi, MAX_GPU_INSTANCES as u32),
                 prepass: PrePass::new(rhi),
                 hiz_pass: HiZPass::new(rhi),
                 shadow_pass: ShadowPass::new(rhi, w, h, 2048),
                 lighting_pass: LightingPass::new(rhi),
                 reflection_pass: ReflectionPass::new(rhi, w, h),
                 postfx_pass: PostFxPass::new(rhi),
+                gpu_instances_scratch: Vec::with_capacity(256),
+                gpu_lights_scratch: Vec::with_capacity(32),
+                gpu_probes_scratch: Vec::with_capacity(8),
+                uploaded_lights: Vec::with_capacity(32),
+                uploaded_probes: Vec::with_capacity(8),
             }))
         };
 
@@ -617,19 +631,21 @@ impl VoodooRenderer {
                 rhi.write_buffer(gpu.cam_buf, 0, bytes_of(&cam_u));
                 self.prev_view_proj = vp;
 
-                // 2. Upload flat SoA GpuInstances
-                let mut gpu_instances = Vec::with_capacity(scene.instances.len());
-                for inst in &scene.instances {
+                // 2. Upload flat SoA GpuInstances (zero per-frame heap allocation)
+                gpu.gpu_instances_scratch.clear();
+                let inst_cap = scene.instances.len().min(MAX_GPU_INSTANCES);
+                if gpu.gpu_instances_scratch.capacity() < inst_cap {
+                    gpu.gpu_instances_scratch
+                        .reserve(inst_cap - gpu.gpu_instances_scratch.capacity());
+                }
+                for inst in scene.instances.iter().take(MAX_GPU_INSTANCES) {
                     let mut world = scene.transforms.world(inst.entity).unwrap_or(Mat4::IDENTITY);
                     let mut prev = scene.transforms.prev_world(inst.entity).unwrap_or(world);
                     if inst.sprite.enabled && inst.sprite.billboard_y {
                         let (s, _, t) = world.to_scale_rotation_translation();
-                        let to_cam = glam::Vec3::new(
-                            scene.camera.position.x - t.x,
-                            0.0,
-                            scene.camera.position.z - t.z,
-                        );
-                        let yaw = to_cam.x.atan2(to_cam.z);
+                        let dx = scene.camera.position.x - t.x;
+                        let dz = scene.camera.position.z - t.z;
+                        let yaw = dx.atan2(dz);
                         world = Mat4::from_scale_rotation_translation(
                             s,
                             glam::Quat::from_rotation_y(yaw),
@@ -648,7 +664,7 @@ impl VoodooRenderer {
                     let flags = if inst.visible { 1 } else { 0 }
                         | if inst.cast_shadows { 2 } else { 0 }
                         | if inst.sprite.enabled { 4 } else { 0 };
-                    gpu_instances.push(GpuInstance {
+                    gpu.gpu_instances_scratch.push(GpuInstance {
                         model: world.to_cols_array_2d(),
                         prev_model: prev.to_cols_array_2d(),
                         world_sphere: [ws.center.x, ws.center.y, ws.center.z, ws.radius],
@@ -671,19 +687,23 @@ impl VoodooRenderer {
                         _pad: 0,
                     });
                 }
-                let instance_count = gpu_instances.len() as u32;
-                if !gpu_instances.is_empty() {
-                    rhi.write_buffer(gpu.instances_buf, 0, cast_slice(&gpu_instances));
+                let instance_count = gpu.gpu_instances_scratch.len() as u32;
+                if !gpu.gpu_instances_scratch.is_empty() {
+                    rhi.write_buffer(
+                        gpu.instances_buf,
+                        0,
+                        cast_slice(&gpu.gpu_instances_scratch),
+                    );
                 }
 
-                // 3. Upload flat Lights & Probes
+                // 3. Upload flat Lights & Probes (zero-alloc scratch + dirty skip)
                 let mut sun_dir = glam::Vec3::new(-0.45, -0.82, -0.35).normalize();
-                let mut gpu_lights = Vec::with_capacity(scene.lights.len());
-                for (_, l) in &scene.lights {
+                gpu.gpu_lights_scratch.clear();
+                for (_, l) in scene.lights.iter().take(MAX_GPU_LIGHTS) {
                     if l.kind == LightKind::Directional {
                         sun_dir = l.direction;
                     }
-                    gpu_lights.push(GpuLight {
+                    gpu.gpu_lights_scratch.push(GpuLight {
                         position_range: [l.position.x, l.position.y, l.position.z, l.range],
                         direction_kind: [
                             l.direction.x,
@@ -700,15 +720,22 @@ impl VoodooRenderer {
                         ],
                     });
                 }
-                let light_count = gpu_lights.len() as u32;
-                if !gpu_lights.is_empty() {
-                    rhi.write_buffer(gpu.lights_buf, 0, cast_slice(&gpu_lights));
+                let light_count = gpu.gpu_lights_scratch.len() as u32;
+                if gpu.uploaded_lights != gpu.gpu_lights_scratch {
+                    if !gpu.gpu_lights_scratch.is_empty() {
+                        rhi.write_buffer(
+                            gpu.lights_buf,
+                            0,
+                            cast_slice(&gpu.gpu_lights_scratch),
+                        );
+                    }
+                    gpu.uploaded_lights.clear();
+                    gpu.uploaded_lights.extend_from_slice(&gpu.gpu_lights_scratch);
                 }
 
-                let gpu_probes: Vec<GpuProbe> = scene
-                    .probes
-                    .values()
-                    .map(|p| GpuProbe {
+                gpu.gpu_probes_scratch.clear();
+                for p in scene.probes.values().take(MAX_GPU_PROBES) {
+                    gpu.gpu_probes_scratch.push(GpuProbe {
                         position_intensity: [
                             p.position.x,
                             p.position.y,
@@ -721,10 +748,18 @@ impl VoodooRenderer {
                             p.box_extents.z,
                             if p.parallax_corrected { 1.0 } else { 0.0 },
                         ],
-                    })
-                    .collect();
-                if !gpu_probes.is_empty() {
-                    rhi.write_buffer(gpu.probes_buf, 0, cast_slice(&gpu_probes));
+                    });
+                }
+                if gpu.uploaded_probes != gpu.gpu_probes_scratch {
+                    if !gpu.gpu_probes_scratch.is_empty() {
+                        rhi.write_buffer(
+                            gpu.probes_buf,
+                            0,
+                            cast_slice(&gpu.gpu_probes_scratch),
+                        );
+                    }
+                    gpu.uploaded_probes.clear();
+                    gpu.uploaded_probes.extend_from_slice(&gpu.gpu_probes_scratch);
                 }
 
                 gpu.shadow_pass.update_cascades(

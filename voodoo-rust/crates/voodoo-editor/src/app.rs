@@ -3,14 +3,16 @@ use crate::egui_rhi::EguiRhiRenderer;
 use crate::input::{CameraControlMode, FpsControllerState, KeyboardState};
 use crate::project::{
     ProjectState, SavedEntity, SavedMaterial, SavedPhysics, SavedPrimitiveKind, SavedProjectFile,
-    SavedRenderSettings,
+    SavedRenderSettings, SubScriptData,
 };
 use crate::ui::assets_panel::{AssetsPanelAction, AssetsPanelState};
 use crate::ui::gizmo::{GizmoMode, GizmoState};
 use crate::ui::hierarchy::{HierarchyUiState, PendingSpawnKind};
 use crate::ui::node_canvas::{GraphEditorTab, NodeCanvasState};
+use crate::ui::subscript_window::SubScriptWindowState;
 use crate::ui::viewport::draw_render_debugger;
 use glam::{EulerRot, Mat4, Quat, Vec3};
+use voodoo_graph::compile_visual_script;
 use voodoo_core::{
     Aabb, EntityId, KinematicCollider, KinematicRole, LightData, LightId, LightKind, MeshId, ProbeId,
     ProjectionMode, ReflectionProbeData, Scene, Transform, VertexAnimMode, WaterPlaneData,
@@ -1769,6 +1771,12 @@ pub struct VoodooEditorApp {
     pub pending_new_project: bool,
     pub pending_save_project: bool,
     pub pending_load_path: Option<String>,
+    pub subscript_window: SubScriptWindowState,
+    pub entity_sub_scripts: HashMap<EntityId, SubScriptData>,
+    pub entity_compiled_sub_scripts: HashMap<EntityId, voodoo_graph::CompiledProgram>,
+    pub entity_sub_script_vms: HashMap<EntityId, ScriptVm>,
+    sub_scripts_dispatched_loaded: std::collections::HashSet<EntityId>,
+    sub_script_id_scratch: Vec<EntityId>,
     pub tick_hook: Option<AppTickHook>,
     pub gpu_tick_hook: Option<AppGpuTickHook>,
     pub hud_hook: Option<AppHudHook>,
@@ -1790,7 +1798,6 @@ impl VoodooEditorApp {
         if !self.node_canvas.script_running {
             return;
         }
-        let program = self.node_canvas.compiled_script.clone();
         let mut host = AppScriptHost {
             scene: &mut self.scene,
             physics: &mut self.physics,
@@ -1809,7 +1816,8 @@ impl VoodooEditorApp {
             pointer_is_enter: is_enter,
             dt,
         };
-        self.script_vm.execute(&program, event, &mut host);
+        self.script_vm
+            .execute(&self.node_canvas.compiled_script, event, &mut host);
     }
 
     fn start_platform_package_build(&mut self, target: PackageTarget) {
@@ -2030,6 +2038,12 @@ impl VoodooEditorApp {
             pending_new_project: false,
             pending_save_project: false,
             pending_load_path: None,
+            subscript_window: SubScriptWindowState::default(),
+            entity_sub_scripts: HashMap::new(),
+            entity_compiled_sub_scripts: HashMap::new(),
+            entity_sub_script_vms: HashMap::new(),
+            sub_scripts_dispatched_loaded: std::collections::HashSet::new(),
+            sub_script_id_scratch: Vec::with_capacity(16),
             tick_hook: None,
             gpu_tick_hook: None,
             hud_hook: None,
@@ -2226,7 +2240,23 @@ impl VoodooEditorApp {
         dt: f32,
         raw_input: egui::RawInput,
     ) {
-        let pointer_events = raw_input.events.clone();
+        let mut primary_clicked = false;
+        for event in &raw_input.events {
+            match event {
+                egui::Event::PointerMoved(pos) => self.pointer_pos = Some(*pos),
+                egui::Event::PointerGone => self.pointer_pos = None,
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    ..
+                } => {
+                    self.pointer_pos = Some(*pos);
+                    primary_clicked = true;
+                }
+                _ => {}
+            }
+        }
         self.poll_platform_package_build();
         self.poll_dedicated_server();
         if let Some(mut hook) = self.tick_hook.take() {
@@ -2432,6 +2462,36 @@ impl VoodooEditorApp {
                     &mut host,
                 );
             }
+
+            // Execute sub-scripts attached to entities without cloning CompiledProgram per frame
+            self.sub_script_id_scratch.clear();
+            for &eid in self.entity_compiled_sub_scripts.keys() {
+                if host.scene.entities.contains_key(eid) {
+                    self.sub_script_id_scratch.push(eid);
+                }
+            }
+            for i in 0..self.sub_script_id_scratch.len() {
+                let eid = self.sub_script_id_scratch[i];
+                let Some(prog) = self.entity_compiled_sub_scripts.get(&eid) else {
+                    continue;
+                };
+                let vm = self
+                    .entity_sub_script_vms
+                    .entry(eid)
+                    .or_insert_with(ScriptVm::new);
+                if !self.sub_scripts_dispatched_loaded.contains(&eid) {
+                    vm.execute(prog, EventKind::LoadedInScene, &mut host);
+                    vm.execute(prog, EventKind::OnStart, &mut host);
+                    self.sub_scripts_dispatched_loaded.insert(eid);
+                }
+                vm.execute(prog, EventKind::OnTick, &mut host);
+                if !collisions.is_empty() {
+                    vm.execute(prog, EventKind::OnCollision, &mut host);
+                }
+                if !incoming_net.is_empty() {
+                    vm.execute(prog, EventKind::OnNetEvent, &mut host);
+                }
+            }
         }
         self.scene.update_transforms(dt);
 
@@ -2498,9 +2558,21 @@ impl VoodooEditorApp {
             }
             CameraControlMode::ThirdPerson => {
                 self.scene.camera.projection = ProjectionMode::Perspective;
-                let target = self.hierarchy.selected_entity
-                    .and_then(|eid| self.scene.transforms.world(eid).map(|m| m.transform_point3(Vec3::ZERO)))
-                    .unwrap_or(self.camera_target) + Vec3::Y * 1.35;
+                let controller_eid = self
+                    .entity_sub_scripts
+                    .iter()
+                    .find(|(_, ss)| ss.is_controller)
+                    .map(|(eid, _)| *eid)
+                    .or(self.hierarchy.selected_entity);
+                let target = controller_eid
+                    .and_then(|eid| {
+                        self.scene
+                            .transforms
+                            .world(eid)
+                            .map(|m| m.transform_point3(Vec3::ZERO))
+                    })
+                    .unwrap_or(self.camera_target)
+                    + Vec3::Y * 1.35;
                 self.camera_target = target;
                 let dir = Vec3::new(self.camera_pitch.cos() * self.camera_yaw.sin(), self.camera_pitch.sin(),
                     self.camera_pitch.cos() * self.camera_yaw.cos()).normalize();
@@ -2673,6 +2745,31 @@ impl VoodooEditorApp {
                                     ui.close_menu();
                                 }
                             }
+                            ui.separator();
+                            let ctrl_entry = self
+                                .entity_sub_scripts
+                                .iter()
+                                .find(|(_, ss)| ss.is_controller)
+                                .map(|(eid, ss)| (*eid, ss.clone()));
+                            if let Some((ctrl_eid, ctrl_ss)) = ctrl_entry {
+                                let c_name = self
+                                    .scene
+                                    .entities
+                                    .get(ctrl_eid)
+                                    .map(|m| m.name.clone())
+                                    .unwrap_or_else(|| "Controller".into());
+                                ui.colored_label(
+                                    egui::Color32::from_rgb(80, 220, 120),
+                                    format!("🎮 Controller: {c_name}"),
+                                );
+                                if ui.button("Open Controller Sub-Script").clicked() {
+                                    self.subscript_window.open_for_entity(ctrl_eid, &ctrl_ss);
+                                    ui.close_menu();
+                                }
+                            } else {
+                                ui.label("No entity marked as Controller.");
+                                ui.small("Select an entity & click 'Create My Own Sub-Script' -> 'Mark as Controller'.");
+                            }
                         });
                     });
 
@@ -2698,6 +2795,11 @@ impl VoodooEditorApp {
 
                     ui.menu_button("View", |ui| {
                         ui.checkbox(&mut self.show_panels, "Master Editor Panels");
+                        ui.separator();
+                        ui.checkbox(
+                            &mut self.subscript_window.is_open,
+                            "Isolated Sub-Script Window",
+                        );
                         ui.separator();
                         if ui
                             .checkbox(&mut self.show_hierarchy, "Scene Hierarchy")
@@ -2823,6 +2925,7 @@ impl VoodooEditorApp {
                                 &mut self.scene,
                                 &mut self.physics,
                                 &mut self.net,
+                                &self.entity_sub_scripts,
                             );
                         });
                 }
@@ -3154,6 +3257,13 @@ impl VoodooEditorApp {
                 self.show_about_popup = open && !close_clicked;
             }
 
+            self.subscript_window.draw(
+                ctx,
+                &mut self.scene,
+                &mut self.entity_sub_scripts,
+                &self.assets,
+            );
+
             let viewport_rect = ctx.available_rect();
             let screen_rect = ctx.screen_rect();
             viewport_rect_out = Some(viewport_rect);
@@ -3221,23 +3331,6 @@ impl VoodooEditorApp {
             self.scene.update_transforms(0.0);
             self.node_canvas.script_status = "VM stopped — runtime objects removed".into();
         }
-        let mut primary_clicked = false;
-        for event in pointer_events {
-            match event {
-                egui::Event::PointerMoved(pos) => self.pointer_pos = Some(pos),
-                egui::Event::PointerGone => self.pointer_pos = None,
-                egui::Event::PointerButton {
-                    pos,
-                    button: egui::PointerButton::Primary,
-                    pressed: true,
-                    ..
-                } => {
-                    self.pointer_pos = Some(pos);
-                    primary_clicked = true;
-                }
-                _ => {}
-            }
-        }
 
         let fallback_rect = self.egui_ctx.screen_rect();
         let viewport_rect = viewport_rect_out.unwrap_or(fallback_rect);
@@ -3288,6 +3381,182 @@ impl VoodooEditorApp {
             self.spawn_editor_primitive(rhi, kind);
             self.project.dirty = true;
             self.has_uncommitted_edit = true;
+        }
+
+        if let Some(eid) = self.hierarchy.pending_create_subscript.take() {
+            let root_name = self
+                .scene
+                .entities
+                .get(eid)
+                .map(|m| m.name.clone())
+                .unwrap_or_else(|| "Object".into());
+            let ss = SubScriptData::new(&root_name, false);
+            if let Ok(prog) = compile_visual_script(&ss.graph) {
+                self.entity_compiled_sub_scripts.insert(eid, prog);
+                self.entity_sub_script_vms.insert(eid, ScriptVm::new());
+            }
+            self.entity_sub_scripts.insert(eid, ss.clone());
+            self.subscript_window.open_for_entity(eid, &ss);
+            self.project.dirty = true;
+            self.has_uncommitted_edit = true;
+        }
+
+        if let Some(eid) = self.hierarchy.pending_open_subscript.take() {
+            if let Some(ss) = self.entity_sub_scripts.get(&eid).cloned() {
+                self.subscript_window.open_for_entity(eid, &ss);
+            }
+        }
+
+        if let Some(kind) = self.subscript_window.pending_add_child.take() {
+            if let Some(root_eid) = self.subscript_window.active_root_entity {
+                let root_name = self
+                    .scene
+                    .entities
+                    .get(root_eid)
+                    .map(|m| m.name.clone())
+                    .unwrap_or_else(|| "Root".into());
+                let child_count = self.scene.children_of(root_eid).len() + 1;
+                let offset = Vec3::new((child_count as f32 * 1.5) - 1.5, 1.25, 0.0);
+                let tr = Transform::from_position(offset);
+
+                match kind {
+                    PendingSpawnKind::Cube => {
+                        let name = format!("{root_name}_ChildCube_{child_count}");
+                        let eid = self.scene.spawn_entity(&name, tr, Some(root_eid));
+                        self.entity_primitives.insert(eid, SavedPrimitiveKind::Box);
+                        let b = create_box(Vec3::splat(0.75));
+                        let mesh = self.renderer.geometry.push_geometry(&b);
+                        self.mesh_hull_points
+                            .insert(mesh, b.vertices.iter().map(|v| v.position).collect());
+                        self.mesh_buckets.insert(mesh, b.clone());
+                        let mat = self.renderer.push_material(
+                            rhi,
+                            &PbrMaterialAsset {
+                                name: format!("{name}_Mat"),
+                                base_color: [0.35, 0.75, 0.95, 1.0],
+                                metallic: 0.2,
+                                roughness: 0.4,
+                                emissive: [0.0; 3],
+                                ior: 1.5,
+                                transmission: 0.0,
+                            },
+                        );
+                        self.scene.attach_mesh(eid, mesh, mat, b.bounds);
+                        let desc = BodyDesc {
+                            shape: BodyShape::Box {
+                                half_extents: Vec3::splat(0.75),
+                            },
+                            motion: MotionType::Kinematic,
+                            mass: 2.0,
+                            restitution: 0.3,
+                        };
+                        self.physics.add_body(eid, tr, desc.clone());
+                        self.entity_physics_desc.insert(eid, desc);
+                        self.subscript_window.selected_child = Some(eid);
+                    }
+                    PendingSpawnKind::Sphere => {
+                        let name = format!("{root_name}_ChildSphere_{child_count}");
+                        let eid = self.scene.spawn_entity(&name, tr, Some(root_eid));
+                        self.entity_primitives
+                            .insert(eid, SavedPrimitiveKind::Sphere);
+                        let b = create_pbr_sphere(0.85, 24, 32);
+                        let mesh = self.renderer.geometry.push_geometry(&b);
+                        self.mesh_hull_points
+                            .insert(mesh, b.vertices.iter().map(|v| v.position).collect());
+                        self.mesh_buckets.insert(mesh, b.clone());
+                        let mat = self.renderer.push_material(
+                            rhi,
+                            &PbrMaterialAsset {
+                                name: format!("{name}_Mat"),
+                                base_color: [0.95, 0.45, 0.35, 1.0],
+                                metallic: 0.3,
+                                roughness: 0.3,
+                                emissive: [0.0; 3],
+                                ior: 1.5,
+                                transmission: 0.0,
+                            },
+                        );
+                        self.scene.attach_mesh(eid, mesh, mat, b.bounds);
+                        let desc = BodyDesc {
+                            shape: BodyShape::Sphere { radius: 0.85 },
+                            motion: MotionType::Kinematic,
+                            mass: 2.0,
+                            restitution: 0.4,
+                        };
+                        self.physics.add_body(eid, tr, desc.clone());
+                        self.entity_physics_desc.insert(eid, desc);
+                        self.subscript_window.selected_child = Some(eid);
+                    }
+                    PendingSpawnKind::PlanarWater => {
+                        let name = format!("{root_name}_ChildWater_{child_count}");
+                        let eid = self.scene.spawn_entity(&name, tr, Some(root_eid));
+                        self.entity_primitives
+                            .insert(eid, SavedPrimitiveKind::PlanarWater);
+                        self.subscript_window.selected_child = Some(eid);
+                    }
+                }
+                self.scene.transforms.propagate();
+                self.project.dirty = true;
+                self.has_uncommitted_edit = true;
+            }
+        }
+
+        if self.subscript_window.pending_add_child_light {
+            self.subscript_window.pending_add_child_light = false;
+            if let Some(root_eid) = self.subscript_window.active_root_entity {
+                let root_name = self
+                    .scene
+                    .entities
+                    .get(root_eid)
+                    .map(|m| m.name.clone())
+                    .unwrap_or_else(|| "Root".into());
+                let child_count = self.scene.children_of(root_eid).len() + 1;
+                let light = LightData {
+                    kind: LightKind::Point,
+                    position: Vec3::new(0.0, 2.5, 0.0),
+                    color: Vec3::new(1.0, 0.85, 0.5),
+                    intensity: 7.5,
+                    range: 22.0,
+                    casts_shadows: false,
+                    ..Default::default()
+                };
+                let eid = self
+                    .scene
+                    .spawn_light(format!("{root_name}_ChildLight_{child_count}"), light);
+                self.scene.set_parent(eid, Some(root_eid));
+                self.scene
+                    .transforms
+                    .set_local(eid, Transform::from_position(Vec3::new(0.0, 2.5, 0.0)));
+                self.entity_primitives
+                    .insert(eid, SavedPrimitiveKind::Light);
+                self.subscript_window.selected_child = Some(eid);
+                self.scene.transforms.propagate();
+                self.project.dirty = true;
+                self.has_uncommitted_edit = true;
+            }
+        }
+
+        if let Some(child_eid) = self.subscript_window.pending_delete_child.take() {
+            self.physics.remove_entity(child_eid);
+            self.entity_physics_desc.remove(&child_eid);
+            self.entity_primitives.remove(&child_eid);
+            self.scene.despawn_entity(child_eid);
+            self.subscript_window.selected_child = self.subscript_window.active_root_entity;
+            self.project.dirty = true;
+            self.has_uncommitted_edit = true;
+        }
+
+        if self.subscript_window.pending_close {
+            self.subscript_window.pending_close = false;
+            self.subscript_window.is_open = false;
+            if let Some(root_eid) = self.subscript_window.active_root_entity.take() {
+                if let Some(ss) = self.entity_sub_scripts.get_mut(&root_eid) {
+                    ss.graph = self.subscript_window.node_canvas.script_graph.clone();
+                    if let Ok(prog) = compile_visual_script(&ss.graph) {
+                        self.entity_compiled_sub_scripts.insert(root_eid, prog);
+                    }
+                }
+            }
         }
 
         match std::mem::replace(&mut self.pending_asset_action, AssetsPanelAction::None) {
@@ -3751,6 +4020,11 @@ impl VoodooEditorApp {
                     restitution: desc.restitution,
                 }
             });
+            let parent_name = self
+                .scene
+                .parent(eid)
+                .and_then(|pid| self.scene.entities.get(pid).map(|m| m.name.clone()));
+            let sub_script = self.entity_sub_scripts.get(&eid).cloned();
             saved_entities.push(SavedEntity {
                 name: meta.name.clone(),
                 active: meta.active,
@@ -3762,6 +4036,8 @@ impl VoodooEditorApp {
                 physics,
                 vertex_anim: inst_opt.map(|i| i.vertex_anim),
                 sprite: inst_opt.map(|i| i.sprite),
+                parent_name,
+                sub_script,
             });
         }
 
@@ -3835,6 +4111,10 @@ impl VoodooEditorApp {
         self.imported_animations.clear();
         self.entity_primitives.clear();
         self.entity_physics_desc.clear();
+        self.entity_sub_scripts.clear();
+        self.entity_compiled_sub_scripts.clear();
+        self.entity_sub_script_vms.clear();
+        self.sub_scripts_dispatched_loaded.clear();
 
         for (idx, l) in doc.lights.iter().enumerate() {
             let eid = self.scene.spawn_light(format!("Light_{idx}"), *l);
@@ -3848,6 +4128,7 @@ impl VoodooEditorApp {
             self.scene.probes.insert(ReflectionProbeData::default());
         }
 
+        let mut name_to_eid = HashMap::new();
         let mut first_entity = None;
         for se in &doc.entities {
             if se.primitive == SavedPrimitiveKind::PlanarWater {
@@ -3862,6 +4143,14 @@ impl VoodooEditorApp {
                 self.scene.transforms.set_local(eid, se.transform);
                 self.entity_primitives
                     .insert(eid, SavedPrimitiveKind::PlanarWater);
+                name_to_eid.insert(se.name.clone(), eid);
+                if let Some(ss) = &se.sub_script {
+                    self.entity_sub_scripts.insert(eid, ss.clone());
+                    if let Ok(prog) = compile_visual_script(&ss.graph) {
+                        self.entity_compiled_sub_scripts.insert(eid, prog);
+                        self.entity_sub_script_vms.insert(eid, ScriptVm::new());
+                    }
+                }
                 if first_entity.is_none() {
                     first_entity = Some(eid);
                 }
@@ -3876,6 +4165,14 @@ impl VoodooEditorApp {
                 self.scene.transforms.set_local(eid, se.transform);
                 self.entity_primitives
                     .insert(eid, SavedPrimitiveKind::Light);
+                name_to_eid.insert(se.name.clone(), eid);
+                if let Some(ss) = &se.sub_script {
+                    self.entity_sub_scripts.insert(eid, ss.clone());
+                    if let Ok(prog) = compile_visual_script(&ss.graph) {
+                        self.entity_compiled_sub_scripts.insert(eid, prog);
+                        self.entity_sub_script_vms.insert(eid, ScriptVm::new());
+                    }
+                }
                 if first_entity.is_none() {
                     first_entity = Some(eid);
                 }
@@ -3890,6 +4187,14 @@ impl VoodooEditorApp {
                 first_entity = Some(eid);
             }
             self.entity_primitives.insert(eid, se.primitive);
+            name_to_eid.insert(se.name.clone(), eid);
+            if let Some(ss) = &se.sub_script {
+                self.entity_sub_scripts.insert(eid, ss.clone());
+                if let Ok(prog) = compile_visual_script(&ss.graph) {
+                    self.entity_compiled_sub_scripts.insert(eid, prog);
+                    self.entity_sub_script_vms.insert(eid, ScriptVm::new());
+                }
+            }
 
             let geom = match se.primitive {
                 SavedPrimitiveKind::Sphere => Some(create_pbr_sphere(1.25, 32, 48)),
@@ -3956,6 +4261,18 @@ impl VoodooEditorApp {
                 self.entity_physics_desc.insert(eid, desc);
             }
         }
+
+        // Link parent-child entity hierarchy from parent_name
+        for se in &doc.entities {
+            if let Some(ref pname) = se.parent_name {
+                if let (Some(&child_eid), Some(&parent_eid)) =
+                    (name_to_eid.get(&se.name), name_to_eid.get(pname))
+                {
+                    self.scene.set_parent(child_eid, Some(parent_eid));
+                }
+            }
+        }
+        self.scene.transforms.propagate();
 
         self.camera_mode = match doc.camera_mode {
             1 => CameraControlMode::FirstPerson,

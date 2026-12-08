@@ -28,7 +28,7 @@ pub struct GpuInstance {
     pub _pad: u32,
 }
 
-#[derive(Debug, Clone, Copy, Pod, Zeroable, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable, Default)]
 #[repr(C)]
 pub struct GpuLodDesc {
     pub first_index: u32,
@@ -37,7 +37,7 @@ pub struct GpuLodDesc {
     pub min_screen_radius: f32,
 }
 
-#[derive(Debug, Clone, Copy, Pod, Zeroable, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable, Default)]
 #[repr(C)]
 pub struct GpuMeshDesc {
     pub lods: [GpuLodDesc; 4],
@@ -47,7 +47,7 @@ pub struct GpuMeshDesc {
     pub _pad1: u32,
 }
 
-#[derive(Debug, Clone, Copy, Pod, Zeroable)]
+#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
 #[repr(C)]
 pub struct GpuMaterial {
     pub base_color: [f32; 4],
@@ -55,7 +55,7 @@ pub struct GpuMaterial {
     pub metallic_roughness_trans_pad: [f32; 4],
 }
 
-#[derive(Debug, Clone, Copy, Pod, Zeroable)]
+#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
 #[repr(C)]
 pub struct GpuLight {
     pub position_range: [f32; 4],
@@ -64,7 +64,7 @@ pub struct GpuLight {
     pub cone_shadow: [f32; 4],
 }
 
-#[derive(Debug, Clone, Copy, Pod, Zeroable)]
+#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
 #[repr(C)]
 pub struct GpuProbe {
     pub position_intensity: [f32; 4],

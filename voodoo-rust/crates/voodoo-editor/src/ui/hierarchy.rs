@@ -24,6 +24,8 @@ pub struct HierarchyUiState {
     pub pending_terrain_spawn: Option<BlockingVolumesDocument>,
     pub pending_terrain_export: bool,
     pub pending_spawn_object: Option<PendingSpawnKind>,
+    pub pending_create_subscript: Option<EntityId>,
+    pub pending_open_subscript: Option<EntityId>,
     pub scene_modified: bool,
 }
 
@@ -40,6 +42,8 @@ impl Default for HierarchyUiState {
             pending_terrain_spawn: None,
             pending_terrain_export: false,
             pending_spawn_object: None,
+            pending_create_subscript: None,
+            pending_open_subscript: None,
             scene_modified: false,
         }
     }
@@ -52,6 +56,7 @@ impl HierarchyUiState {
         scene: &mut Scene,
         physics: &mut PhysicsWorld,
         net: &mut NetworkSession,
+        sub_scripts: &std::collections::HashMap<EntityId, crate::project::SubScriptData>,
     ) {
         ui.heading("Scene Hierarchy (Flat SoA)");
         ui.label(format!(
@@ -90,17 +95,23 @@ impl HierarchyUiState {
         ui.separator();
 
         egui::ScrollArea::vertical().max_height(145.0).show(ui, |ui| {
-            let ids: Vec<(EntityId, String, bool)> = scene
+            let ids: Vec<(EntityId, String, bool, Option<EntityId>)> = scene
                 .entities
                 .iter()
-                .map(|(id, m)| (id, m.name.clone(), m.active))
+                .map(|(id, m)| (id, m.name.clone(), m.active, scene.parent(id)))
                 .collect();
-            for (id, name, active) in ids {
+            for (id, name, active, parent) in ids {
                 let selected = self.selected_entity == Some(id);
+                let tag = match sub_scripts.get(&id) {
+                    Some(ss) if ss.is_controller => " [🎮 Ctrl]",
+                    Some(_) => " [📜 Sub]",
+                    None => "",
+                };
+                let indent = if parent.is_some() { "  ↳ " } else { "" };
                 let label = if active {
-                    name
+                    format!("{indent}{name}{tag}")
                 } else {
-                    format!("{name} (inactive)")
+                    format!("{indent}{name} (inactive){tag}")
                 };
                 if ui.selectable_label(selected, label).clicked() {
                     self.selected_entity = Some(id);
@@ -124,6 +135,24 @@ impl HierarchyUiState {
                     }
                     if ui.small_button("Delete").clicked() {
                         delete_selected = true;
+                    }
+                });
+
+                // Create My Own Sub-Script / Open Sub-Script action
+                ui.horizontal_wrapped(|ui| {
+                    if let Some(ss) = sub_scripts.get(&eid) {
+                        let btn_label = if ss.is_controller {
+                            "🎮 Open Controller Sub-Script"
+                        } else {
+                            "📜 Open Sub-Script"
+                        };
+                        if ui.button(btn_label).clicked() {
+                            self.pending_open_subscript = Some(eid);
+                        }
+                    } else {
+                        if ui.button("➕ Create My Own Sub-Script").clicked() {
+                            self.pending_create_subscript = Some(eid);
+                        }
                     }
                 });
             }

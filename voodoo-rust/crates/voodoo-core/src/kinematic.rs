@@ -107,6 +107,7 @@ pub struct KinematicCustomSystem {
     pub floor_y: Option<f32>,
     /// Enables cheap automatic stair/curb step-up up to `collider.step_height`.
     pub step_up_enabled: bool,
+    blockers_scratch: Vec<(KinematicId, Aabb)>,
 }
 
 impl Default for KinematicCustomSystem {
@@ -125,6 +126,7 @@ impl KinematicCustomSystem {
             bodies: SlotMap::with_key(),
             floor_y: Some(0.0),
             step_up_enabled: true,
+            blockers_scratch: Vec::with_capacity(64),
         }
     }
 
@@ -263,39 +265,38 @@ impl KinematicCustomSystem {
         mover_id: KinematicId,
         displacement: Vec3,
     ) -> MoveAndSlideResult {
-        let Some(mover) = self.bodies.get(mover_id).cloned() else {
+        let Some(mover_ref) = self.bodies.get(mover_id) else {
             return MoveAndSlideResult::default();
         };
-        if !mover.enabled {
+        if !mover_ref.enabled {
             return MoveAndSlideResult {
-                new_center: mover.center,
+                new_center: mover_ref.center,
                 ..Default::default()
             };
         }
 
-        let start_center = mover.center;
-        let half = mover.half_extents;
+        let start_center = mover_ref.center;
+        let half = mover_ref.half_extents;
+        let mover_step_height = mover_ref.step_height;
+        let mover_mask = mover_ref.mask;
         let step_limit = if self.step_up_enabled {
-            mover.step_height.max(0.0)
+            mover_step_height.max(0.0)
         } else {
             0.0
         };
 
-        // Snapshot blockers once for cheap linear sweep
-        let blockers: Vec<(KinematicId, Aabb)> = self
-            .bodies
-            .iter()
-            .filter_map(|(id, other)| {
-                if id != mover_id
-                    && other.role == KinematicRole::StaticBlocker
-                    && mover.can_collide_with(other)
-                {
-                    Some((id, other.aabb()))
-                } else {
-                    None
-                }
-            })
-            .collect();
+        // Snapshot blockers once into reusable scratch buffer for zero-alloc linear sweep
+        self.blockers_scratch.clear();
+        for (id, other) in &self.bodies {
+            if id != mover_id
+                && other.role == KinematicRole::StaticBlocker
+                && other.enabled
+                && (mover_mask & other.layer) != 0
+            {
+                self.blockers_scratch.push((id, other.aabb()));
+            }
+        }
+        let blockers = &self.blockers_scratch;
 
         let mut pos = start_center;
         let mut hit_wall = false;
@@ -308,7 +309,7 @@ impl KinematicCustomSystem {
         // 1. Resolve X axis
         pos.x += displacement.x;
         let mut cur_box = Aabb::from_center_half_extents(pos, half);
-        for &(bid, b_box) in &blockers {
+        for &(bid, b_box) in blockers {
             if cur_box.intersects(b_box) {
                 // Cheap arcade step-up check when ledge top is within step_limit
                 let ledge_rise = b_box.max.y - (pos.y - half.y);
@@ -346,7 +347,7 @@ impl KinematicCustomSystem {
         // 2. Resolve Z axis
         pos.z += displacement.z;
         cur_box = Aabb::from_center_half_extents(pos, half);
-        for &(bid, b_box) in &blockers {
+        for &(bid, b_box) in blockers {
             if cur_box.intersects(b_box) {
                 let ledge_rise = b_box.max.y - (pos.y - half.y);
                 if step_limit > 0.0 && ledge_rise > 0.0 && ledge_rise <= step_limit {
@@ -383,7 +384,7 @@ impl KinematicCustomSystem {
         // 3. Resolve Y axis (floor & ceiling)
         pos.y += displacement.y;
         cur_box = Aabb::from_center_half_extents(pos, half);
-        for &(bid, b_box) in &blockers {
+        for &(bid, b_box) in blockers {
             if cur_box.intersects(b_box) {
                 if displacement.y <= 0.0 {
                     pos.y = b_box.max.y + half.y + eps;
@@ -429,7 +430,8 @@ impl KinematicCustomSystem {
             .filter_map(|(id, other)| {
                 if id != mover_id
                     && other.role == KinematicRole::TriggerZone
-                    && mover.can_collide_with(other)
+                    && other.enabled
+                    && (mover_mask & other.layer) != 0
                     && final_box.intersects(other.aabb())
                 {
                     Some(id)

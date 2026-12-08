@@ -36,6 +36,12 @@ impl Default for CompatDrawUniforms {
     }
 }
 
+struct CompatDrawCmd {
+    first_index: u32,
+    index_count: u32,
+    base_vertex: i32,
+}
+
 pub struct CompatForwardPass {
     bgl: BindGroupLayoutHandle,
     pipeline: RenderPipelineHandle,
@@ -44,6 +50,8 @@ pub struct CompatForwardPass {
     sampler: SamplerHandle,
     bound_atlas: Option<TextureViewHandle>,
     slot_bgs: Vec<BindGroupHandle>,
+    draw_uniforms_scratch: Vec<CompatDrawUniforms>,
+    cmds_scratch: Vec<CompatDrawCmd>,
 }
 
 impl CompatForwardPass {
@@ -166,6 +174,8 @@ impl CompatForwardPass {
             sampler,
             bound_atlas: None,
             slot_bgs: Vec::new(),
+            draw_uniforms_scratch: Vec::with_capacity(64),
+            cmds_scratch: Vec::with_capacity(64),
         }
     }
 
@@ -271,17 +281,11 @@ impl CompatForwardPass {
         };
         rhi.write_buffer(self.frame_buf, 0, bytes_of(&frame_u));
 
-        struct DrawCmd {
-            first_index: u32,
-            index_count: u32,
-            base_vertex: i32,
-        }
-
-        let mut draw_uniforms: Vec<CompatDrawUniforms> = Vec::new();
-        let mut cmds: Vec<DrawCmd> = Vec::new();
+        self.draw_uniforms_scratch.clear();
+        self.cmds_scratch.clear();
 
         for inst in &scene.instances {
-            if !inst.visible || cmds.len() >= COMPAT_MAX_DRAWS {
+            if !inst.visible || self.cmds_scratch.len() >= COMPAT_MAX_DRAWS {
                 continue;
             }
             let Some(lod0) = geometry.lod0_of(inst.mesh) else {
@@ -294,12 +298,9 @@ impl CompatForwardPass {
             let mut world = scene.transforms.world(inst.entity).unwrap_or(Mat4::IDENTITY);
             if inst.sprite.enabled && inst.sprite.billboard_y {
                 let (s, _, t) = world.to_scale_rotation_translation();
-                let to_cam = glam::Vec3::new(
-                    scene.camera.position.x - t.x,
-                    0.0,
-                    scene.camera.position.z - t.z,
-                );
-                let yaw = to_cam.x.atan2(to_cam.z);
+                let dx = scene.camera.position.x - t.x;
+                let dz = scene.camera.position.z - t.z;
+                let yaw = dx.atan2(dz);
                 world = Mat4::from_scale_rotation_translation(
                     s,
                     glam::Quat::from_rotation_y(yaw),
@@ -335,7 +336,7 @@ impl CompatForwardPass {
                     metallic_roughness_trans_pad: [0.15, 0.35, 0.0, 0.0],
                 });
 
-            draw_uniforms.push(CompatDrawUniforms {
+            self.draw_uniforms_scratch.push(CompatDrawUniforms {
                 model: world.to_cols_array_2d(),
                 base_color: mat.base_color,
                 emissive_metallic_pad: [
@@ -359,17 +360,18 @@ impl CompatForwardPass {
                 sprite_uv_rect: inst.sprite.uv_rect(scene.time_sec),
                 _align_pad: [[0.0; 4]; 7],
             });
-            cmds.push(DrawCmd {
+            self.cmds_scratch.push(CompatDrawCmd {
                 first_index: lod0.first_index,
                 index_count: lod0.index_count,
                 base_vertex: lod0.base_vertex,
             });
         }
 
-        if !draw_uniforms.is_empty() {
-            rhi.write_buffer(self.draws_buf, 0, cast_slice(&draw_uniforms));
+        if !self.draw_uniforms_scratch.is_empty() {
+            rhi.write_buffer(self.draws_buf, 0, cast_slice(&self.draw_uniforms_scratch));
         }
-        self.ensure_slot_bind_groups(rhi, sprite_atlas_view, cmds.len());
+        let cmd_count = self.cmds_scratch.len();
+        self.ensure_slot_bind_groups(rhi, sprite_atlas_view, cmd_count);
 
         let color_attachments = [ColorAttachment {
             view: surface_view,
@@ -386,15 +388,15 @@ impl CompatForwardPass {
             }),
         });
 
-        if !cmds.is_empty() {
+        if !self.cmds_scratch.is_empty() {
             rp.set_pipeline(self.pipeline);
             rp.set_vertex_buffer(0, geometry.vertex_buffer, 0);
             rp.set_index_buffer_u32(geometry.index_buffer, 0);
-            for (slot, cmd) in cmds.iter().enumerate() {
+            for (slot, cmd) in self.cmds_scratch.iter().enumerate() {
                 rp.set_bind_group(0, self.slot_bgs[slot]);
                 rp.draw_indexed(cmd.index_count, 1, cmd.first_index, cmd.base_vertex, 0);
             }
         }
-        cmds.len()
+        cmd_count
     }
 }

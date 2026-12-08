@@ -36,6 +36,46 @@ pub struct SavedPhysics {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SubScriptData {
+    pub id: String,
+    pub name: String,
+    pub is_controller: bool,
+    pub graph: NodeGraph<ScriptNodeKind>,
+}
+
+impl SubScriptData {
+    pub fn new(owner_name: &str, is_controller: bool) -> Self {
+        let ts = {
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis())
+                    .unwrap_or(0)
+            }
+            #[cfg(target_arch = "wasm32")]
+            {
+                0
+            }
+        };
+        let clean_owner = owner_name.to_lowercase().replace(' ', "_");
+        let id = format!("subscript_{clean_owner}_{ts}");
+        let name = if is_controller {
+            format!("{owner_name}_Controller")
+        } else {
+            format!("{owner_name}_SubScript")
+        };
+        let graph = voodoo_graph::create_subscript_graph(owner_name, is_controller);
+        Self {
+            id,
+            name,
+            is_controller,
+            graph,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SavedEntity {
     pub name: String,
     pub active: bool,
@@ -48,6 +88,10 @@ pub struct SavedEntity {
     pub physics: Option<SavedPhysics>,
     pub vertex_anim: Option<VertexAnimParams>,
     pub sprite: Option<SpriteSheetAnim>,
+    #[serde(default)]
+    pub parent_name: Option<String>,
+    #[serde(default)]
+    pub sub_script: Option<SubScriptData>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

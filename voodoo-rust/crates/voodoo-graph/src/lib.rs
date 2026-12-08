@@ -11,7 +11,8 @@ pub use node::{
 pub use script_bytecode::{CompiledProgram, EventKind, OpCode, Value};
 pub use script_compiler::{
     ScriptNodeCategory, ScriptNodeKind, add_script_node, compile_visual_script,
-    demo_visual_script, script_node_catalog, script_node_category, script_node_spec,
+    create_subscript_graph, demo_visual_script, script_node_catalog, script_node_category,
+    script_node_spec,
 };
 pub use script_vm::{EngineScriptHost, ScriptVm};
 pub use shader_graph::{

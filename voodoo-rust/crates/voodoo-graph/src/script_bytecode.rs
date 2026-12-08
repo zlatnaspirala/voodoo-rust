@@ -9,6 +9,7 @@ pub enum EventKind {
     OnNetEvent,
     OnRayHit,
     OnHover,
+    LoadedInScene,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -409,5 +410,6 @@ pub struct CompiledProgram {
     pub on_net_event: Vec<OpCode>,
     pub on_ray_hit: Vec<OpCode>,
     pub on_hover: Vec<OpCode>,
+    pub loaded_in_scene: Vec<OpCode>,
     pub register_count: usize,
 }

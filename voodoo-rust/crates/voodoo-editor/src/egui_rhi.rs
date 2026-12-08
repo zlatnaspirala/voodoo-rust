@@ -27,6 +27,13 @@ struct GpuTexEntry {
     pixels: Vec<u8>,
 }
 
+struct EguiDrawCmd {
+    bg: BindGroupHandle,
+    index_offset: u32,
+    index_count: u32,
+    base_vertex: i32,
+}
+
 pub struct EguiRhiRenderer {
     bgl: BindGroupLayoutHandle,
     pipeline: RenderPipelineHandle,
@@ -35,6 +42,12 @@ pub struct EguiRhiRenderer {
     textures: HashMap<TextureId, GpuTexEntry>,
     vb: BufferHandle,
     ib: BufferHandle,
+    vb_cap_bytes: u64,
+    ib_cap_bytes: u64,
+    verts_scratch: Vec<EguiVertex>,
+    indices_scratch: Vec<u32>,
+    cmds_scratch: Vec<EguiDrawCmd>,
+    tex_rgba_scratch: Vec<u8>,
 }
 
 impl EguiRhiRenderer {
@@ -117,10 +130,12 @@ impl EguiRhiRenderer {
             address_mode: AddressMode::ClampToEdge,
             compare: None,
         });
+        let vb_cap_bytes = 2 * 1024 * 1024;
+        let ib_cap_bytes = 1024 * 1024;
         let vb = rhi.create_buffer(
             &BufferDescriptor {
                 label: "EguiVB",
-                size: 2 * 1024 * 1024,
+                size: vb_cap_bytes,
                 usage: BufferUsage::VERTEX | BufferUsage::COPY_DST,
             },
             None,
@@ -128,7 +143,7 @@ impl EguiRhiRenderer {
         let ib = rhi.create_buffer(
             &BufferDescriptor {
                 label: "EguiIB",
-                size: 1024 * 1024,
+                size: ib_cap_bytes,
                 usage: BufferUsage::INDEX | BufferUsage::COPY_DST,
             },
             None,
@@ -142,18 +157,35 @@ impl EguiRhiRenderer {
             textures: HashMap::new(),
             vb,
             ib,
+            vb_cap_bytes,
+            ib_cap_bytes,
+            verts_scratch: Vec::with_capacity(4096),
+            indices_scratch: Vec::with_capacity(8192),
+            cmds_scratch: Vec::with_capacity(64),
+            tex_rgba_scratch: Vec::with_capacity(4096),
         }
     }
 
     pub fn update_textures(&mut self, rhi: &mut dyn RhiDevice, delta: &egui::TexturesDelta) {
         for (id, image_delta) in &delta.set {
-            let rgba: Vec<u8> = match &image_delta.image {
-                ImageData::Color(c) => c.pixels.iter().flat_map(|p| p.to_array()).collect(),
-                ImageData::Font(f) => f
-                    .srgba_pixels(None)
-                    .flat_map(|p| p.to_array())
-                    .collect(),
-            };
+            self.tex_rgba_scratch.clear();
+            match &image_delta.image {
+                ImageData::Color(c) => {
+                    let needed = c.pixels.len() * 4;
+                    let extra = needed.saturating_sub(self.tex_rgba_scratch.capacity());
+                    if extra > 0 {
+                        self.tex_rgba_scratch.reserve(extra);
+                    }
+                    for p in &c.pixels {
+                        self.tex_rgba_scratch.extend_from_slice(&p.to_array());
+                    }
+                }
+                ImageData::Font(f) => {
+                    for p in f.srgba_pixels(None) {
+                        self.tex_rgba_scratch.extend_from_slice(&p.to_array());
+                    }
+                }
+            }
             let [w, h] = image_delta.image.size();
             if image_delta.pos.is_none() {
                 if let Some(old) = self.textures.remove(id) {
@@ -171,7 +203,15 @@ impl EguiRhiRenderer {
                     usage: TextureUsage::SAMPLED | TextureUsage::COPY_DST,
                     dimension: TextureDimension::D2,
                 });
-                rhi.write_texture_2d(tex, 0, 0, w as u32, h as u32, (w * 4) as u32, &rgba);
+                rhi.write_texture_2d(
+                    tex,
+                    0,
+                    0,
+                    w as u32,
+                    h as u32,
+                    (w * 4) as u32,
+                    &self.tex_rgba_scratch,
+                );
                 let view = rhi.create_texture_view(&TextureViewDescriptor {
                     label: "EguiTexView",
                     texture: tex,
@@ -211,7 +251,7 @@ impl EguiRhiRenderer {
                         bg,
                         width: w as u32,
                         height: h as u32,
-                        pixels: rgba,
+                        pixels: self.tex_rgba_scratch.clone(),
                     },
                 );
             } else if let Some(entry) = self.textures.get_mut(id) {
@@ -222,6 +262,7 @@ impl EguiRhiRenderer {
                     let ph = h as u32;
                     if pw > 0 && ph > 0 {
                         let bpr = pw * 4;
+                        let rgba = &self.tex_rgba_scratch;
                         for row in 0..ph {
                             let dst_y = py + row;
                             if dst_y >= entry.height {
@@ -241,7 +282,7 @@ impl EguiRhiRenderer {
                                     .copy_from_slice(&rgba[src_start..src_start + byte_len]);
                             }
                         }
-                        if !rhi.write_texture_region_2d(entry.tex, px, py, pw, ph, bpr, &rgba) {
+                        if !rhi.write_texture_region_2d(entry.tex, px, py, pw, ph, bpr, rgba) {
                             rhi.write_texture_2d(
                                 entry.tex,
                                 0,
@@ -266,7 +307,7 @@ impl EguiRhiRenderer {
     }
 
     pub fn render(
-        &self,
+        &mut self,
         rhi: &mut dyn RhiDevice,
         encoder: &mut dyn RhiCommandEncoder,
         surface_view: TextureViewHandle,
@@ -284,35 +325,29 @@ impl EguiRhiRenderer {
             }),
         );
 
-        let mut all_verts: Vec<EguiVertex> = Vec::new();
-        let mut all_indices: Vec<u32> = Vec::new();
-        struct DrawCmd {
-            bg: BindGroupHandle,
-            index_offset: u32,
-            index_count: u32,
-            base_vertex: i32,
-        }
-        let mut cmds = Vec::new();
+        self.verts_scratch.clear();
+        self.indices_scratch.clear();
+        self.cmds_scratch.clear();
 
         for cp in primitives {
             if let Primitive::Mesh(mesh) = &cp.primitive {
                 if let Some(tex_entry) = self.textures.get(&mesh.texture_id) {
-                    let base_vertex = all_verts.len() as i32;
-                    let index_offset = all_indices.len() as u32;
+                    let base_vertex = self.verts_scratch.len() as i32;
+                    let index_offset = self.indices_scratch.len() as u32;
                     for v in &mesh.vertices {
                         let [r, g, b, a] = v.color.to_array();
                         let packed = (r as u32)
                             | ((g as u32) << 8)
                             | ((b as u32) << 16)
                             | ((a as u32) << 24);
-                        all_verts.push(EguiVertex {
+                        self.verts_scratch.push(EguiVertex {
                             pos: [v.pos.x, v.pos.y],
                             uv: [v.uv.x, v.uv.y],
                             color: packed,
                         });
                     }
-                    all_indices.extend_from_slice(&mesh.indices);
-                    cmds.push(DrawCmd {
+                    self.indices_scratch.extend_from_slice(&mesh.indices);
+                    self.cmds_scratch.push(EguiDrawCmd {
                         bg: tex_entry.bg,
                         index_offset,
                         index_count: mesh.indices.len() as u32,
@@ -322,11 +357,39 @@ impl EguiRhiRenderer {
             }
         }
 
-        if cmds.is_empty() {
+        if self.cmds_scratch.is_empty() {
             return;
         }
-        rhi.write_buffer(self.vb, 0, cast_slice(&all_verts));
-        rhi.write_buffer(self.ib, 0, cast_slice(&all_indices));
+
+        let vb_bytes = (self.verts_scratch.len() * std::mem::size_of::<EguiVertex>()) as u64;
+        if vb_bytes > self.vb_cap_bytes {
+            rhi.destroy_buffer(self.vb);
+            self.vb_cap_bytes = vb_bytes.next_power_of_two();
+            self.vb = rhi.create_buffer(
+                &BufferDescriptor {
+                    label: "EguiVB",
+                    size: self.vb_cap_bytes,
+                    usage: BufferUsage::VERTEX | BufferUsage::COPY_DST,
+                },
+                None,
+            );
+        }
+        let ib_bytes = (self.indices_scratch.len() * std::mem::size_of::<u32>()) as u64;
+        if ib_bytes > self.ib_cap_bytes {
+            rhi.destroy_buffer(self.ib);
+            self.ib_cap_bytes = ib_bytes.next_power_of_two();
+            self.ib = rhi.create_buffer(
+                &BufferDescriptor {
+                    label: "EguiIB",
+                    size: self.ib_cap_bytes,
+                    usage: BufferUsage::INDEX | BufferUsage::COPY_DST,
+                },
+                None,
+            );
+        }
+
+        rhi.write_buffer(self.vb, 0, cast_slice(&self.verts_scratch));
+        rhi.write_buffer(self.ib, 0, cast_slice(&self.indices_scratch));
 
         let color_attachments = [ColorAttachment {
             view: surface_view,
@@ -341,7 +404,7 @@ impl EguiRhiRenderer {
         rp.set_pipeline(self.pipeline);
         rp.set_vertex_buffer(0, self.vb, 0);
         rp.set_index_buffer_u32(self.ib, 0);
-        for cmd in cmds {
+        for cmd in &self.cmds_scratch {
             rp.set_bind_group(0, cmd.bg);
             rp.draw_indexed(cmd.index_count, 1, cmd.index_offset, cmd.base_vertex, 0);
         }

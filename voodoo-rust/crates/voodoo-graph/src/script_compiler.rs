@@ -318,6 +318,7 @@ pub fn script_node_catalog() -> &'static [ScriptNodeKind] {
         ScriptNodeKind::Event(EventKind::OnNetEvent),
         ScriptNodeKind::Event(EventKind::OnRayHit),
         ScriptNodeKind::Event(EventKind::OnHover),
+        ScriptNodeKind::Event(EventKind::LoadedInScene),
         ScriptNodeKind::ConstFloat,
         ScriptNodeKind::ConstVec3,
         ScriptNodeKind::ConstBool,
@@ -441,6 +442,11 @@ pub fn script_node_spec(kind: ScriptNodeKind) -> (&'static str, Vec<PinDef>, Vec
     match kind {
         ScriptNodeKind::Event(EventKind::OnStart) => (
             "Event: OnStart",
+            vec![],
+            vec![PinDef::output("exec", PinType::Exec)],
+        ),
+        ScriptNodeKind::Event(EventKind::LoadedInScene) => (
+            "Event: Loaded In Scene",
             vec![],
             vec![PinDef::output("exec", PinType::Exec)],
         ),
@@ -1501,6 +1507,36 @@ pub fn demo_visual_script() -> NodeGraph<ScriptNodeKind> {
     g
 }
 
+pub fn create_subscript_graph(owner_name: &str, is_controller: bool) -> NodeGraph<ScriptNodeKind> {
+    let mut g = NodeGraph::new();
+    let loaded = add_script_node(
+        &mut g,
+        ScriptNodeKind::Event(EventKind::LoadedInScene),
+        [40.0, 40.0],
+    );
+    let log_node = add_script_node(&mut g, ScriptNodeKind::PrintLog, [280.0, 40.0]);
+    if let Some(n) = g.node_mut(log_node) {
+        n.inputs[0].default_value = PinDefault::String(format!(
+            "{}{}: Loaded In Scene",
+            owner_name,
+            if is_controller { " [Controller]" } else { "" }
+        ));
+    }
+    let _ = g.connect(loaded, 0, log_node, 0);
+
+    let tick = add_script_node(
+        &mut g,
+        ScriptNodeKind::Event(EventKind::OnTick),
+        [40.0, 240.0],
+    );
+    let rot = add_script_node(&mut g, ScriptNodeKind::RotateEuler, [280.0, 240.0]);
+    if let Some(n) = g.node_mut(rot) {
+        n.inputs[2].default_value = PinDefault::Vec3([0.0, if is_controller { 0.5 } else { 1.0 }, 0.0]);
+    }
+    let _ = g.connect(tick, 0, rot, 0);
+    g
+}
+
 fn pin_default_to_value(def: &PinDefault) -> Value {
     match def {
         PinDefault::None => Value::Float(0.0),
@@ -2032,6 +2068,8 @@ pub fn compile_visual_script(
     let net_chain = collect_chain(EventKind::OnNetEvent, &mut resolve_action_input, &reg_map);
     let ray_hit_chain = collect_chain(EventKind::OnRayHit, &mut resolve_action_input, &reg_map);
     let hover_chain = collect_chain(EventKind::OnHover, &mut resolve_action_input, &reg_map);
+    let loaded_in_scene_chain =
+        collect_chain(EventKind::LoadedInScene, &mut resolve_action_input, &reg_map);
 
     let finalize_chain = |chain: Vec<OpCode>| -> Vec<OpCode> {
         if chain.is_empty() {
@@ -2052,6 +2090,7 @@ pub fn compile_visual_script(
         on_net_event: finalize_chain(net_chain),
         on_ray_hit: finalize_chain(ray_hit_chain),
         on_hover: finalize_chain(hover_chain),
+        loaded_in_scene: finalize_chain(loaded_in_scene_chain),
         register_count: (next_reg as usize).max(16),
     })
 }

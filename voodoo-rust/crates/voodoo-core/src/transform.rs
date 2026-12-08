@@ -52,8 +52,10 @@ pub struct TransformPool {
     parents: Vec<Option<EntityId>>,
     depths: Vec<u16>,
     depth_buckets: Vec<Vec<usize>>,
-    dirty_indices: Vec<usize>,
+    dirty_flags: Vec<u8>,
+    any_dirty: bool,
     all_dirty: bool,
+    had_dirty_last_frame: bool,
 }
 
 impl Default for TransformPool {
@@ -73,8 +75,10 @@ impl TransformPool {
             parents: Vec::new(),
             depths: Vec::new(),
             depth_buckets: Vec::new(),
-            dirty_indices: Vec::new(),
+            dirty_flags: Vec::new(),
+            any_dirty: false,
             all_dirty: false,
+            had_dirty_last_frame: false,
         }
     }
 
@@ -93,13 +97,14 @@ impl TransformPool {
         self.prev_worlds.push(initial);
         self.parents.push(parent);
         self.depths.push(depth);
+        self.dirty_flags.push(1);
 
         let d = depth as usize;
         if self.depth_buckets.len() <= d {
             self.depth_buckets.resize_with(d + 1, Vec::new);
         }
         self.depth_buckets[d].push(slot);
-        self.dirty_indices.push(slot);
+        self.any_dirty = true;
         self.all_dirty = true;
     }
 
@@ -116,6 +121,7 @@ impl TransformPool {
             self.prev_worlds.swap(slot, last);
             self.parents.swap(slot, last);
             self.depths.swap(slot, last);
+            self.dirty_flags.swap(slot, last);
             self.entity_to_slot.insert(moved_id, slot);
         }
         self.slots_to_entity.pop();
@@ -124,14 +130,17 @@ impl TransformPool {
         self.prev_worlds.pop();
         self.parents.pop();
         self.depths.pop();
+        self.dirty_flags.pop();
         self.rebuild_depth_buckets();
+        self.any_dirty = true;
         self.all_dirty = true;
     }
 
     pub fn set_local(&mut self, id: EntityId, transform: Transform) {
         if let Some(&slot) = self.entity_to_slot.get(id) {
             self.locals[slot] = transform;
-            self.dirty_indices.push(slot);
+            self.dirty_flags[slot] = 1;
+            self.any_dirty = true;
         }
     }
 
@@ -174,26 +183,81 @@ impl TransformPool {
         self.slots_to_entity.is_empty()
     }
 
+    #[inline]
+    pub fn parent(&self, id: EntityId) -> Option<EntityId> {
+        self.entity_to_slot.get(id).and_then(|&s| self.parents[s])
+    }
+
+    pub fn set_parent(&mut self, id: EntityId, parent: Option<EntityId>) {
+        if let Some(&slot) = self.entity_to_slot.get(id) {
+            if parent == Some(id) {
+                return;
+            }
+            self.parents[slot] = parent;
+            self.rebuild_depths();
+            self.rebuild_depth_buckets();
+            self.any_dirty = true;
+            self.all_dirty = true;
+        }
+    }
+
+    pub fn children(&self, id: EntityId) -> Vec<EntityId> {
+        self.slots_to_entity
+            .iter()
+            .copied()
+            .filter(|&child_id| self.parent(child_id) == Some(id))
+            .collect()
+    }
+
+    fn rebuild_depths(&mut self) {
+        let total = self.slots_to_entity.len();
+        for slot in 0..total {
+            let mut depth = 0_u16;
+            let mut curr = self.parents[slot];
+            let mut guard = 0;
+            while let Some(pid) = curr {
+                if guard > total {
+                    break;
+                }
+                guard += 1;
+                depth = depth.saturating_add(1);
+                curr = self.entity_to_slot.get(pid).and_then(|&ps| self.parents[ps]);
+            }
+            self.depths[slot] = depth;
+        }
+    }
+
     /// Snapshot current world matrices into `prev_worlds` for motion-vector generation,
-    /// then propagate local transforms top-down by depth level.
+    /// then propagate dirty transforms top-down by depth level.
     pub fn propagate(&mut self) {
-        self.prev_worlds.copy_from_slice(&self.worlds);
-        if self.dirty_indices.is_empty() && !self.all_dirty {
+        if !self.any_dirty && !self.all_dirty {
+            if self.had_dirty_last_frame {
+                self.prev_worlds.copy_from_slice(&self.worlds);
+                self.had_dirty_last_frame = false;
+            }
             return;
         }
+        self.prev_worlds.copy_from_slice(&self.worlds);
+        let force_all = self.all_dirty;
         for bucket in &self.depth_buckets {
             for &slot in bucket {
-                let local_mat = self.locals[slot].to_matrix();
-                self.worlds[slot] = match self.parents[slot]
-                    .and_then(|pid| self.entity_to_slot.get(pid).copied())
-                {
-                    Some(parent_slot) => self.worlds[parent_slot] * local_mat,
-                    None => local_mat,
-                };
+                let parent_slot = self.parents[slot]
+                    .and_then(|pid| self.entity_to_slot.get(pid).copied());
+                let parent_dirty = parent_slot.map_or(false, |ps| self.dirty_flags[ps] != 0);
+                if force_all || self.dirty_flags[slot] != 0 || parent_dirty {
+                    let local_mat = self.locals[slot].to_matrix();
+                    self.worlds[slot] = match parent_slot {
+                        Some(ps) => self.worlds[ps] * local_mat,
+                        None => local_mat,
+                    };
+                    self.dirty_flags[slot] = 1;
+                }
             }
         }
-        self.dirty_indices.clear();
+        self.dirty_flags.fill(0);
+        self.any_dirty = false;
         self.all_dirty = false;
+        self.had_dirty_last_frame = true;
     }
 
     fn rebuild_depth_buckets(&mut self) {

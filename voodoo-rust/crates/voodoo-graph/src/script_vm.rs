@@ -277,6 +277,7 @@ impl ScriptVm {
             EventKind::OnNetEvent => &program.on_net_event,
             EventKind::OnRayHit => &program.on_ray_hit,
             EventKind::OnHover => &program.on_hover,
+            EventKind::LoadedInScene => &program.loaded_in_scene,
         };
         if ops.is_empty() {
             return;

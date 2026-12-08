@@ -21,6 +21,8 @@ pub struct MegaGeometryPool {
     vertex_counts: Vec<usize>,
     meshlets: Vec<Meshlet64>,
     cpu_rest_cache: HashMap<u32, Vec<PackedVertex>>,
+    cpu_morph_scratch: Vec<PackedVertex>,
+    cpu_morph_cache: HashMap<u32, (i32, f32)>,
     dirty: bool,
 }
 
@@ -87,6 +89,8 @@ impl MegaGeometryPool {
             vertex_counts: Vec::new(),
             meshlets: Vec::new(),
             cpu_rest_cache: HashMap::new(),
+            cpu_morph_scratch: Vec::new(),
+            cpu_morph_cache: HashMap::new(),
             dirty: false,
         }
     }
@@ -155,6 +159,8 @@ impl MegaGeometryPool {
             return;
         }
         self.vertices[base..base + count].copy_from_slice(&new_vertices[..count]);
+        self.cpu_rest_cache.remove(&mesh.0);
+        self.cpu_morph_cache.remove(&mesh.0);
         let byte_offset = (base * std::mem::size_of::<PackedVertex>()) as u64;
         rhi.write_buffer(
             self.vertex_buffer,
@@ -183,35 +189,64 @@ impl MegaGeometryPool {
         {
             return;
         }
+        let w = weight.clamp(0.0, 1.0);
+        if let Some(&(cached_morph_base, cached_w)) = self.cpu_morph_cache.get(&mesh.0) {
+            if cached_morph_base == morph_base_vertex && (cached_w - w).abs() <= 1e-5 {
+                return;
+            }
+        }
         let rest = self
             .cpu_rest_cache
             .entry(mesh.0)
             .or_insert_with(|| self.vertices[base..base + count].to_vec());
-        let w = weight.clamp(0.0, 1.0);
-        let mut blended = Vec::with_capacity(count);
+        let byte_offset = (base * std::mem::size_of::<PackedVertex>()) as u64;
+        if w <= 1e-5 {
+            rhi.write_buffer(self.vertex_buffer, byte_offset, cast_slice(&rest[..count]));
+            self.cpu_morph_cache.insert(mesh.0, (morph_base_vertex, w));
+            return;
+        }
+        if w >= 1.0 - 1e-5 {
+            rhi.write_buffer(
+                self.vertex_buffer,
+                byte_offset,
+                cast_slice(&self.vertices[morph_base..morph_base + count]),
+            );
+            self.cpu_morph_cache.insert(mesh.0, (morph_base_vertex, w));
+            return;
+        }
+
+        let blended = &mut self.cpu_morph_scratch;
+        blended.clear();
+        let extra = count.saturating_sub(blended.capacity());
+        if extra > 0 {
+            blended.reserve(extra);
+        }
+        let morph_slice = &self.vertices[morph_base..morph_base + count];
         for i in 0..count {
             let a = rest[i];
-            let b = self.vertices[morph_base + i];
-            let p = [
-                a.position[0] + (b.position[0] - a.position[0]) * w,
-                a.position[1] + (b.position[1] - a.position[1]) * w,
-                a.position[2] + (b.position[2] - a.position[2]) * w,
-            ];
-            let n = glam::Vec3::new(
-                a.normal[0] + (b.normal[0] - a.normal[0]) * w,
-                a.normal[1] + (b.normal[1] - a.normal[1]) * w,
-                a.normal[2] + (b.normal[2] - a.normal[2]) * w,
-            )
-            .normalize_or_zero();
+            let b = morph_slice[i];
+            let nx = a.normal[0] + (b.normal[0] - a.normal[0]) * w;
+            let ny = a.normal[1] + (b.normal[1] - a.normal[1]) * w;
+            let nz = a.normal[2] + (b.normal[2] - a.normal[2]) * w;
+            let len_sq = nx * nx + ny * ny + nz * nz;
+            let inv_len = if len_sq > 1e-12 {
+                len_sq.sqrt().recip()
+            } else {
+                0.0
+            };
             blended.push(PackedVertex {
-                position: p,
-                normal: n.to_array(),
+                position: [
+                    a.position[0] + (b.position[0] - a.position[0]) * w,
+                    a.position[1] + (b.position[1] - a.position[1]) * w,
+                    a.position[2] + (b.position[2] - a.position[2]) * w,
+                ],
+                normal: [nx * inv_len, ny * inv_len, nz * inv_len],
                 tangent: a.tangent,
                 uv: a.uv,
             });
         }
-        let byte_offset = (base * std::mem::size_of::<PackedVertex>()) as u64;
-        rhi.write_buffer(self.vertex_buffer, byte_offset, cast_slice(&blended));
+        rhi.write_buffer(self.vertex_buffer, byte_offset, cast_slice(blended));
+        self.cpu_morph_cache.insert(mesh.0, (morph_base_vertex, w));
     }
 
     pub fn flush(&mut self, rhi: &mut dyn RhiDevice) {
@@ -230,6 +265,7 @@ impl MegaGeometryPool {
         if self.use_storage && !self.meshlets.is_empty() {
             rhi.write_buffer(self.meshlet_buffer, 0, cast_slice(&self.meshlets));
         }
+        self.cpu_morph_cache.clear();
         self.dirty = false;
     }
 

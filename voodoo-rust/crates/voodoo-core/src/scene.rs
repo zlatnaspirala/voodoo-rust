@@ -331,6 +331,20 @@ impl Scene {
         id
     }
 
+    #[inline]
+    pub fn parent(&self, id: EntityId) -> Option<EntityId> {
+        self.transforms.parent(id)
+    }
+
+    pub fn set_parent(&mut self, id: EntityId, parent: Option<EntityId>) {
+        self.transforms.set_parent(id, parent);
+        self.instances_dirty = true;
+    }
+
+    pub fn children_of(&self, id: EntityId) -> Vec<EntityId> {
+        self.transforms.children(id)
+    }
+
     pub fn spawn_water_plane(&mut self, data: WaterPlaneData) -> EntityId {
         if let Some(eid) = self.water_entity {
             if let Some(meta) = self.entities.get_mut(eid) {
