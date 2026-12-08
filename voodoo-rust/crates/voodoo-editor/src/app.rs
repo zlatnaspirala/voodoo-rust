@@ -2022,6 +2022,7 @@ pub struct VoodooEditorApp {
     package_android_output: String,
     package_web_output: String,
     package_steamdeck_output: String,
+    package_icon_textures: HashMap<&'static str, egui::TextureHandle>,
     show_console_roadmap_popup: bool,
     package_use_jolt: bool,
     package_android_arm64: bool,
@@ -2113,6 +2114,27 @@ impl VoodooEditorApp {
         };
         self.script_vm
             .execute(&self.node_canvas.compiled_script, event, &mut host);
+    }
+
+    fn package_icon_id(
+        &mut self,
+        ctx: &egui::Context,
+        key: &'static str,
+        bytes: &[u8],
+    ) -> Option<egui::TextureId> {
+        if !self.package_icon_textures.contains_key(key) {
+            let decoded = image::load_from_memory(bytes).ok()?;
+            let rgba = decoded.to_rgba8();
+            let size = [rgba.width() as usize, rgba.height() as usize];
+            let color_image = egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
+            let texture = ctx.load_texture(
+                format!("package-platform-{key}"),
+                color_image,
+                egui::TextureOptions::LINEAR,
+            );
+            self.package_icon_textures.insert(key, texture);
+        }
+        self.package_icon_textures.get(key).map(egui::TextureHandle::id)
     }
 
     fn start_platform_package_build(&mut self, target: PackageTarget) {
@@ -2331,6 +2353,7 @@ impl VoodooEditorApp {
             package_android_output: "packages/android".into(),
             package_web_output: "packages/web".into(),
             package_steamdeck_output: "packages/steamdeck".into(),
+            package_icon_textures: HashMap::new(),
             show_console_roadmap_popup: false,
             package_use_jolt: false,
             package_android_arm64: true,
@@ -3305,22 +3328,73 @@ impl VoodooEditorApp {
                             ui.close_menu();
                         }
                         ui.separator();
-                        if ui.button("Build Windows…").clicked() {
-                            self.package_target_popup = Some(PackageTarget::Windows);
-                            ui.close_menu();
-                        }
-                        if ui.button("Build Android…").clicked() {
-                            self.package_target_popup = Some(PackageTarget::Android);
-                            ui.close_menu();
-                        }
-                        if ui.button("Build Web…").clicked() {
-                            self.package_target_popup = Some(PackageTarget::Web);
-                            ui.close_menu();
-                        }
-                        if ui.button("Build Steam Deck…").clicked() {
-                            self.package_target_popup = Some(PackageTarget::SteamDeck);
-                            ui.close_menu();
-                        }
+                        let windows_icon = self.package_icon_id(
+                            ui.ctx(),
+                            "windows",
+                            include_bytes!("../../../assets/icons/windows.png"),
+                        );
+                        ui.horizontal(|ui| {
+                            if let Some(icon) = windows_icon {
+                                ui.add(egui::Image::new((icon, egui::vec2(22.0, 22.0))));
+                            }
+                            if ui.button("Build Windows…").clicked() {
+                                self.package_target_popup = Some(PackageTarget::Windows);
+                                ui.close_menu();
+                            }
+                        });
+                        let android_icon = self.package_icon_id(
+                            ui.ctx(),
+                            "android",
+                            include_bytes!("../../../assets/icons/android.png"),
+                        );
+                        ui.horizontal(|ui| {
+                            if let Some(icon) = android_icon {
+                                ui.add(egui::Image::new((icon, egui::vec2(22.0, 22.0))));
+                            }
+                            if ui.button("Build Android…").clicked() {
+                                self.package_target_popup = Some(PackageTarget::Android);
+                                ui.close_menu();
+                            }
+                        });
+                        let web_icon = self.package_icon_id(
+                            ui.ctx(),
+                            "html5",
+                            include_bytes!("../../../assets/icons/html5.png"),
+                        );
+                        ui.horizontal(|ui| {
+                            if let Some(icon) = web_icon {
+                                ui.add(egui::Image::new((icon, egui::vec2(22.0, 22.0))));
+                            }
+                            if ui.button("Build Web / HTML5…").clicked() {
+                                self.package_target_popup = Some(PackageTarget::Web);
+                                ui.close_menu();
+                            }
+                        });
+                        let linux_icon = self.package_icon_id(
+                            ui.ctx(),
+                            "linux",
+                            include_bytes!("../../../assets/icons/linux.webp"),
+                        );
+                        ui.horizontal(|ui| {
+                            if let Some(icon) = linux_icon {
+                                ui.add(egui::Image::new((icon, egui::vec2(22.0, 22.0))));
+                            }
+                            if ui.button("Build Steam Deck…").clicked() {
+                                self.package_target_popup = Some(PackageTarget::SteamDeck);
+                                ui.close_menu();
+                            }
+                        });
+                        let ios_icon = self.package_icon_id(
+                            ui.ctx(),
+                            "ios",
+                            include_bytes!("../../../assets/icons/ios.png"),
+                        );
+                        ui.horizontal(|ui| {
+                            if let Some(icon) = ios_icon {
+                                ui.add(egui::Image::new((icon, egui::vec2(22.0, 22.0))));
+                            }
+                            ui.add_enabled(false, egui::Button::new("iOS (experimental)"));
+                        });
                     });
 
                     ui.menu_button("View", |ui| {
@@ -3718,6 +3792,36 @@ impl VoodooEditorApp {
                     .frame(egui::Frame::window(&ctx.style()).inner_margin(egui::Margin::same(16.0)))
                     .show(ctx, |ui| {
                         ui.spacing_mut().item_spacing.y = 8.0;
+                        let (icon_key, icon_bytes, platform_label): (&str, &[u8], &str) = match target {
+                            PackageTarget::Windows => (
+                                "windows",
+                                include_bytes!("../../../assets/icons/windows.png"),
+                                "Windows Desktop",
+                            ),
+                            PackageTarget::Android => (
+                                "android",
+                                include_bytes!("../../../assets/icons/android.png"),
+                                "Android",
+                            ),
+                            PackageTarget::Web => (
+                                "html5",
+                                include_bytes!("../../../assets/icons/html5.png"),
+                                "HTML5 / Web",
+                            ),
+                            PackageTarget::SteamDeck => (
+                                "linux",
+                                include_bytes!("../../../assets/icons/linux.webp"),
+                                "Steam Deck / Linux",
+                            ),
+                        };
+                        let platform_icon = self.package_icon_id(ui.ctx(), icon_key, icon_bytes);
+                        ui.horizontal(|ui| {
+                            if let Some(icon) = platform_icon {
+                                ui.add(egui::Image::new((icon, egui::vec2(30.0, 30.0))));
+                            }
+                            ui.heading(platform_label);
+                        });
+                        ui.separator();
                         let output = match target {
                             PackageTarget::Windows => &mut self.package_windows_output,
                             PackageTarget::Android => &mut self.package_android_output,
