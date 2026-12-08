@@ -93,6 +93,8 @@ pub struct GpuCullUniforms {
     pub hiz_mip_count: u32,
     pub enable_hiz: u32,
     pub cull_mode: u32,
+    pub max_draw_count: u32,
+    pub _pad: [u32; 3],
 }
 
 #[derive(Debug, Clone, Copy, Pod, Zeroable, Default)]
