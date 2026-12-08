@@ -333,8 +333,9 @@ pub fn terrain_entry_to_geometry(terrain: &TerrainEntryJson) -> GeometryBucket {
         }
     }
 
-    let (lod_indices, lod_thresholds) = build_lod_chain(&vertices, &indices);
-    let meshlets = build_meshlets(&vertices, &lod_indices[0]);
+    let (mut lod_indices, lod_thresholds) = build_lod_chain(&vertices, &indices);
+    let (meshlets, meshlet_indices) = build_meshlets(&vertices, &lod_indices[0]);
+    lod_indices[0] = meshlet_indices;
     let bounds = compute_bounds(&vertices);
     GeometryBucket {
         vertices,
