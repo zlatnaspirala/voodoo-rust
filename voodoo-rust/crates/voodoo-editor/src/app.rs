@@ -341,6 +341,19 @@ fn run_platform_package_build(
             if let Err(e) = std::fs::copy(&exe, &destination) {
                 return format!("Could not copy executable: {e}");
             }
+            #[cfg(windows)]
+            {
+                let shortcut = output_dir.join("Voodoo Rust.lnk");
+                let icon = config.validate_desktop_icon().ok().flatten().unwrap_or_else(|| destination.clone());
+                let quote = |path: &Path| format!("'{}'", path.to_string_lossy().replace('\'', "''"));
+                let script = format!(
+                    "$s=(New-Object -ComObject WScript.Shell).CreateShortcut({});$s.TargetPath={};$s.WorkingDirectory={};$s.IconLocation={};$s.Save()",
+                    quote(&shortcut), quote(&destination), quote(&output_dir), quote(&icon)
+                );
+                if let Ok(status) = Command::new("powershell").args(["-NoProfile", "-Command", &script]).status() {
+                    if !status.success() { log::warn!("Could not create Windows desktop shortcut (exit {status})"); }
+                }
+            }
             let assets = workspace.join("assets");
             if assets.is_dir() {
                 if let Err(e) = copy_package_directory(&assets, &output_dir.join("assets")) {
