@@ -1412,8 +1412,8 @@ impl<'a> EngineScriptHost for AppScriptHost<'a> {
         self.controllers.ortho_height = ortho_height.max(1.0);
     }
 
-    fn switch_controller(&mut self, mode: u32) {
-        let next = ControllerKind::from_script_id(mode);
+    fn switch_controller(&mut self, name: &str) {
+        let next = ControllerKind::from_name(name);
         if next == ControllerKind::Cinematic {
             self.controllers.cinematic.play();
             if !self.controllers.cinematic.playing {

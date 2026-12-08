@@ -15,14 +15,14 @@ pub enum ControllerKind {
 pub type CameraControlMode = ControllerKind;
 
 impl ControllerKind {
-    pub fn from_script_id(id: u32) -> Self {
-        match id {
-            1 => Self::FirstPerson,
-            2 => Self::ThirdPerson,
-            3 => Self::FlyMachine,
-            4 => Self::Platformer2D,
-            5 => Self::Ortho2D,
-            6 => Self::Cinematic,
+    pub fn from_name(name: &str) -> Self {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "firstperson" | "fps" => Self::FirstPerson,
+            "thirdperson" => Self::ThirdPerson,
+            "flymachine" | "fly" => Self::FlyMachine,
+            "platformer2d" | "platformer" => Self::Platformer2D,
+            "ortho2d" | "ortho" => Self::Ortho2D,
+            "cinematic" => Self::Cinematic,
             _ => Self::Orbit,
         }
     }

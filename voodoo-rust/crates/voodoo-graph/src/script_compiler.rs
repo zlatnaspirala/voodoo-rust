@@ -1292,7 +1292,7 @@ pub fn script_node_spec(kind: ScriptNodeKind) -> (&'static str, Vec<PinDef>, Vec
             "Switch Active Controller",
             vec![
                 PinDef::input_exec("exec"),
-                PinDef::input("controller (0 Orbit, 1 FPS, 2 Third, 3 Fly, 4 Platformer, 5 Ortho, 6 Cinematic)", PinType::Float, PinDefault::Float(1.0)),
+                PinDef::input("controller", PinType::String, PinDefault::String("FirstPerson".into())),
             ],
             vec![PinDef::output("exec", PinType::Exec)],
         ),

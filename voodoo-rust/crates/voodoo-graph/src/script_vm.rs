@@ -158,7 +158,7 @@ pub trait EngineScriptHost {
     }
     fn attach_morph_target(&mut self, _slot: usize, _target_shape: &str) {}
     fn set_camera_mode(&mut self, _mode: u32, _ortho_height: f32) {}
-    fn switch_controller(&mut self, _mode: u32) {}
+    fn switch_controller(&mut self, _name: &str) {}
     #[allow(clippy::too_many_arguments)]
     fn set_sprite_anim(
         &mut self,
@@ -815,8 +815,8 @@ impl ScriptVm {
                     host.set_camera_mode(mode, ortho_h);
                 }
                 OpCode::SwitchController { mode_reg } => {
-                    let mode = self.registers[*mode_reg as usize].as_usize() as u32;
-                    host.switch_controller(mode);
+                    let name = self.registers[*mode_reg as usize].as_str();
+                    host.switch_controller(&name);
                 }
                 OpCode::SetSpriteAnim {
                     slot_reg,
