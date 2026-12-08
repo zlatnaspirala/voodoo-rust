@@ -292,6 +292,7 @@ impl LightingPass {
         indirect_buf: BufferHandle,
         draw_count_buf: BufferHandle,
         instance_count: u32,
+        draw_capacity: u32,
         hdr_view: TextureViewHandle,
         depth_view: TextureViewHandle,
     ) {
@@ -402,7 +403,7 @@ impl LightingPass {
                     depth_store: true,
                 }),
             });
-            if instance_count > 0 {
+            if draw_capacity > 0 {
                 rp.set_pipeline(self.forward_pipe);
                 rp.set_bind_group(0, bg);
                 rp.set_vertex_buffer(0, vertex_buf, 0);
@@ -413,11 +414,11 @@ impl LightingPass {
                         0,
                         draw_count_buf,
                         0,
-                        instance_count,
+                        draw_capacity,
                     );
                 } else {
                     let stride = std::mem::size_of::<DrawIndexedIndirectArgs>() as u64;
-                    for i in 0..instance_count {
+                    for i in 0..draw_capacity {
                         rp.draw_indexed_indirect(indirect_buf, i as u64 * stride);
                     }
                 }
