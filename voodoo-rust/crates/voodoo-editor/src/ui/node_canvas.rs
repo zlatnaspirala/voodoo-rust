@@ -8,7 +8,23 @@ use voodoo_graph::{
     shader_node_spec, validate_wgsl,
 };
 
-const NODE_W: f32 = 276.0;
+const NODE_W: f32 = 210.0;
+
+fn node_width(title: &str) -> f32 {
+    let title = title.to_ascii_lowercase();
+    if title.starts_with("event on ") || title == "event" {
+        return 138.0;
+    }
+    if matches!(
+        title.as_str(),
+        "add" | "subtract" | "sub" | "multiply" | "mul" | "divide" | "div"
+            | "sin" | "cos" | "abs" | "min" | "max" | "clamp" | "lerp"
+            | "dot" | "cross" | "normalize" | "length" | "distance"
+    ) {
+        return 190.0;
+    }
+    NODE_W
+}
 const HEADER_H: f32 = 24.0;
 const ROW_H: f32 = 23.0;
 
@@ -334,7 +350,7 @@ impl NodeCanvasState {
             }
         }
 
-        let delete_selected = response.hovered()
+        let delete_selected = self.selected_node.is_some()
             && ui.input(|i| i.key_pressed(egui::Key::Delete))
             && !ui.ctx().wants_keyboard_input();
         if delete_selected {
@@ -532,7 +548,7 @@ fn draw_graph_nodes<K>(
             continue;
         };
         let p0 = Pos2::new(
-            origin.x + src.pos[0] + NODE_W,
+            origin.x + src.pos[0] + node_width(&src.title),
             pin_y(origin.y + src.pos[1], edge.from_pin),
         );
         let p3 = Pos2::new(
@@ -572,8 +588,9 @@ fn draw_graph_nodes<K>(
         let pin_rows = node.inputs.len().max(node.outputs.len()).max(1);
         let node_h = HEADER_H + 8.0 + pin_rows as f32 * ROW_H + 6.0;
         let top_left = Pos2::new(origin.x + node.pos[0], origin.y + node.pos[1]);
-        let node_rect = Rect::from_min_size(top_left, Vec2::new(NODE_W, node_h));
-        let header_rect = Rect::from_min_size(top_left, Vec2::new(NODE_W, HEADER_H));
+        let node_w = node_width(&node.title);
+        let node_rect = Rect::from_min_size(top_left, Vec2::new(node_w, node_h));
+        let header_rect = Rect::from_min_size(top_left, Vec2::new(node_w, HEADER_H));
 
         // Drag node via its header so inline default widgets don't fight dragging
         let drag_resp = ui.interact(
@@ -667,7 +684,7 @@ fn draw_graph_nodes<K>(
             if !conn_flags[i] && pin.default_value != PinDefault::None {
                 let edit_rect = Rect::from_min_size(
                     Pos2::new(top_left.x + 76.0, py - 9.0),
-                    Vec2::new(146.0, 18.0),
+                    Vec2::new((node_w - 86.0).max(48.0), 18.0),
                 );
                 let mut child = ui.new_child(
                     egui::UiBuilder::new()
@@ -721,7 +738,7 @@ fn draw_graph_nodes<K>(
                     }
                     PinDefault::String(s) => {
                         if child
-                            .add(egui::TextEdit::singleline(s).desired_width(136.0))
+                            .add(egui::TextEdit::singleline(s).desired_width((node_w - 86.0).max(48.0)))
                             .changed()
                         {
                             graph_dirty = true;
@@ -734,7 +751,7 @@ fn draw_graph_nodes<K>(
 
         for (i, pin) in node.outputs.iter().enumerate() {
             let py = pin_y(top_left.y, i);
-            let socket_center = Pos2::new(top_left.x + NODE_W, py);
+            let socket_center = Pos2::new(top_left.x + node_w, py);
             let socket_rect = Rect::from_center_size(socket_center, Vec2::splat(13.0));
             let s_resp = ui.interact(
                 socket_rect,
@@ -751,7 +768,7 @@ fn draw_graph_nodes<K>(
                 pin_color(pin.ty),
             );
             painter.text(
-                Pos2::new(top_left.x + NODE_W - 9.0, py),
+                Pos2::new(top_left.x + node_w - 9.0, py),
                 egui::Align2::RIGHT_CENTER,
                 &pin.name,
                 egui::FontId::proportional(10.5),
