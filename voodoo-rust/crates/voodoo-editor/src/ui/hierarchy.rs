@@ -1,7 +1,7 @@
 use glam::{EulerRot, Quat, Vec3};
 use voodoo_core::{EntityId, LightKind, Scene, VertexAnimMode};
 use voodoo_gltf::{
-    BlockingVolumesDocument, TerrainPreset, import_blocking_volumes_json,
+    BlockingVolumesDocument, TerrainPreset,
 };
 use voodoo_net::{NetEmitMask, NetTransport, NetworkSession, ReplicationPacket};
 use voodoo_physics::{MotionType, PhysicsWorld};

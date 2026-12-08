@@ -155,7 +155,7 @@ impl SubScriptWindowState {
                     ui.set_min_size(screen.size());
                     egui::Frame::window(&ctx.style())
                         .fill(Color32::from_rgb(16, 20, 28))
-                        .stroke(Stroke::new(1.5, Color32::from_rgb(55, 72, 100)))
+                        .stroke(Stroke::new(1.5_f32, Color32::from_rgb(55, 72, 100)))
                         .inner_margin(8.0)
                         .show(ui, |ui| {
                             ui.set_min_size(screen.size() - Vec2::splat(24.0));
@@ -176,7 +176,7 @@ impl SubScriptWindowState {
                 .frame(
                     egui::Frame::window(&ctx.style())
                         .fill(Color32::from_rgb(16, 20, 28))
-                        .stroke(Stroke::new(1.5, Color32::from_rgb(55, 72, 100)))
+                        .stroke(Stroke::new(1.5_f32, Color32::from_rgb(55, 72, 100)))
                         .inner_margin(8.0),
                 )
                 .show(ctx, |ui| {
@@ -831,7 +831,7 @@ impl SubScriptWindowState {
 
         // 1. Solid Opaque Studio Viewport Background
         painter.rect_filled(rect, 4.0, Color32::from_rgb(14, 18, 25));
-        painter.rect_stroke(rect, 4.0, Stroke::new(1.5, Color32::from_rgb(45, 60, 85)));
+        painter.rect_stroke(rect, 4.0, Stroke::new(1.5_f32, Color32::from_rgb(45, 60, 85)));
 
         // Collect the complete sub-scene, not only the direct children. GLB mesh
         // primitives are commonly attached to deeper nodes beneath the armature root.
@@ -912,13 +912,13 @@ impl SubScriptWindowState {
         if self.preview_show_grid {
             let grid_size = 6;
             let grid_step = 1.0_f32;
-            let minor_stroke = Stroke::new(0.8, Color32::from_rgb(26, 34, 48));
-            let major_stroke = Stroke::new(1.2, Color32::from_rgb(40, 52, 74));
+            let minor_stroke = Stroke::new(0.8_f32, Color32::from_rgb(26, 34, 48));
+            let major_stroke = Stroke::new(1.2_f32, Color32::from_rgb(40, 52, 74));
 
             for i in -grid_size..=grid_size {
                 let fi = i as f32 * grid_step;
                 let stroke = if i == 0 {
-                    Stroke::new(1.8, Color32::from_rgb(220, 60, 60)) // X-axis (Red)
+                    Stroke::new(1.8_f32, Color32::from_rgb(220, 60, 60)) // X-axis (Red)
                 } else if i % 5 == 0 {
                     major_stroke
                 } else {
@@ -929,7 +929,7 @@ impl SubScriptWindowState {
                 painter.line_segment([p1, p2], stroke);
 
                 let z_stroke = if i == 0 {
-                    Stroke::new(1.8, Color32::from_rgb(60, 130, 240)) // Z-axis (Blue)
+                    Stroke::new(1.8_f32, Color32::from_rgb(60, 130, 240)) // Z-axis (Blue)
                 } else if i % 5 == 0 {
                     major_stroke
                 } else {
@@ -1013,7 +1013,7 @@ impl SubScriptWindowState {
                     points: vec![screen0, screen1, screen2],
                     fill: color,
                     stroke: if self.preview_wireframe {
-                        Stroke::new(0.45, Color32::from_rgb(24, 34, 48))
+                        Stroke::new(0.45_f32, Color32::from_rgb(24, 34, 48))
                     } else {
                         Stroke::NONE
                     },
@@ -1080,7 +1080,7 @@ impl SubScriptWindowState {
                     depth: avg_depth,
                     points: vec![p0, p1, p2, p3],
                     fill: col,
-                    stroke: Stroke::new(1.2, wire_col),
+                    stroke: Stroke::new(1.2_f32, wire_col),
                 });
             }
         };
@@ -1177,9 +1177,9 @@ impl SubScriptWindowState {
             let (child_2d, _) = project(child_tr.translation);
 
             let beam_stroke = if is_child_sel {
-                Stroke::new(2.5, Color32::from_rgb(100, 230, 255))
+                Stroke::new(2.5_f32, Color32::from_rgb(100, 230, 255))
             } else {
-                Stroke::new(1.5, Color32::from_rgb(60, 130, 190))
+                Stroke::new(1.5_f32, Color32::from_rgb(60, 130, 190))
             };
             painter.line_segment([root_mid_2d, child_2d], beam_stroke);
 
@@ -1192,7 +1192,7 @@ impl SubScriptWindowState {
 
         // 7. 3D Real-Time Physics Collider Wireframes (Cube, Cylinder, Sphere)
         if self.preview_show_colliders {
-            let coll_stroke = Stroke::new(2.0, Color32::from_rgb(34, 197, 94));
+            let coll_stroke = Stroke::new(2.0_f32, Color32::from_rgb(34, 197, 94));
             let all_entities = std::iter::once(&root_eid).chain(children.iter());
 
             for &eid in all_entities {
@@ -1283,9 +1283,9 @@ impl SubScriptWindowState {
             let (ax_y, _) = project(Vec3::Y * 1.8);
             let (ax_z, _) = project(Vec3::Z * 1.8);
 
-            painter.line_segment([origin_2d, ax_x], Stroke::new(2.5, Color32::from_rgb(239, 68, 68)));
-            painter.line_segment([origin_2d, ax_y], Stroke::new(2.5, Color32::from_rgb(34, 197, 94)));
-            painter.line_segment([origin_2d, ax_z], Stroke::new(2.5, Color32::from_rgb(59, 130, 246)));
+            painter.line_segment([origin_2d, ax_x], Stroke::new(2.5_f32, Color32::from_rgb(239, 68, 68)));
+            painter.line_segment([origin_2d, ax_y], Stroke::new(2.5_f32, Color32::from_rgb(34, 197, 94)));
+            painter.line_segment([origin_2d, ax_z], Stroke::new(2.5_f32, Color32::from_rgb(59, 130, 246)));
 
             painter.text(ax_x + Vec2::new(4.0, -4.0), egui::Align2::LEFT_CENTER, "X", FontId::monospace(10.0), Color32::from_rgb(239, 68, 68));
             painter.text(ax_y + Vec2::new(0.0, -8.0), egui::Align2::CENTER_BOTTOM, "Y", FontId::monospace(10.0), Color32::from_rgb(34, 197, 94));
@@ -1308,7 +1308,7 @@ impl SubScriptWindowState {
             text_size + Vec2::new(14.0, 6.0),
         );
         painter.rect_filled(badge_rect, 3.0, Color32::from_rgba_unmultiplied(22, 26, 36, 230));
-        painter.rect_stroke(badge_rect, 3.0, Stroke::new(1.0, Color32::from_rgb(240, 190, 40)));
+        painter.rect_stroke(badge_rect, 3.0, Stroke::new(1.0_f32, Color32::from_rgb(240, 190, 40)));
         painter.text(
             badge_rect.center(),
             egui::Align2::CENTER_CENTER,
@@ -1356,7 +1356,7 @@ impl SubScriptWindowState {
         painter.circle_stroke(
             compass_center,
             24.0,
-            Stroke::new(1.0, Color32::from_rgb(50, 65, 90)),
+            Stroke::new(1.0_f32, Color32::from_rgb(50, 65, 90)),
         );
 
         let compass_len = 16.0_f32;
@@ -1371,9 +1371,9 @@ impl SubScriptWindowState {
         let cy_pos = c_proj(Vec3::Y);
         let cz = c_proj(Vec3::Z);
 
-        painter.line_segment([compass_center, cx], Stroke::new(2.0, Color32::from_rgb(239, 68, 68)));
-        painter.line_segment([compass_center, cy_pos], Stroke::new(2.0, Color32::from_rgb(34, 197, 94)));
-        painter.line_segment([compass_center, cz], Stroke::new(2.0, Color32::from_rgb(59, 130, 246)));
+        painter.line_segment([compass_center, cx], Stroke::new(2.0_f32, Color32::from_rgb(239, 68, 68)));
+        painter.line_segment([compass_center, cy_pos], Stroke::new(2.0_f32, Color32::from_rgb(34, 197, 94)));
+        painter.line_segment([compass_center, cz], Stroke::new(2.0_f32, Color32::from_rgb(59, 130, 246)));
 
         painter.text(cx, egui::Align2::CENTER_CENTER, "X", FontId::monospace(9.0), Color32::from_rgb(239, 68, 68));
         painter.text(cy_pos, egui::Align2::CENTER_CENTER, "Y", FontId::monospace(9.0), Color32::from_rgb(34, 197, 94));

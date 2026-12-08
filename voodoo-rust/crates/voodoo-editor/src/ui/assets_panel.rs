@@ -80,7 +80,7 @@ pub fn paint_asset_icon(painter: &egui::Painter, rect: Rect, kind: AssetKind, _e
     // Dark rounded background tile
     painter.rect_filled(rect, 3.0, Color32::from_rgb(20, 24, 34));
     let border_col = Color32::from_rgba_unmultiplied(kcol.r() / 2, kcol.g() / 2, kcol.b() / 2, 255);
-    painter.rect_stroke(rect, 3.0, Stroke::new(1.0, border_col));
+    painter.rect_stroke(rect, 3.0, Stroke::new(1.0_f32, border_col));
 
     let c = rect.center();
     let sz = rect.width().min(rect.height());
@@ -115,7 +115,7 @@ pub fn paint_asset_icon(painter: &egui::Painter, rect: Rect, kind: AssetKind, _e
             ));
 
             // Edge wireframe strokes
-            let edge_stroke = Stroke::new(1.0, Color32::from_rgb(224, 242, 254));
+            let edge_stroke = Stroke::new(1.0_f32, Color32::from_rgb(224, 242, 254));
             painter.line_segment([top, left_mid], edge_stroke);
             painter.line_segment([top, right_mid], edge_stroke);
             painter.line_segment([left_mid, center], edge_stroke);
@@ -184,7 +184,7 @@ pub fn paint_asset_icon(painter: &egui::Painter, rect: Rect, kind: AssetKind, _e
             // Picture Frame with Mountain Peaks and Sun
             let inner = rect.shrink(3.0 * scale);
             painter.rect_filled(inner, 1.5, Color32::from_rgb(38, 20, 28));
-            painter.rect_stroke(inner, 1.5, Stroke::new(1.0, Color32::from_rgb(225, 75, 110)));
+            painter.rect_stroke(inner, 1.5, Stroke::new(1.0_f32, Color32::from_rgb(225, 75, 110)));
 
             let sun = Pos2::new(inner.max.x - 3.2 * scale, inner.min.y + 3.2 * scale);
             painter.circle_filled(sun, 1.5 * scale, Color32::from_rgb(254, 215, 170));
@@ -272,7 +272,7 @@ pub fn paint_asset_icon(painter: &egui::Painter, rect: Rect, kind: AssetKind, _e
             // Document Page
             let doc = rect.shrink(3.0 * scale);
             painter.rect_filled(doc, 1.5, Color32::from_rgb(30, 35, 45));
-            painter.rect_stroke(doc, 1.5, Stroke::new(1.0, Color32::from_rgb(148, 163, 184)));
+            painter.rect_stroke(doc, 1.5, Stroke::new(1.0_f32, Color32::from_rgb(148, 163, 184)));
 
             let line1 = [doc.min + Vec2::new(2.5 * scale, 3.5 * scale), doc.min + Vec2::new(7.5 * scale, 3.5 * scale)];
             let line2 = [doc.min + Vec2::new(2.5 * scale, 6.0 * scale), doc.min + Vec2::new(6.0 * scale, 6.0 * scale)];
@@ -355,11 +355,11 @@ impl AssetsPanelState {
                 let btn = if is_active {
                     egui::Button::new(RichText::new(btn_text).color(Color32::WHITE).strong())
                         .fill(Color32::from_rgba_unmultiplied(col.r() / 3, col.g() / 3, col.b() / 3, 255))
-                        .stroke(Stroke::new(1.5, col))
+                        .stroke(Stroke::new(1.5_f32, col))
                 } else {
                     egui::Button::new(RichText::new(btn_text).color(col))
                         .fill(Color32::from_rgb(24, 28, 38))
-                        .stroke(Stroke::new(1.0, Color32::from_rgb(45, 52, 68)))
+                        .stroke(Stroke::new(1.0_f32, Color32::from_rgb(45, 52, 68)))
                 };
                 if ui.add(btn).clicked() && self.category != cat {
                     self.category = cat;
@@ -504,7 +504,7 @@ impl AssetsPanelState {
                         ui.painter().rect_stroke(
                             row_rect,
                             3.0,
-                            Stroke::new(1.0, Color32::from_rgb(60, 130, 230)),
+                            Stroke::new(1.0_f32, Color32::from_rgb(60, 130, 230)),
                         );
                     } else if is_hovered {
                         ui.painter().rect_filled(
@@ -538,7 +538,7 @@ impl AssetsPanelState {
                     ui.painter().rect_stroke(
                         badge_rect,
                         2.0,
-                        Stroke::new(1.0, kcol.linear_multiply(0.7)),
+                        Stroke::new(1.0_f32, kcol.linear_multiply(0.7)),
                     );
                     ui.painter().text(
                         badge_rect.center(),
