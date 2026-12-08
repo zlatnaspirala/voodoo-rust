@@ -210,6 +210,22 @@ fn run_package_command(command: &mut Command, label: &str) -> Result<(), String>
     }
 }
 
+fn find_package_artifact(root: &Path, file_name: &str) -> Option<PathBuf> {
+    let entries = std::fs::read_dir(root).ok()?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_file() && path.file_name().and_then(|name| name.to_str()) == Some(file_name) {
+            return Some(path);
+        }
+        if path.is_dir() {
+            if let Some(found) = find_package_artifact(&path, file_name) {
+                return Some(found);
+            }
+        }
+    }
+    None
+}
+
 fn run_platform_package_build(
     target: PackageTarget,
     options: PackageBuildOptions,
@@ -460,32 +476,39 @@ fn run_platform_package_build(
             if let Err(e) = run_package_command(&mut command, "WebAssembly release build") {
                 return e;
             }
-            let web_dir = target_dir.join("wasm32-unknown-emscripten").join("wasm-release");
-            let mut copied = 0usize;
-            for entry in match std::fs::read_dir(&web_dir) {
-                Ok(entries) => entries,
-                Err(e) => return format!("Could not read WebAssembly output {}: {e}", web_dir.display()),
-            } {
-                let Ok(entry) = entry else { continue };
-                let src = entry.path();
-                let extension = src.extension().and_then(|x| x.to_str()).unwrap_or("");
-                if matches!(extension, "js" | "wasm" | "data" | "html") {
-                    if let Err(e) = std::fs::copy(&src, output_dir.join(entry.file_name())) {
-                        return format!("Could not copy {}: {e}", src.display());
-                    }
-                    copied += 1;
+            let artifacts = [
+                ("voodoo_editor.js", "voodoo-editor.js"),
+                ("voodoo_editor.wasm", "voodoo_editor.wasm"),
+                ("voodoo_editor.data", "voodoo_editor.data"),
+            ];
+            for (source_name, output_name) in artifacts {
+                let Some(src) = find_package_artifact(&target_dir, source_name) else {
+                    return format!(
+                        "Build completed, but required Web artifact '{}' was not found under {}",
+                        source_name,
+                        target_dir.display()
+                    );
+                };
+                if let Err(e) = std::fs::copy(&src, output_dir.join(output_name)) {
+                    return format!("Could not copy {}: {e}", src.display());
                 }
             }
-            if copied == 0 {
-                return format!("Build completed, but no web artifacts were found in {}", web_dir.display());
+
+            let shell_path = workspace.join("web").join("shell.html");
+            let shell = match std::fs::read_to_string(&shell_path) {
+                Ok(shell) => shell,
+                Err(e) => return format!("Could not read Web shell {}: {e}", shell_path.display()),
+            };
+            let script_tag = r#"<script src="./voodoo-editor.js"></script>"#;
+            if !shell.contains("{{{ SCRIPT }}}") {
+                return format!("Web shell is missing the Emscripten {{{{ SCRIPT }}}} placeholder: {}", shell_path.display());
             }
-            let shell = workspace.join("web");
-            if shell.is_dir() {
-                if let Err(e) = copy_package_directory(&shell, &output_dir.join("web")) {
-                    return e;
-                }
+            let shell = shell.replace("{{{ SCRIPT }}}", script_tag);
+            if let Err(e) = std::fs::write(output_dir.join("shell.html"), shell) {
+                return format!("Could not write Web shell: {e}");
             }
-            format!("Web build completed: {copied} artifacts copied to {}", output_dir.display())
+
+            format!("Web build completed: shell.html, voodoo-editor.js, voodoo_editor.data and voodoo_editor.wasm copied to {}", output_dir.display())
         }
     }
 }
