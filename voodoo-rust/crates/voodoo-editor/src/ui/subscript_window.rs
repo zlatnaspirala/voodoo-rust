@@ -3,9 +3,10 @@ use crate::project::SubScriptData;
 use crate::ui::hierarchy::PendingSpawnKind;
 use crate::ui::node_canvas::NodeCanvasState;
 use egui::{Color32, FontId, Pos2, Rect, RichText, Shape, Stroke, Vec2};
-use glam::{EulerRot, Quat, Vec3};
+use glam::{EulerRot, Mat4, Quat, Vec3};
 use std::collections::HashMap;
-use voodoo_core::{EntityId, Scene};
+use voodoo_core::{EntityId, MeshId, Scene};
+use voodoo_gltf::GeometryBucket;
 use voodoo_physics::{BodyDesc, BodyShape, MotionType, PhysicsWorld};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -103,6 +104,7 @@ impl SubScriptWindowState {
         assets: &AssetRegistry,
         physics: &mut PhysicsWorld,
         entity_physics_desc: &mut HashMap<EntityId, BodyDesc>,
+        mesh_buckets: &HashMap<MeshId, GeometryBucket>,
     ) {
         if !self.is_open {
             return;
@@ -134,75 +136,100 @@ impl SubScriptWindowState {
             self.save_status = "Unsaved Changes".into();
         }
 
-        // Dark modal backdrop curtain over background editor
+        // Dim the editor behind the isolated sub-scene workspace.
         let screen = ctx.screen_rect();
         ctx.layer_painter(egui::LayerId::new(
             egui::Order::Background,
             egui::Id::new("subscript_backdrop_dimmer"),
         ))
-        .rect_filled(
-            screen,
-            0.0,
-            Color32::from_rgba_unmultiplied(6, 8, 12, 225),
-        );
+        .rect_filled(screen, 0.0, Color32::from_rgba_unmultiplied(6, 8, 12, 225));
 
-        let window_title = format!("💎 Standalone Sub-Scene & Script Studio — [{root_name}]");
-        let mut is_window_open = self.is_open;
-
-        let mut window = egui::Window::new(window_title)
-            .open(&mut is_window_open)
-            .collapsible(false)
-            .resizable(true)
-            .frame(
-                egui::Frame::window(&ctx.style())
-                    .fill(Color32::from_rgb(16, 20, 28))
-                    .stroke(Stroke::new(1.5, Color32::from_rgb(55, 72, 100)))
-                    .inner_margin(8.0),
-            );
-
+        let mut is_window_open = true;
         if self.is_maximized {
-            let margin = 12.0;
-            let full_rect = screen.shrink(margin);
-            window = window.fixed_pos(full_rect.min).fixed_size(full_rect.size());
+            // An Area fills the actual screen rect. Window's fixed_size constrained its
+            // outer frame, but its auto-sized content kept collapsing vertically.
+            egui::Area::new(egui::Id::new("subscript_studio_fullscreen"))
+                .order(egui::Order::Foreground)
+                .fixed_pos(screen.min)
+                .show(ctx, |ui| {
+                    ui.set_min_size(screen.size());
+                    egui::Frame::window(&ctx.style())
+                        .fill(Color32::from_rgb(16, 20, 28))
+                        .stroke(Stroke::new(1.5, Color32::from_rgb(55, 72, 100)))
+                        .inner_margin(8.0)
+                        .show(ui, |ui| {
+                            ui.set_min_size(screen.size() - Vec2::splat(24.0));
+                            self.draw_studio_contents(
+                                ui, root_eid, &root_name, scene, sub_scripts, assets,
+                                physics, entity_physics_desc, mesh_buckets,
+                            );
+                        });
+                });
         } else {
-            window = window
+            let window_title = format!("💎 Standalone Sub-Scene & Script Studio — [{root_name}]");
+            egui::Window::new(window_title)
+                .open(&mut is_window_open)
+                .collapsible(false)
+                .resizable(true)
                 .default_size(egui::Vec2::new(1180.0, 740.0))
-                .min_size(egui::Vec2::new(840.0, 520.0));
+                .min_size(egui::Vec2::new(840.0, 520.0))
+                .frame(
+                    egui::Frame::window(&ctx.style())
+                        .fill(Color32::from_rgb(16, 20, 28))
+                        .stroke(Stroke::new(1.5, Color32::from_rgb(55, 72, 100)))
+                        .inner_margin(8.0),
+                )
+                .show(ctx, |ui| {
+                    self.draw_studio_contents(
+                        ui, root_eid, &root_name, scene, sub_scripts, assets,
+                        physics, entity_physics_desc, mesh_buckets,
+                    );
+                });
         }
-
-        window.show(ctx, |ui| {
-            // Top Studio Header Bar
-            self.draw_header(ui, root_eid, &root_name, sub_scripts);
-
-            ui.separator();
-
-            // Main Studio Layout
-            ui.horizontal(|ui| {
-                // Left Column: Child Objects Hierarchy, Local Transforms & Physics
-                ui.allocate_ui_with_layout(
-                    egui::Vec2::new(280.0, ui.available_height()),
-                    egui::Layout::top_down(egui::Align::LEFT),
-                    |ui| {
-                        self.draw_left_hierarchy(ui, root_eid, &root_name, scene, physics, entity_physics_desc);
-                    },
-                );
-
-                ui.separator();
-
-                // Right Main Area: 3D Sub-Scene Viewport and/or Script Canvas
-                ui.allocate_ui_with_layout(
-                    egui::Vec2::new(ui.available_width(), ui.available_height()),
-                    egui::Layout::top_down(egui::Align::LEFT),
-                    |ui| {
-                        self.draw_main_area(ui, root_eid, &root_name, scene, assets, entity_physics_desc);
-                    },
-                );
-            });
-        });
 
         if !is_window_open {
             self.pending_close = true;
         }
+    }
+
+    fn draw_studio_contents(
+        &mut self,
+        ui: &mut egui::Ui,
+        root_eid: EntityId,
+        root_name: &str,
+        scene: &mut Scene,
+        sub_scripts: &mut HashMap<EntityId, SubScriptData>,
+        assets: &AssetRegistry,
+        physics: &mut PhysicsWorld,
+        entity_physics_desc: &mut HashMap<EntityId, BodyDesc>,
+        mesh_buckets: &HashMap<MeshId, GeometryBucket>,
+    ) {
+        self.draw_header(ui, root_eid, root_name, sub_scripts);
+        ui.separator();
+
+        ui.horizontal(|ui| {
+            let panel_height = ui.available_height();
+            ui.allocate_ui_with_layout(
+                Vec2::new(280.0, panel_height),
+                egui::Layout::top_down(egui::Align::LEFT),
+                |ui| {
+                    self.draw_left_hierarchy(
+                        ui, root_eid, root_name, scene, physics, entity_physics_desc,
+                    );
+                },
+            );
+            ui.separator();
+            let right_size = ui.available_size();
+            ui.allocate_ui_with_layout(
+                right_size,
+                egui::Layout::top_down(egui::Align::LEFT),
+                |ui| {
+                    self.draw_main_area(
+                        ui, root_eid, root_name, scene, assets, entity_physics_desc, mesh_buckets,
+                    );
+                },
+            );
+        });
     }
 
     fn draw_header(
@@ -632,13 +659,14 @@ impl SubScriptWindowState {
         scene: &mut Scene,
         assets: &AssetRegistry,
         entity_physics_desc: &HashMap<EntityId, BodyDesc>,
+        mesh_buckets: &HashMap<MeshId, GeometryBucket>,
     ) {
         match self.view_mode {
             SubScriptViewMode::VisualScriptOnly => {
                 self.draw_script_editor(ui, root_name, assets);
             }
             SubScriptViewMode::PreviewOnly => {
-                self.draw_3d_preview(ui, root_eid, root_name, scene, entity_physics_desc);
+                self.draw_3d_preview(ui, root_eid, root_name, scene, entity_physics_desc, mesh_buckets);
             }
             SubScriptViewMode::SplitBoth => {
                 let avail_width = ui.available_width();
@@ -733,7 +761,9 @@ impl SubScriptWindowState {
         root_name: &str,
         scene: &mut Scene,
         entity_physics_desc: &HashMap<EntityId, BodyDesc>,
+        mesh_buckets: &HashMap<MeshId, GeometryBucket>,
     ) {
+        scene.transforms.propagate();
         // Viewport Toolbar
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new("3D Sub-Scene Viewport").strong().color(Color32::WHITE));
