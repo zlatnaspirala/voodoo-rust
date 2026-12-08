@@ -4,7 +4,9 @@ use voodoo_rhi::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CullModeKind {
+    /// Selects one of four simplified index buckets for each visible instance.
     LodBuckets,
+    /// Emits indirect draws for visible 64-vertex / 124-triangle meshlet clusters.
     Meshlet64,
 }
 
