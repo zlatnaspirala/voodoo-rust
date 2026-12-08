@@ -492,7 +492,12 @@ impl HierarchyUiState {
         ui.heading("WebRTC Multiplayer");
         ui.label(format!("Server: {signaling_status}"));
         ui.label(format!("Physics: {}", physics.backend_name()));
-        ui.label("Signaling Console");
+        ui.horizontal(|ui| {
+            ui.label("Signaling Console");
+            if ui.button("Copy").on_hover_text("Copy all signaling output").clicked() {
+                ui.ctx().copy_text(signaling_log.join("\n"));
+            }
+        });
         egui::Frame::group(ui.style()).show(ui, |ui| {
             egui::ScrollArea::vertical()
                 .max_height(180.0)
