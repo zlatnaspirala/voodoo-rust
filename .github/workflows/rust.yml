@@ -134,6 +134,6 @@ jobs:
 
       - name: Build Web Editor
         working-directory: voodoo-rust
+        env:
+          CARGO_TARGET_WASM32_UNKNOWN_EMSCRIPTEN_LINKER: em++
         run: cargo build -p voodoo-editor --release --target wasm32-unknown-emscripten
-        
-        
