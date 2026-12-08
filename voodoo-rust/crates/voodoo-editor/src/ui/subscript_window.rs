@@ -297,12 +297,11 @@ impl SubScriptWindowState {
                     self.pending_close = true;
                 }
 
-                let max_btn_label = if self.is_maximized {
-                    "❐ Restore Window"
-                } else {
-                    "⛶ Standalone Fullscreen"
-                };
-                if ui.button(max_btn_label).clicked() {
+                let max_btn_label = if self.is_maximized { "❐" } else { "⛶" };
+                if ui.small_button(max_btn_label)
+                    .on_hover_text(if self.is_maximized { "Restore sub-scene window" } else { "Maximize sub-scene window" })
+                    .clicked()
+                {
                     self.is_maximized = !self.is_maximized;
                 }
             });
