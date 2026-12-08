@@ -344,7 +344,9 @@ fn run_platform_package_build(
             #[cfg(windows)]
             {
                 let shortcut = output_dir.join("Voodoo Rust.lnk");
-                let icon = config.validate_desktop_icon().ok().flatten().unwrap_or_else(|| destination.clone());
+                let icon = config.validate_desktop_icon().ok().flatten()
+                    .filter(|path| path.extension().and_then(|ext| ext.to_str()).map(|ext| ext.eq_ignore_ascii_case("ico")).unwrap_or(false))
+                    .unwrap_or_else(|| destination.clone());
                 let quote = |path: &Path| format!("'{}'", path.to_string_lossy().replace('\'', "''"));
                 let script = format!(
                     "$s=(New-Object -ComObject WScript.Shell).CreateShortcut({});$s.TargetPath={};$s.WorkingDirectory={};$s.IconLocation={};$s.Save()",
