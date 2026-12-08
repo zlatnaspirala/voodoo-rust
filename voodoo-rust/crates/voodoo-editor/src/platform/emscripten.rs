@@ -36,11 +36,11 @@ extern "C" fn on_mouse_move(
     let delta = pos - state.cursor;
     state.cursor = pos;
     let look_active = (state.orbit_dragging
-        || (state.fps_left_dragging && state.app.camera_mode == CameraControlMode::FirstPerson))
+        || (state.fps_left_dragging && state.app.controllers.active == CameraControlMode::FirstPerson))
         && !state.app.gizmo.is_dragging();
-    if look_active && state.app.camera_mode != CameraControlMode::Ortho2D {
-        state.app.camera_yaw -= delta.x * 0.005;
-        state.app.camera_pitch = (state.app.camera_pitch - delta.y * 0.005).clamp(-1.42, 1.42);
+    if look_active && state.app.controllers.active != CameraControlMode::Ortho2D {
+        state.app.controllers.orbit.yaw -= delta.x * 0.005;
+        state.app.controllers.orbit.pitch = (state.app.controllers.orbit.pitch - delta.y * 0.005).clamp(-1.42, 1.42);
     }
     state.events.push(egui::Event::PointerMoved(pos));
     0
@@ -92,10 +92,10 @@ extern "C" fn on_wheel(
         modifiers: egui::Modifiers::default(),
     });
     if !state.app.is_pointer_over_ui() {
-        if state.app.camera_mode == CameraControlMode::Ortho2D {
-            state.app.ortho_height = (state.app.ortho_height - dy).clamp(4.0, 40.0);
+        if state.app.controllers.active == CameraControlMode::Ortho2D {
+            state.app.controllers.ortho_height = (state.app.controllers.ortho_height - dy).clamp(4.0, 40.0);
         } else {
-            state.app.camera_dist = (state.app.camera_dist - dy).clamp(3.0, 60.0);
+            state.app.controllers.orbit.distance = (state.app.controllers.orbit.distance - dy).clamp(3.0, 60.0);
         }
     }
     0
