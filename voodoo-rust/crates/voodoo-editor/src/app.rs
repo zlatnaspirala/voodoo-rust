@@ -468,6 +468,14 @@ fn run_platform_package_build(
                 c
             };
             gradle_cmd.current_dir(&gradle_root);
+            if !config.android_sdk_path.trim().is_empty() {
+                let sdk = match config.validate_android_sdk() {
+                    Ok(path) => path,
+                    Err(e) => return format!("Android SDK validation failed: {e}"),
+                };
+                gradle_cmd.env("ANDROID_HOME", &sdk);
+                gradle_cmd.env("ANDROID_SDK_ROOT", &sdk);
+            }
             if let Err(e) = run_package_command(&mut gradle_cmd, "Android Gradle bundleRelease") {
                 return e;
             }
