@@ -2447,6 +2447,7 @@ impl VoodooEditorApp {
                 _ => {}
             }
         }
+        self.scene.time_sec += dt.max(0.0);
         self.poll_platform_package_build();
         self.poll_dedicated_server();
         if let Some(mut hook) = self.tick_hook.take() {
