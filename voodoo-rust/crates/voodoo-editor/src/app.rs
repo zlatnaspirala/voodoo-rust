@@ -1,6 +1,6 @@
 use crate::assets::{AssetKind, AssetRegistry};
 use crate::egui_rhi::EguiRhiRenderer;
-use crate::input::{ControllerKind, CinematicControllerState, FpsControllerState, KeyboardState};
+use crate::input::{ControllerKind, ControllerRuntime, KeyboardState};
 use crate::project::{
     ProjectState, SavedEntity, SavedMaterial, SavedPhysics, SavedPrimitiveKind, SavedProjectFile,
     SavedRenderSettings, SubScriptData,
@@ -566,9 +566,7 @@ struct AppScriptHost<'a> {
     mesh_buckets: &'a mut HashMap<MeshId, GeometryBucket>,
     assets: &'a AssetRegistry,
     net: &'a mut NetworkSession,
-    active_controller: &'a mut ControllerKind,
-    cinematic_controller: &'a mut CinematicControllerState,
-    ortho_height: &'a mut f32,
+    controllers: &'a mut ControllerRuntime,
     pointer_entity_slot: usize,
     pointer_world_position: Vec3,
     pointer_distance: f32,
@@ -1403,28 +1401,28 @@ impl<'a> EngineScriptHost for AppScriptHost<'a> {
             _ => ControllerKind::Orbit,
         };
         if next == ControllerKind::Cinematic {
-            self.cinematic_controller.play();
-            if !self.cinematic_controller.playing {
+            self.controllers.cinematic.play();
+            if !self.controllers.cinematic.playing {
                 return;
             }
         } else {
-            self.cinematic_controller.stop();
+            self.controllers.cinematic.stop();
         }
-        *self.active_controller = next;
-        *self.ortho_height = ortho_height.max(1.0);
+        self.controllers.active = next;
+        *self.controllers.ortho_height = ortho_height.max(1.0);
     }
 
     fn switch_controller(&mut self, mode: u32) {
         let next = ControllerKind::from_script_id(mode);
         if next == ControllerKind::Cinematic {
-            self.cinematic_controller.play();
-            if !self.cinematic_controller.playing {
+            self.controllers.cinematic.play();
+            if !self.controllers.cinematic.playing {
                 return;
             }
         } else {
-            self.cinematic_controller.stop();
+            self.controllers.cinematic.stop();
         }
-        *self.active_controller = next;
+        self.controllers.active = next;
     }
 
     fn set_sprite_anim(
@@ -1901,14 +1899,7 @@ pub struct VoodooEditorApp {
     pub imported_animations: Vec<(AnimationClip, Vec<EntityId>)>,
     pub hierarchy_hidden_entities: HashSet<EntityId>,
     pub keys: KeyboardState,
-    pub active_controller: ControllerKind,
-    pub cinematic_controller: CinematicControllerState,
-    pub fps: FpsControllerState,
-    pub ortho_height: f32,
-    pub camera_yaw: f32,
-    pub camera_pitch: f32,
-    pub camera_dist: f32,
-    pub camera_target: Vec3,
+    pub controllers: ControllerRuntime,
     pub show_panels: bool,
     pub show_hierarchy: bool,
     pub show_render_panel: bool,
@@ -2011,9 +2002,7 @@ impl VoodooEditorApp {
             mesh_buckets: &mut self.mesh_buckets,
             assets: &self.assets,
             net: &mut self.net,
-            active_controller: &mut self.active_controller,
-            cinematic_controller: &mut self.cinematic_controller,
-            ortho_height: &mut self.ortho_height,
+            controllers: &mut self.controllers,
             pointer_entity_slot: hit.1,
             pointer_world_position: hit.2,
             pointer_distance: hit.3,
@@ -2193,14 +2182,7 @@ impl VoodooEditorApp {
             imported_animations: Vec::new(),
             hierarchy_hidden_entities: HashSet::new(),
             keys: KeyboardState::default(),
-            active_controller: ControllerKind::Orbit,
-            cinematic_controller: CinematicControllerState::default(),
-            fps: FpsControllerState::default(),
-            ortho_height: 12.0,
-            camera_yaw: 0.45,
-            camera_pitch: -0.28,
-            camera_dist: 13.5,
-            camera_target: Vec3::new(0.0, 1.5, 0.0),
+            controllers: ControllerRuntime::default(),
             show_panels: true,
             show_hierarchy: true,
             show_render_panel: true,
@@ -2647,9 +2629,7 @@ impl VoodooEditorApp {
                 mesh_buckets: &mut self.mesh_buckets,
                 assets: &self.assets,
                 net: &mut self.net,
-                active_controller: &mut self.active_controller,
-                cinematic_controller: &mut self.cinematic_controller,
-                ortho_height: &mut self.ortho_height,
+                controllers: &mut self.controllers,
                 pointer_entity_slot: 0,
                 pointer_world_position: Vec3::ZERO,
                 pointer_distance: 0.0,
@@ -2761,20 +2741,20 @@ impl VoodooEditorApp {
         // 2. Camera mode update (Orbit, FPS, third-person, fly and pseudo-2D)
         let (w, h) = rhi.surface_size();
         self.scene.camera.aspect = w as f32 / h.max(1) as f32;
-        match self.active_controller {
+        match self.controllers.active {
             ControllerKind::Orbit => {
                 self.scene.camera.projection = ProjectionMode::Perspective;
-                let dir = Vec3::new(self.camera_pitch.cos() * self.camera_yaw.sin(), self.camera_pitch.sin(),
-                    self.camera_pitch.cos() * self.camera_yaw.cos()).normalize();
-                self.scene.camera.position = self.camera_target - dir * self.camera_dist;
+                let dir = Vec3::new(self.controllers.orbit.pitch.cos() * self.controllers.orbit.yaw.sin(), self.controllers.orbit.pitch.sin(),
+                    self.controllers.orbit.pitch.cos() * self.controllers.orbit.yaw.cos()).normalize();
+                self.scene.camera.position = self.controllers.orbit.target - dir * self.controllers.orbit.distance;
                 self.scene.camera.forward = dir;
             }
             ControllerKind::FirstPerson => {
                 self.scene.camera.projection = ProjectionMode::Perspective;
-                self.fps.step(dt, self.camera_yaw, &self.keys);
-                let dir = Vec3::new(self.camera_pitch.cos() * self.camera_yaw.sin(), self.camera_pitch.sin(),
-                    self.camera_pitch.cos() * self.camera_yaw.cos()).normalize();
-                self.scene.camera.position = self.fps.eye_position();
+                self.controllers.fps.step(dt, self.controllers.orbit.yaw, &self.keys);
+                let dir = Vec3::new(self.controllers.orbit.pitch.cos() * self.controllers.orbit.yaw.sin(), self.controllers.orbit.pitch.sin(),
+                    self.controllers.orbit.pitch.cos() * self.controllers.orbit.yaw.cos()).normalize();
+                self.scene.camera.position = self.controllers.fps.eye_position();
                 self.scene.camera.forward = dir;
             }
             ControllerKind::ThirdPerson => {
@@ -2792,30 +2772,30 @@ impl VoodooEditorApp {
                             .world(eid)
                             .map(|m| m.transform_point3(Vec3::ZERO))
                     })
-                    .unwrap_or(self.camera_target)
+                    .unwrap_or(self.controllers.orbit.target)
                     + Vec3::Y * 1.35;
-                self.camera_target = target;
-                let dir = Vec3::new(self.camera_pitch.cos() * self.camera_yaw.sin(), self.camera_pitch.sin(),
-                    self.camera_pitch.cos() * self.camera_yaw.cos()).normalize();
-                self.scene.camera.position = target - dir * self.camera_dist.max(3.0);
+                self.controllers.orbit.target = target;
+                let dir = Vec3::new(self.controllers.orbit.pitch.cos() * self.controllers.orbit.yaw.sin(), self.controllers.orbit.pitch.sin(),
+                    self.controllers.orbit.pitch.cos() * self.controllers.orbit.yaw.cos()).normalize();
+                self.scene.camera.position = target - dir * self.controllers.orbit.distance.max(3.0);
                 self.scene.camera.forward = dir;
             }
             ControllerKind::FlyMachine => {
                 self.scene.camera.projection = ProjectionMode::Perspective;
-                let forward = Vec3::new(self.camera_yaw.sin(), 0.0, self.camera_yaw.cos()).normalize_or_zero();
+                let forward = Vec3::new(self.controllers.orbit.yaw.sin(), 0.0, self.controllers.orbit.yaw.cos()).normalize_or_zero();
                 let right = forward.cross(Vec3::Y).normalize_or_zero();
                 let vertical = (if self.keys.space { 1.0 } else { 0.0 }) - (if self.keys.shift { 1.0 } else { 0.0 });
                 let movement = (forward * self.keys.move_z() + right * self.keys.move_x() + Vec3::Y * vertical).normalize_or_zero();
-                self.fps.feet_pos += movement * (self.fps.walk_speed * 1.8 * dt);
-                let dir = Vec3::new(self.camera_pitch.cos() * self.camera_yaw.sin(), self.camera_pitch.sin(),
-                    self.camera_pitch.cos() * self.camera_yaw.cos()).normalize();
-                self.scene.camera.position = self.fps.feet_pos;
+                self.controllers.fps.feet_pos += movement * (self.controllers.fps.walk_speed * 1.8 * dt);
+                let dir = Vec3::new(self.controllers.orbit.pitch.cos() * self.controllers.orbit.yaw.sin(), self.controllers.orbit.pitch.sin(),
+                    self.controllers.orbit.pitch.cos() * self.controllers.orbit.yaw.cos()).normalize();
+                self.scene.camera.position = self.controllers.fps.feet_pos;
                 self.scene.camera.forward = dir;
             }
             ControllerKind::Cinematic => {
                 self.scene.camera.projection = ProjectionMode::Perspective;
                 if let Some((position, forward, fov_deg)) =
-                    self.cinematic_controller.sample_step(dt)
+                    self.controllers.cinematic.sample_step(dt)
                 {
                     self.scene.camera.position = position;
                     self.scene.camera.forward = forward;
@@ -2825,8 +2805,8 @@ impl VoodooEditorApp {
             }
             ControllerKind::Platformer2D | ControllerKind::Ortho2D => {
                 self.scene.camera.projection = ProjectionMode::Orthographic;
-                self.scene.camera.ortho_height = self.ortho_height;
-                self.scene.camera.position = self.camera_target + Vec3::new(0.0, 0.0, self.camera_dist.max(18.0));
+                self.scene.camera.ortho_height = self.controllers.ortho_height;
+                self.scene.camera.position = self.controllers.orbit.target + Vec3::new(0.0, 0.0, self.controllers.orbit.distance.max(18.0));
                 self.scene.camera.forward = Vec3::NEG_Z;
                 self.scene.camera.up = Vec3::Y;
             }
@@ -2969,28 +2949,28 @@ impl VoodooEditorApp {
                                 (ControllerKind::Platformer2D, "Platformer (pseudo 2D)"),
                                 (ControllerKind::Cinematic, "Cinematic Camera"),
                             ] {
-                                if ui.selectable_label(self.active_controller == mode, label).clicked() {
+                                if ui.selectable_label(self.controllers.active == mode, label).clicked() {
                                     if mode == ControllerKind::FirstPerson || mode == ControllerKind::FlyMachine {
-                                        self.fps.feet_pos = self.scene.camera.position - Vec3::Y * self.fps.eye_height;
-                                        self.fps.vel = Vec3::ZERO;
+                                        self.controllers.fps.feet_pos = self.scene.camera.position - Vec3::Y * self.controllers.fps.eye_height;
+                                        self.controllers.fps.vel = Vec3::ZERO;
                                     }
                                     if mode == ControllerKind::Cinematic {
-                                        self.cinematic_controller.play();
-                                        if !self.cinematic_controller.playing {
+                                        self.controllers.cinematic.play();
+                                        if !self.controllers.cinematic.playing {
                                             ui.label("Add at least two keyframes first.");
                                             continue;
                                         }
                                     } else {
-                                        self.cinematic_controller.stop();
+                                        self.controllers.cinematic.stop();
                                     }
-                                    self.active_controller = mode;
+                                    self.controllers.active = mode;
                                     ui.close_menu();
                                 }
                             }
                             ui.separator();
                             ui.label("Cinematic Camera Path");
                             if ui.add(egui::Slider::new(
-                                &mut self.cinematic_controller.path.duration_sec,
+                                &mut self.controllers.cinematic.path.duration_sec,
                                 0.5..=60.0,
                             ).text("Duration (sec)")).changed() {
                                 self.project.dirty = true;
@@ -2998,15 +2978,15 @@ impl VoodooEditorApp {
                             ui.horizontal(|ui| {
                                 ui.label("Interpolation");
                                 egui::ComboBox::from_id_salt("cinematic_interpolation")
-                                    .selected_text(match self.cinematic_controller.path.interpolation {
+                                    .selected_text(match self.controllers.cinematic.path.interpolation {
                                         crate::input::CameraPathInterpolation::Linear => "Linear",
                                         crate::input::CameraPathInterpolation::CatmullRom => "Catmull-Rom",
                                     })
                                     .show_ui(ui, |ui| {
-                                        if ui.selectable_value(&mut self.cinematic_controller.path.interpolation, crate::input::CameraPathInterpolation::CatmullRom, "Catmull-Rom").changed() {
+                                        if ui.selectable_value(&mut self.controllers.cinematic.path.interpolation, crate::input::CameraPathInterpolation::CatmullRom, "Catmull-Rom").changed() {
                                             self.project.dirty = true;
                                         }
-                                        if ui.selectable_value(&mut self.cinematic_controller.path.interpolation, crate::input::CameraPathInterpolation::Linear, "Linear").changed() {
+                                        if ui.selectable_value(&mut self.controllers.cinematic.path.interpolation, crate::input::CameraPathInterpolation::Linear, "Linear").changed() {
                                             self.project.dirty = true;
                                         }
                                     });
@@ -3014,26 +2994,26 @@ impl VoodooEditorApp {
                             ui.horizontal(|ui| {
                                 ui.label("Playback");
                                 egui::ComboBox::from_id_salt("cinematic_loop_mode")
-                                    .selected_text(match self.cinematic_controller.path.loop_mode {
+                                    .selected_text(match self.controllers.cinematic.path.loop_mode {
                                         crate::input::CameraPathLoopMode::Once => "Once",
                                         crate::input::CameraPathLoopMode::Loop => "Loop",
                                         crate::input::CameraPathLoopMode::PingPong => "Ping-Pong",
                                     })
                                     .show_ui(ui, |ui| {
-                                        if ui.selectable_value(&mut self.cinematic_controller.path.loop_mode, crate::input::CameraPathLoopMode::Once, "Once").changed() {
+                                        if ui.selectable_value(&mut self.controllers.cinematic.path.loop_mode, crate::input::CameraPathLoopMode::Once, "Once").changed() {
                                             self.project.dirty = true;
                                         }
-                                        if ui.selectable_value(&mut self.cinematic_controller.path.loop_mode, crate::input::CameraPathLoopMode::Loop, "Loop").changed() {
+                                        if ui.selectable_value(&mut self.controllers.cinematic.path.loop_mode, crate::input::CameraPathLoopMode::Loop, "Loop").changed() {
                                             self.project.dirty = true;
                                         }
-                                        if ui.selectable_value(&mut self.cinematic_controller.path.loop_mode, crate::input::CameraPathLoopMode::PingPong, "Ping-Pong").changed() {
+                                        if ui.selectable_value(&mut self.controllers.cinematic.path.loop_mode, crate::input::CameraPathLoopMode::PingPong, "Ping-Pong").changed() {
                                             self.project.dirty = true;
                                         }
                                     });
                             });
                             ui.horizontal(|ui| {
                                 if ui.button("Add Current Camera Pose").clicked() {
-                                    self.cinematic_controller.add_current_pose(
+                                    self.controllers.cinematic.add_current_pose(
                                         self.scene.camera.position,
                                         self.scene.camera.forward,
                                         self.scene.camera.fov_y_rad,
@@ -3041,13 +3021,13 @@ impl VoodooEditorApp {
                                     self.project.dirty = true;
                                 }
                                 if ui.button("Clear Path").clicked() {
-                                    self.cinematic_controller.path.keyframes.clear();
-                                    self.cinematic_controller.stop();
+                                    self.controllers.cinematic.path.keyframes.clear();
+                                    self.controllers.cinematic.stop();
                                     self.project.dirty = true;
                                 }
                             });
                             let mut remove_keyframe = None;
-                            for (index, keyframe) in self.cinematic_controller.path.keyframes.iter_mut().enumerate() {
+                            for (index, keyframe) in self.controllers.cinematic.path.keyframes.iter_mut().enumerate() {
                                 ui.collapsing(format!("Keyframe {}", index + 1), |ui| {
                                     ui.horizontal(|ui| {
                                         ui.label("Position");
@@ -3074,21 +3054,21 @@ impl VoodooEditorApp {
                                 });
                             }
                             if let Some(index) = remove_keyframe {
-                                self.cinematic_controller.path.keyframes.remove(index);
+                                self.controllers.cinematic.path.keyframes.remove(index);
                                 self.project.dirty = true;
                             }
-                            ui.label(format!("{} keyframes", self.cinematic_controller.path.keyframes.len()));
+                            ui.label(format!("{} keyframes", self.controllers.cinematic.path.keyframes.len()));
                             ui.horizontal(|ui| {
                                 if ui.button("Play Path").clicked() {
-                                    self.cinematic_controller.play();
-                                    if self.cinematic_controller.playing {
-                                        self.active_controller = ControllerKind::Cinematic;
+                                    self.controllers.cinematic.play();
+                                    if self.controllers.cinematic.playing {
+                                        self.controllers.active = ControllerKind::Cinematic;
                                     }
                                 }
                                 if ui.button("Stop Path").clicked() {
-                                    self.cinematic_controller.stop();
-                                    if self.active_controller == ControllerKind::Cinematic {
-                                        self.active_controller = ControllerKind::Orbit;
+                                    self.controllers.cinematic.stop();
+                                    if self.controllers.active == ControllerKind::Cinematic {
+                                        self.controllers.active = ControllerKind::Orbit;
                                     }
                                 }
                             });
@@ -3240,25 +3220,25 @@ impl VoodooEditorApp {
                     ui.separator();
                     ui.label("Cam:");
                     if ui
-                        .selectable_label(self.active_controller == ControllerKind::Orbit, "Orbit")
+                        .selectable_label(self.controllers.active == ControllerKind::Orbit, "Orbit")
                         .clicked()
                     {
-                        self.active_controller = ControllerKind::Orbit;
-                        self.cinematic_controller.stop();
+                        self.controllers.active = ControllerKind::Orbit;
+                        self.controllers.cinematic.stop();
                     }
                     if ui
-                        .selectable_label(self.active_controller == ControllerKind::FirstPerson, "FPS")
+                        .selectable_label(self.controllers.active == ControllerKind::FirstPerson, "FPS")
                         .clicked()
                     {
-                        self.active_controller = ControllerKind::FirstPerson;
-                        self.cinematic_controller.stop();
+                        self.controllers.active = ControllerKind::FirstPerson;
+                        self.controllers.cinematic.stop();
                     }
                     if ui
-                        .selectable_label(self.active_controller == ControllerKind::Ortho2D, "Ortho2D")
+                        .selectable_label(self.controllers.active == ControllerKind::Ortho2D, "Ortho2D")
                         .clicked()
                     {
-                        self.active_controller = ControllerKind::Ortho2D;
-                        self.cinematic_controller.stop();
+                        self.controllers.active = ControllerKind::Ortho2D;
+                        self.controllers.cinematic.stop();
                     }
                     ui.separator();
                     ui.label(format!("FPS: {:.0}", 1.0 / dt.max(0.001)));
@@ -4515,7 +4495,7 @@ impl VoodooEditorApp {
         SavedProjectFile {
             version: 1,
             project_name: self.project.name.clone(),
-            camera_mode: match self.active_controller {
+            camera_mode: match self.controllers.active {
                 ControllerKind::Orbit => 0,
                 ControllerKind::FirstPerson => 1,
                 ControllerKind::Ortho2D => 2,
@@ -4524,12 +4504,12 @@ impl VoodooEditorApp {
                 ControllerKind::Platformer2D => 5,
                 ControllerKind::Cinematic => 6,
             },
-            cinematic_path: self.cinematic_controller.path.clone(),
-            camera_yaw: self.camera_yaw,
-            camera_pitch: self.camera_pitch,
-            camera_dist: self.camera_dist,
-            camera_target: self.camera_target.to_array(),
-            ortho_height: self.ortho_height,
+            cinematic_path: self.controllers.cinematic.path.clone(),
+            camera_yaw: self.controllers.orbit.yaw,
+            camera_pitch: self.controllers.orbit.pitch,
+            camera_dist: self.controllers.orbit.distance,
+            camera_target: self.controllers.orbit.target.to_array(),
+            ortho_height: self.controllers.ortho_height,
             render: SavedRenderSettings {
                 enable_hiz_occlusion: self.renderer.settings.enable_hiz_occlusion,
                 enable_ssr: self.renderer.settings.enable_ssr,
@@ -4740,7 +4720,7 @@ impl VoodooEditorApp {
         }
         self.scene.transforms.propagate();
 
-        self.active_controller = match doc.camera_mode {
+        self.controllers.active = match doc.camera_mode {
             1 => ControllerKind::FirstPerson,
             2 => ControllerKind::Ortho2D,
             3 => ControllerKind::ThirdPerson,
@@ -4749,13 +4729,13 @@ impl VoodooEditorApp {
             6 => ControllerKind::Cinematic,
             _ => ControllerKind::Orbit,
         };
-        self.cinematic_controller.path = doc.cinematic_path;
-        self.cinematic_controller.stop();
-        self.camera_yaw = doc.camera_yaw;
-        self.camera_pitch = doc.camera_pitch;
-        self.camera_dist = doc.camera_dist;
-        self.camera_target = Vec3::from_array(doc.camera_target);
-        self.ortho_height = doc.ortho_height;
+        self.controllers.cinematic.path = doc.cinematic_path;
+        self.controllers.cinematic.stop();
+        self.controllers.orbit.yaw = doc.camera_yaw;
+        self.controllers.orbit.pitch = doc.camera_pitch;
+        self.controllers.orbit.distance = doc.camera_dist;
+        self.controllers.orbit.target = Vec3::from_array(doc.camera_target);
+        self.controllers.ortho_height = doc.ortho_height;
 
         self.renderer.settings.enable_hiz_occlusion = doc.render.enable_hiz_occlusion;
         self.renderer.settings.enable_ssr = doc.render.enable_ssr;

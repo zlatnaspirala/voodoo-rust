@@ -154,6 +154,46 @@ fn catmull_rom(p0: Vec3, p1: Vec3, p2: Vec3, p3: Vec3, t: f32) -> Vec3 {
         + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3)
 }
 
+#[derive(Debug, Clone)]
+pub struct OrbitControllerState {
+    pub yaw: f32,
+    pub pitch: f32,
+    pub distance: f32,
+    pub target: Vec3,
+}
+
+impl Default for OrbitControllerState {
+    fn default() -> Self {
+        Self {
+            yaw: 0.45,
+            pitch: -0.28,
+            distance: 13.5,
+            target: Vec3::new(0.0, 1.5, 0.0),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ControllerRuntime {
+    pub active: ControllerKind,
+    pub orbit: OrbitControllerState,
+    pub fps: FpsControllerState,
+    pub cinematic: CinematicControllerState,
+    pub ortho_height: f32,
+}
+
+impl Default for ControllerRuntime {
+    fn default() -> Self {
+        Self {
+            active: ControllerKind::Orbit,
+            orbit: OrbitControllerState::default(),
+            fps: FpsControllerState::default(),
+            cinematic: CinematicControllerState::default(),
+            ortho_height: 12.0,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct KeyboardState {
     pub w: bool,
