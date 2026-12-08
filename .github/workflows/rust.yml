@@ -114,17 +114,26 @@ jobs:
   # ==========================================
   # WEBASSEMBLY
   # ==========================================
+  
   web:
-    name: WebAssembly
+    name: WebAssembly - Emscripten
     runs-on: ubuntu-latest
 
     steps:
       - uses: actions/checkout@v4
+
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: wasm32-unknown-unknown
+          targets: wasm32-unknown-emscripten
 
-      - name: Build Web Target
+      - name: Setup Emscripten
+        uses: mymindstorm/setup-emsdk@v14
+
+      - name: Verify Emscripten
+        run: emcc --version
+
+      - name: Build Web Editor
         working-directory: voodoo-rust
-        run: cargo check -p voodoo-editor --release --target wasm32-unknown-unknown
+        run: cargo build -p voodoo-editor --release --target wasm32-unknown-emscripten
+        
         
