@@ -1,5 +1,5 @@
 use glam::{EulerRot, Quat, Vec3};
-use voodoo_core::{EntityId, LightData, LightKind, Scene, VertexAnimMode, WaterPlaneData};
+use voodoo_core::{EntityId, LightKind, Scene, VertexAnimMode};
 use voodoo_gltf::{
     BlockingVolumesDocument, TerrainPreset, import_blocking_volumes_json,
 };
@@ -24,6 +24,7 @@ pub struct HierarchyUiState {
     pub pending_terrain_spawn: Option<BlockingVolumesDocument>,
     pub pending_terrain_export: bool,
     pub pending_spawn_object: Option<PendingSpawnKind>,
+    pub pending_spawn_geometry: Option<String>,
     pub pending_create_subscript: Option<EntityId>,
     pub pending_open_subscript: Option<EntityId>,
     pub pending_delete_entity: Option<EntityId>,
@@ -43,6 +44,7 @@ impl Default for HierarchyUiState {
             pending_terrain_spawn: None,
             pending_terrain_export: false,
             pending_spawn_object: None,
+            pending_spawn_geometry: None,
             pending_create_subscript: None,
             pending_open_subscript: None,
             pending_delete_entity: None,
@@ -61,6 +63,7 @@ impl HierarchyUiState {
         sub_scripts: &std::collections::HashMap<EntityId, crate::project::SubScriptData>,
         hidden_entities: &std::collections::HashSet<EntityId>,
         imported_animations: &[(voodoo_gltf::AnimationClip, Vec<EntityId>)],
+        signaling_status: &str,
     ) {
         ui.heading("Scene Hierarchy (Flat SoA)");
         ui.label(format!(
@@ -68,34 +71,6 @@ impl HierarchyUiState {
             scene.entities.len(),
             scene.instances.len()
         ));
-        ui.horizontal_wrapped(|ui| {
-            ui.label("+ Add:");
-            if ui.small_button("Cube").clicked() {
-                self.pending_spawn_object = Some(PendingSpawnKind::Cube);
-            }
-            if ui.small_button("Sphere").clicked() {
-                self.pending_spawn_object = Some(PendingSpawnKind::Sphere);
-            }
-            if ui.small_button("Water").clicked() {
-                let eid = scene.spawn_water_plane(WaterPlaneData::default());
-                self.selected_entity = Some(eid);
-                self.scene_modified = true;
-            }
-            if ui.small_button("Light").clicked() {
-                let idx = scene.entities.len();
-                let light = LightData {
-                    kind: LightKind::Point,
-                    position: Vec3::new(0.0, 4.0, 0.0),
-                    intensity: 8.0,
-                    range: 28.0,
-                    casts_shadows: false,
-                    ..Default::default()
-                };
-                let eid = scene.spawn_light(format!("Light_{idx}"), light);
-                self.selected_entity = Some(eid);
-                self.scene_modified = true;
-            }
-        });
         ui.separator();
 
         egui::ScrollArea::vertical().max_height(180.0).show(ui, |ui| {
@@ -513,58 +488,9 @@ impl HierarchyUiState {
         }
 
         ui.separator();
-        ui.heading("Terrain JSON (blocking-volumes-v1)");
-        ui.horizontal(|ui| {
-            egui::ComboBox::from_id_salt("terrain_preset_cb")
-                .selected_text(self.terrain_preset.label())
-                .show_ui(ui, |ui| {
-                    for &p in TerrainPreset::all() {
-                        ui.selectable_value(&mut self.terrain_preset, p, p.label());
-                    }
-                });
-            ui.add(
-                egui::DragValue::new(&mut self.terrain_height_scale)
-                    .speed(0.1)
-                    .prefix("H:"),
-            );
-        });
-        ui.horizontal(|ui| {
-            if ui.button("Export JSON").clicked() {
-                self.pending_terrain_export = true;
-            }
-            if ui.button("Import JSON").clicked() {
-                match import_blocking_volumes_json(&self.terrain_json) {
-                    Ok(doc) => {
-                        if let Some(t) = doc.terrains.first() {
-                            self.terrain_height_scale = t.height_scale;
-                        }
-                        self.terrain_status = format!(
-                            "Loaded {} vols, {} terrains",
-                            doc.volumes.len(),
-                            doc.terrains.len()
-                        );
-                        self.pending_terrain_spawn = Some(doc);
-                        self.scene_modified = true;
-                    }
-                    Err(e) => self.terrain_status = format!("Parse Error: {e}"),
-                }
-            }
-        });
-        if !self.terrain_status.is_empty() {
-            ui.small(&self.terrain_status);
-        }
-        if !self.terrain_json.is_empty() {
-            egui::ScrollArea::vertical().max_height(70.0).show(ui, |ui| {
-                ui.add(
-                    egui::TextEdit::multiline(&mut self.terrain_json)
-                        .desired_rows(3)
-                        .desired_width(f32::INFINITY),
-                );
-            });
-        }
-
-        ui.separator();
         ui.heading("WebRTC Multiplayer");
+        ui.small("Signaling console · Left panel");
+        ui.label(format!("Server: {signaling_status}"));
         ui.label(format!("Physics: {}", physics.backend_name()));
         ui.text_edit_singleline(&mut self.signal_url);
         ui.text_edit_singleline(&mut self.room_name);

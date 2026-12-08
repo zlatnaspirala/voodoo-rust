@@ -436,6 +436,85 @@ pub fn create_sprite_quad(width: f32, height: f32) -> GeometryBucket {
     finalize_bucket(vertices, indices)
 }
 
+
+fn create_named_polygon(sides: usize, radius: f32, depth: f32, inner: f32, wobble: f32) -> GeometryBucket {
+    let points: Vec<Vec2> = (0..sides).map(|i| {
+        let a = i as f32 / sides as f32 * std::f32::consts::TAU;
+        let r = (if inner > 0.0 && i % 2 == 1 { inner } else { radius })
+            * (1.0 + wobble * (i as f32 * 2.13).sin());
+        Vec2::new(a.cos() * r, a.sin() * r)
+    }).collect();
+    let half = depth.max(0.02) * 0.5;
+    let mut vertices = Vec::new();
+    let mut indices = Vec::new();
+    for (layer, z) in [-half, half].into_iter().enumerate() {
+        for (i, pt) in points.iter().enumerate() {
+            vertices.push(PackedVertex {
+                position: [pt.x, pt.y, z],
+                normal: if layer == 0 { (-Vec3::Z).to_array() } else { Vec3::Z.to_array() },
+                tangent: [1.0, 0.0, 0.0, 1.0],
+                uv: [i as f32 / sides as f32, layer as f32],
+            });
+        }
+    }
+    for i in 1..sides.saturating_sub(1) {
+        indices.extend_from_slice(&[0, i as u32 + 1, i as u32]);
+        let base = sides as u32;
+        indices.extend_from_slice(&[base, base + i as u32, base + i as u32 + 1]);
+    }
+    for i in 0..sides {
+        let a = points[i]; let b = points[(i + 1) % sides]; let e = b - a;
+        let n = Vec3::new(e.y, -e.x, 0.0).normalize_or_zero();
+        let base = vertices.len() as u32;
+        for (pt, z, u) in [(a,-half,0.0),(b,-half,1.0),(b,half,1.0),(a,half,0.0)] {
+            vertices.push(PackedVertex { position:[pt.x,pt.y,z], normal:n.to_array(),
+                tangent:[e.x,e.y,0.0,1.0], uv:[u,(z+half)/(2.0*half)] });
+        }
+        indices.extend_from_slice(&[base,base+1,base+2,base,base+2,base+3]);
+    }
+    finalize_bucket(vertices, indices)
+}
+
+fn create_half_pipe() -> GeometryBucket {
+    let (a,b)=(48_u32,20_u32); let mut vertices=Vec::new(); let mut indices=Vec::new();
+    for x in 0..=a { let u=x as f32/a as f32; for z in 0..=b {
+        let v=z as f32/b as f32; let t=(v-0.5)*std::f32::consts::PI;
+        let n=Vec3::new(0.0,t.cos(),-t.sin()).normalize();
+        vertices.push(PackedVertex{position:[(u-0.5)*4.0,1.0-t.cos(),t.sin()*1.2],
+            normal:n.to_array(),tangent:[1.0,0.0,0.0,1.0],uv:[u*4.0,v]});
+    }}
+    let stride=b+1; for x in 0..a { for z in 0..b {
+        let i=x*stride+z; indices.extend_from_slice(&[i,i+stride,i+1,i+1,i+stride,i+stride+1]);
+    }}
+    finalize_bucket(vertices,indices)
+}
+
+/// Named procedural geometry entry point used by the editor's Add menu.
+pub fn create_named_geometry(name: &str) -> GeometryBucket {
+    match name {
+        "halfPipe" => create_half_pipe(),
+        "quad" => create_plane(1.0,1),
+        "cube" => create_box(Vec3::splat(0.75)),
+        "sphere" => create_pbr_sphere(1.0,24,36),
+        "pyramid" | "pyramidFractal" => create_cone(0.95,1.6,4),
+        "star" | "starPrism" => create_named_polygon(10,1.0,0.25,0.42,0.0),
+        "circle" | "circle2" | "circlePlane" => create_named_polygon(48,1.0,0.04,0.0,0.0),
+        "diamond" => create_named_polygon(4,1.0,0.3,0.0,0.0),
+        "meteor" => create_named_polygon(9,0.9,0.8,0.0,0.28),
+        "rock" => create_named_polygon(11,0.9,0.7,0.0,0.2),
+        "thunder" => create_named_polygon(6,1.0,0.12,0.0,0.55),
+        "shard" => create_named_polygon(4,1.0,0.12,0.0,0.75),
+        "ring" => create_torus(0.85,0.16,48,12),
+        "icosahedron" => create_icosphere(1.0,0),
+        "dodecahedron" => create_icosphere(1.0,1),
+        "torusKnot" => create_torus_knot(2,3,0.42,0.12,96,10),
+        "mobius" => create_torus(0.8,0.08,64,8),
+        "crystal" => create_named_polygon(6,0.8,1.2,0.0,0.0),
+        "crescent" => create_named_polygon(24,1.0,0.2,0.72,0.0),
+        _ => create_box(Vec3::splat(0.75)),
+    }
+}
+
 /// Creates a tesselated cube (`subdivs x subdivs` quads per face) ideal for
 /// XPBD softbody squishing and GPU vertex/morph animation.
 pub fn create_subdivided_box(half_extents: Vec3, subdivs: u32) -> GeometryBucket {
