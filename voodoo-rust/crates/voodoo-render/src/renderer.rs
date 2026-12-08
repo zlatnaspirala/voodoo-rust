@@ -688,6 +688,16 @@ impl VoodooRenderer {
                     });
                 }
                 let instance_count = gpu.gpu_instances_scratch.len() as u32;
+                let draw_capacity = if self.settings.cull_mode == CullModeKind::Meshlet64 {
+                    gpu.gpu_instances_scratch
+                        .iter()
+                        .map(|inst| self.geometry.meshlet_count_of(inst.mesh_id).max(1))
+                        .sum::<usize>()
+                        .min(u32::MAX as usize) as u32
+                } else {
+                    instance_count
+                };
+                gpu.cull_pass.ensure_draw_capacity(rhi, draw_capacity);
                 if !gpu.gpu_instances_scratch.is_empty() {
                     rhi.write_buffer(
                         gpu.instances_buf,
@@ -778,8 +788,10 @@ impl VoodooRenderer {
                         gpu.cam_buf,
                         gpu.instances_buf,
                         self.geometry.mesh_desc_buffer,
+                        self.geometry.meshlet_buffer,
                         targets.hiz_full_view,
                         instance_count,
+                        draw_capacity,
                         targets.hiz_mip_views.len() as u32,
                         self.settings.enable_hiz_occlusion && gpu.hiz_valid,
                         self.settings.cull_mode,
@@ -800,6 +812,7 @@ impl VoodooRenderer {
                         gpu.cull_pass.indirect_buf,
                         gpu.cull_pass.draw_count_buf,
                         instance_count,
+                        draw_capacity,
                         targets.normal_rough_view,
                         targets.motion_view,
                         targets.depth_view,
@@ -834,6 +847,7 @@ impl VoodooRenderer {
                         gpu.cull_pass.indirect_buf,
                         gpu.cull_pass.draw_count_buf,
                         instance_count,
+                        draw_capacity,
                         targets.width,
                         targets.height,
                     );
@@ -882,6 +896,7 @@ impl VoodooRenderer {
                         gpu.cull_pass.indirect_buf,
                         gpu.cull_pass.draw_count_buf,
                         instance_count,
+                        draw_capacity,
                         targets.hdr_view,
                         targets.depth_view,
                     );
