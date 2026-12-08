@@ -4400,6 +4400,7 @@ impl VoodooEditorApp {
         self.scene.probes.clear();
         self.physics.clear();
         self.imported_animations.clear();
+        self.hierarchy_hidden_entities.clear();
         self.entity_primitives.clear();
         self.entity_physics_desc.clear();
         self.entity_sub_scripts.clear();
