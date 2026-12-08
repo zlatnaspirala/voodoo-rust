@@ -1,5 +1,5 @@
 
-name: VOODOO RUST - Cross Platform Build
+name: VOODOO RUST - Cross Platform Build 0.1
 
 on:
   push:
@@ -84,7 +84,6 @@ jobs:
   # ==========================================
   # ANDROID
   # ==========================================
-
   android:
     name: Android ARM64
     runs-on: ubuntu-latest
@@ -115,11 +114,91 @@ jobs:
         working-directory: voodoo-rust
         run: cargo ndk -t arm64-v8a build -p voodoo-editor --release
 
+  # ==========================================
+  # ANDROID TV
+  # ==========================================
+  android-tv:
+    name: Android TV (${{ matrix.abi }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rust_target: aarch64-linux-android
+            abi: arm64-v8a
+          - rust_target: x86_64-linux-android
+            abi: x86_64
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android NDK
+        run: sdkmanager "ndk;27.2.12479018"
+
+      - name: Configure NDK
+        run: |
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> $GITHUB_ENV
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk
+
+      - name: Build Android TV Editor
+        working-directory: voodoo-rust
+        run: cargo ndk -t ${{ matrix.abi }} build -p voodoo-editor --release
+
+  # ==========================================
+  # RASPBERRY PI 4 & 5 (ARM64)
+  # ==========================================
+  raspberry-pi:
+    name: Raspberry Pi 4 & 5 (aarch64)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-gnu
+
+      - name: Install ARM64 cross-compiler and build tools
+        run: |
+          sudo dpkg --add-architecture arm64
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential pkg-config cmake \
+            gcc-aarch64-linux-gnu g++-aarch64-linux-gnu \
+            libvulkan-dev:arm64 libx11-dev:arm64 libxcursor-dev:arm64 \
+            libxrandr-dev:arm64 libxi-dev:arm64 libxkbcommon-dev:arm64 \
+            libwayland-dev:arm64 libasound2-dev:arm64
+
+      - name: Configure ARM64 linker and PKG_CONFIG
+        run: |
+          echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >> $GITHUB_ENV
+          echo "CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc" >> $GITHUB_ENV
+          echo "CXX_aarch64_unknown_linux_gnu=aarch64-linux-gnu-g++" >> $GITHUB_ENV
+          echo "PKG_CONFIG_ALLOW_CROSS=1" >> $GITHUB_ENV
+          echo "PKG_CONFIG_PATH_aarch64_unknown_linux_gnu=/usr/lib/aarch64-linux-gnu/pkgconfig" >> $GITHUB_ENV
+
+      - name: Build Raspberry Pi Editor
+        working-directory: voodoo-rust
+        run: cargo build -p voodoo-editor --release --target aarch64-unknown-linux-gnu
+
+      - name: Build Raspberry Pi Signaling
+        working-directory: voodoo-rust
+        run: cargo build -p voodoo-signaling --release --target aarch64-unknown-linux-gnu
 
   # ==========================================
   # WEBASSEMBLY
   # ==========================================
-  
   web:
     name: WebAssembly - Emscripten
     runs-on: ubuntu-latest
