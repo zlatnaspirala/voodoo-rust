@@ -121,6 +121,7 @@ impl PrePass {
         indirect_buf: BufferHandle,
         draw_count_buf: BufferHandle,
         instance_count: u32,
+        draw_capacity: u32,
         normal_rough_view: TextureViewHandle,
         motion_view: TextureViewHandle,
         depth_view: TextureViewHandle,
@@ -199,7 +200,7 @@ impl PrePass {
                     depth_store: true,
                 }),
             });
-            if instance_count > 0 {
+            if draw_capacity > 0 {
                 rp.set_pipeline(self.pipeline);
                 rp.set_bind_group(0, bg);
                 rp.set_vertex_buffer(0, vertex_buf, 0);
@@ -210,11 +211,11 @@ impl PrePass {
                         0,
                         draw_count_buf,
                         0,
-                        instance_count,
+                        draw_capacity,
                     );
                 } else {
                     let stride = std::mem::size_of::<DrawIndexedIndirectArgs>() as u64;
-                    for i in 0..instance_count {
+                    for i in 0..draw_capacity {
                         rp.draw_indexed_indirect(indirect_buf, i as u64 * stride);
                     }
                 }
