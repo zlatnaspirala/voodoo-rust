@@ -1,6 +1,6 @@
 use crate::animation::{AnimationChannel, AnimationClip, AnimationValues};
 use crate::geometry::{GeometryBucket, PackedVertex, PbrMaterialAsset, compute_bounds};
-use crate::lod_builder::{build_lod_chain, build_meshlets};
+use crate::lod_builder::{build_lod_chain, build_lod_chain_with_optimization, build_meshlets};
 use glam::{Mat4, Quat, Vec3};
 use gltf::animation::util::ReadOutputs;
 use voodoo_core::{LightData, LightKind, Transform};
@@ -104,8 +104,15 @@ pub fn load_glb_bytes(bytes: &[u8]) -> Result<SceneImport, GltfError> {
                 .map(|ind| ind.into_u32().collect())
                 .unwrap_or_else(|| (0..vertices.len() as u32).collect());
 
-            let (lod_indices, lod_thresholds) = build_lod_chain(&vertices, &indices);
-            let meshlets = build_meshlets(&vertices, &lod_indices[0]);
+            let optimize_geometry = prim.material().alpha_mode() == gltf::material::AlphaMode::Opaque;
+            let (mut lod_indices, lod_thresholds) =
+                build_lod_chain_with_optimization(&vertices, &indices, optimize_geometry);
+            let (meshlets, meshlet_indices) = if optimize_geometry {
+                build_meshlets(&vertices, &lod_indices[0])
+            } else {
+                (Vec::new(), lod_indices[0].clone())
+            };
+            lod_indices[0] = meshlet_indices;
             let bounds = compute_bounds(&vertices);
 
             let idx = meshes.len();
@@ -452,8 +459,9 @@ pub fn load_obj_bytes(bytes: &[u8]) -> Result<SceneImport, GltfError> {
     let mut meshes = Vec::with_capacity(builders.len());
     let mut nodes = Vec::with_capacity(builders.len());
     for (idx, b) in builders.into_iter().enumerate() {
-        let (lod_indices, lod_thresholds) = build_lod_chain(&b.vertices, &b.indices);
-        let meshlets = build_meshlets(&b.vertices, &lod_indices[0]);
+        let (mut lod_indices, lod_thresholds) = build_lod_chain(&b.vertices, &b.indices);
+        let (meshlets, meshlet_indices) = build_meshlets(&b.vertices, &lod_indices[0]);
+        lod_indices[0] = meshlet_indices;
         let bounds = compute_bounds(&b.vertices);
         meshes.push(ImportedMesh {
             name: b.name.clone(),
