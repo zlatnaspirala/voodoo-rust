@@ -396,16 +396,31 @@ fn run_platform_package_build(
             };
             command.env("EMSDK", &emsdk);
             let emscripten_bin = emsdk.join("upstream/emscripten");
-            let compiler_suffix = if cfg!(windows) { ".bat" } else { "" };
-            let emcc = emscripten_bin.join(format!("emcc{compiler_suffix}"));
-            let emxx = emscripten_bin.join(format!("em++{compiler_suffix}"));
-            if !emcc.is_file() || !emxx.is_file() {
+            // Emscripten 6.0+ ships native .exe launchers on Windows instead
+            // of the older .bat wrappers. Support both SDK layouts.
+            let find_compiler = |name: &str| {
+                let candidates: &[&str] = if cfg!(windows) {
+                    &[".exe", ".bat", ""]
+                } else {
+                    &[""]
+                };
+                candidates
+                    .iter()
+                    .map(|suffix| emscripten_bin.join(format!("{name}{suffix}")))
+                    .find(|path| path.is_file())
+            };
+            let Some(emcc) = find_compiler("emcc") else {
                 return format!(
-                    "Emscripten compiler tools are missing. Expected {} and {}",
-                    emcc.display(),
-                    emxx.display()
+                    "Emscripten C compiler not found in {} (checked emcc.exe, emcc.bat and emcc)",
+                    emscripten_bin.display()
                 );
-            }
+            };
+            let Some(emxx) = find_compiler("em++") else {
+                return format!(
+                    "Emscripten C++ compiler not found in {} (checked em++.exe, em++.bat and em++)",
+                    emscripten_bin.display()
+                );
+            };
             // cc-rs build scripts do not reliably resolve the Emscripten wrappers
             // from PATH on Windows. Pass the configured SDK tools explicitly.
             for target in ["wasm32-unknown-emscripten", "wasm32_unknown_emscripten"] {
