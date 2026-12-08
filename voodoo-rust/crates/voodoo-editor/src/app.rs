@@ -32,16 +32,21 @@ use voodoo_physics::{BodyDesc, BodyShape, MotionType, PhysicsWorld};
 use voodoo_render::{CullModeKind, VoodooRenderer};
 use voodoo_rhi::RhiDevice;
 use std::collections::HashMap;
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
+use std::thread;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 struct PackageConfig {
     android_ndk_path: String,
+    android_sdk_path: String,
     jolt_physics_path: String,
     emsdk_path: String,
+    desktop_icon_path: String,
+    desktop_start_fullscreen: bool,
     android_gradle_project: String,
     android_keystore_path: String,
     android_key_alias: String,
@@ -53,8 +58,13 @@ impl Default for PackageConfig {
             android_ndk_path: std::env::var("ANDROID_NDK_HOME")
                 .or_else(|_| std::env::var("ANDROID_NDK_ROOT"))
                 .unwrap_or_default(),
+            android_sdk_path: std::env::var("ANDROID_HOME")
+                .or_else(|_| std::env::var("ANDROID_SDK_ROOT"))
+                .unwrap_or_default(),
             jolt_physics_path: std::env::var("JOLT_PHYSICS_DIR").unwrap_or_default(),
             emsdk_path: std::env::var("EMSDK").unwrap_or_default(),
+            desktop_icon_path: String::new(),
+            desktop_start_fullscreen: false,
             android_gradle_project: String::new(),
             android_keystore_path: String::new(),
             android_key_alias: String::new(),
@@ -90,6 +100,35 @@ impl PackageConfig {
             return Err("Not a valid Android NDK root (source.properties / LLVM toolchain missing)".into());
         }
         Ok(path)
+    }
+
+    fn validate_android_sdk(&self) -> Result<PathBuf, String> {
+        let path = PathBuf::from(self.android_sdk_path.trim());
+        if !path.is_absolute() {
+            return Err("Enter an absolute Android SDK path".into());
+        }
+        if !path.join("platform-tools").is_dir()
+            || !path.join("platforms").is_dir()
+            || !path.join("build-tools").is_dir()
+        {
+            return Err("Not a valid Android SDK root (platform-tools, platforms and build-tools are required)".into());
+        }
+        Ok(path)
+    }
+
+    fn validate_desktop_icon(&self) -> Result<Option<PathBuf>, String> {
+        if self.desktop_icon_path.trim().is_empty() {
+            return Ok(None);
+        }
+        let path = PathBuf::from(self.desktop_icon_path.trim());
+        if !path.is_absolute() || !path.is_file() {
+            return Err("Choose an existing icon file using an absolute path".into());
+        }
+        let ext = path.extension().and_then(|value| value.to_str()).unwrap_or("").to_ascii_lowercase();
+        if !["ico", "png", "icns"].contains(&ext.as_str()) {
+            return Err("Icon must be .ico, .png or .icns".into());
+        }
+        Ok(Some(path))
     }
 
     fn validate_jolt(&self) -> Result<PathBuf, String> {
@@ -160,6 +199,10 @@ struct PackageBuildOptions {
     android_armv7: bool,
     android_signing: bool,
     android_keystore_password: String,
+}
+
+pub fn desktop_start_fullscreen() -> bool {
+    PackageConfig::load().desktop_start_fullscreen
 }
 
 fn package_workspace_root() -> PathBuf {
@@ -1888,6 +1931,8 @@ pub struct VoodooEditorApp {
     pub package_status: String,
     pub dedicated_server_status: String,
     dedicated_server: Option<Child>,
+    signaling_log: Vec<String>,
+    signaling_log_rx: Option<Receiver<String>>,
     package_config: PackageConfig,
     show_package_config_popup: bool,
     package_target_popup: Option<PackageTarget>,
@@ -2175,6 +2220,8 @@ impl VoodooEditorApp {
             package_status: String::new(),
             dedicated_server_status: "Dedicated server stopped".into(),
             dedicated_server: None,
+            signaling_log: Vec::new(),
+            signaling_log_rx: None,
             package_config: PackageConfig::load(),
             show_package_config_popup: false,
             package_target_popup: None,
