@@ -4729,7 +4729,7 @@ impl VoodooEditorApp {
             6 => ControllerKind::Cinematic,
             _ => ControllerKind::Orbit,
         };
-        self.controllers.cinematic.path = doc.cinematic_path;
+        self.controllers.cinematic.path = doc.cinematic_path.clone();
         self.controllers.cinematic.stop();
         self.controllers.orbit.yaw = doc.camera_yaw;
         self.controllers.orbit.pitch = doc.camera_pitch;
