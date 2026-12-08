@@ -59,6 +59,7 @@ impl HierarchyUiState {
         physics: &mut PhysicsWorld,
         net: &mut NetworkSession,
         sub_scripts: &std::collections::HashMap<EntityId, crate::project::SubScriptData>,
+        hidden_entities: &std::collections::HashSet<EntityId>,
     ) {
         ui.heading("Scene Hierarchy (Flat SoA)");
         ui.label(format!(
@@ -100,6 +101,7 @@ impl HierarchyUiState {
             let ids: Vec<(EntityId, String, bool, Option<EntityId>)> = scene
                 .entities
                 .iter()
+                .filter(|(id, _)| !hidden_entities.contains(id))
                 .map(|(id, m)| (id, m.name.clone(), m.active, scene.parent(id)))
                 .collect();
             for (id, name, active, parent) in ids {
