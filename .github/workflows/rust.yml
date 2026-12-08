@@ -1,19 +1,130 @@
-name: Build Check
 
-on: [push]
+name: VOODOO RUST - Cross Platform Build
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+env:
+  CARGO_TERM_COLOR: always
 
 jobs:
-  build:
+
+  # ==========================================
+  # LINUX DESKTOP
+  # ==========================================
+  linux:
+    name: Linux Desktop
     runs-on: ubuntu-latest
+
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
 
-      - name: Install Linux dependencies and build
+      - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential pkg-config cmake libvulkan-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libxkbcommon-dev libwayland-dev libasound2-dev
-          cd voodoo-rust
-          cargo build -p voodoo-editor --release
-          cargo build -p voodoo-signaling --release
-          
+          sudo apt-get install -y \
+            build-essential pkg-config cmake \
+            libvulkan-dev libx11-dev libxcursor-dev \
+            libxrandr-dev libxi-dev libxkbcommon-dev \
+            libwayland-dev libasound2-dev
+
+      - name: Build Editor
+        working-directory: voodoo-rust
+        run: cargo build -p voodoo-editor --release
+
+      - name: Build Signaling
+        working-directory: voodoo-rust
+        run: cargo build -p voodoo-signaling --release
+
+  # ==========================================
+  # WINDOWS DESKTOP
+  # ==========================================
+  windows:
+    name: Windows Desktop
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build Editor
+        working-directory: voodoo-rust
+        run: cargo build -p voodoo-editor --release
+
+      - name: Build Signaling
+        working-directory: voodoo-rust
+        run: cargo build -p voodoo-signaling --release
+
+  # ==========================================
+  # MACOS DESKTOP
+  # ==========================================
+  macos:
+    name: macOS Desktop
+    runs-on: macos-latest
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Check Xcode
+        run: xcodebuild -version
+
+      - name: Build Editor
+        working-directory: voodoo-rust
+        run: cargo build -p voodoo-editor --release
+
+      - name: Build Signaling
+        working-directory: voodoo-rust
+        run: cargo build -p voodoo-signaling --release
+
+  # ==========================================
+  # ANDROID
+  # ==========================================
+  android:
+    name: Android ARM64
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK
+        run: sdkmanager "ndk;27.2.12479018"
+
+      - name: Configure NDK
+        run: |
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> $GITHUB_ENV
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk
+
+      - name: Build Android Editor
+        working-directory: voodoo-rust
+        run: cargo ndk -t arm64-v8a build -p voodoo-editor --release
+
+  # ==========================================
+  # WEBASSEMBLY
+  # ==========================================
+  web:
+    name: WebAssembly
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Build Web Target
+        working-directory: voodoo-rust
+        run: cargo check -p voodoo-editor --release --target wasm32-unknown-unknown
+        
