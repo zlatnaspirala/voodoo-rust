@@ -2181,6 +2181,8 @@ impl VoodooEditorApp {
             package_windows_output: "packages/windows".into(),
             package_android_output: "packages/android".into(),
             package_web_output: "packages/web".into(),
+            package_steamdeck_output: "packages/steamdeck".into(),
+            show_console_roadmap_popup: false,
             package_use_jolt: false,
             package_android_arm64: true,
             package_android_armv7: false,
@@ -3301,6 +3303,7 @@ impl VoodooEditorApp {
                     PackageTarget::Windows => "Build Windows Package",
                     PackageTarget::Android => "Build Android Package",
                     PackageTarget::Web => "Build Web Package",
+                    PackageTarget::SteamDeck => "Build Steam Deck Package",
                 };
                 egui::Window::new(title)
                     .open(&mut open)
@@ -3313,6 +3316,7 @@ impl VoodooEditorApp {
                             PackageTarget::Windows => &mut self.package_windows_output,
                             PackageTarget::Android => &mut self.package_android_output,
                             PackageTarget::Web => &mut self.package_web_output,
+                            PackageTarget::SteamDeck => &mut self.package_steamdeck_output,
                         };
                         ui.label("Output folder");
                         ui.add(egui::TextEdit::singleline(output).desired_width(f32::INFINITY));
@@ -3369,6 +3373,11 @@ impl VoodooEditorApp {
                                     Ok(_) => { ui.colored_label(egui::Color32::LIGHT_GREEN, "Emscripten SDK ready"); }
                                     Err(e) => { ui.colored_label(egui::Color32::YELLOW, e); }
                                 }
+                            }
+                            PackageTarget::SteamDeck => {
+                                ui.label("Steam Deck / Linux x86_64 · Cargo release profile");
+                                ui.checkbox(&mut self.package_use_jolt, "Compile with Jolt Physics (jolt-cpp)");
+                                ui.small("Builds a Linux x86_64 executable and copies assets/ into the package folder.");
                             }
                         }
                         if !self.package_status.is_empty() {
