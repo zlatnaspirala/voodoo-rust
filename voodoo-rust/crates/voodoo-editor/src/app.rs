@@ -1409,7 +1409,7 @@ impl<'a> EngineScriptHost for AppScriptHost<'a> {
             self.controllers.cinematic.stop();
         }
         self.controllers.active = next;
-        *self.controllers.ortho_height = ortho_height.max(1.0);
+        self.controllers.ortho_height = ortho_height.max(1.0);
     }
 
     fn switch_controller(&mut self, mode: u32) {
