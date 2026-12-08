@@ -4127,6 +4127,13 @@ impl VoodooEditorApp {
                     self.scene.attach_mesh(eid, mesh_id, mat_id, bounds);
                 }
             }
+            for (idx, node) in cached.imported.nodes.iter().enumerate() {
+                if node.parent.is_some() {
+                    if let Some(Some(eid)) = node_entities.get(idx) {
+                        self.hierarchy_hidden_entities.insert(*eid);
+                    }
+                }
+            }
             let resolved_entities: Vec<EntityId> = node_entities
                 .into_iter()
                 .map(|e| e.unwrap_or_default())
