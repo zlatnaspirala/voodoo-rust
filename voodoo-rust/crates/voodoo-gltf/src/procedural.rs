@@ -3,8 +3,9 @@ use crate::lod_builder::{build_lod_chain, build_meshlets};
 use glam::{Vec2, Vec3};
 
 fn finalize_bucket(vertices: Vec<PackedVertex>, indices: Vec<u32>) -> GeometryBucket {
-    let (lod_indices, lod_thresholds) = build_lod_chain(&vertices, &indices);
-    let meshlets = build_meshlets(&vertices, &lod_indices[0]);
+    let (mut lod_indices, lod_thresholds) = build_lod_chain(&vertices, &indices);
+    let (meshlets, meshlet_indices) = build_meshlets(&vertices, &lod_indices[0]);
+    lod_indices[0] = meshlet_indices;
     let bounds = compute_bounds(&vertices);
     GeometryBucket {
         vertices,
