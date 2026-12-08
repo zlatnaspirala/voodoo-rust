@@ -402,6 +402,13 @@ impl MegaGeometryPool {
         self.mesh_descs.len()
     }
 
+    pub fn meshlet_count_of(&self, mesh_id: u32) -> usize {
+        self.mesh_descs
+            .get(mesh_id as usize)
+            .map(|desc| desc.meshlet_count as usize)
+            .unwrap_or(0)
+    }
+
     pub fn lod0_of(&self, mesh: MeshId) -> Option<GpuLodDesc> {
         self.mesh_descs.get(mesh.0 as usize).map(|m| m.lods[0])
     }
