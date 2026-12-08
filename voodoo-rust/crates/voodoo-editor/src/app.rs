@@ -421,11 +421,18 @@ fn run_platform_package_build(
                     emscripten_bin.display()
                 );
             };
-            // cc-rs build scripts do not reliably resolve the Emscripten wrappers
-            // from PATH on Windows. Pass the configured SDK tools explicitly.
+            let Some(emar) = find_compiler("emar") else {
+                return format!(
+                    "Emscripten archiver not found in {} (checked emar.exe, emar.bat and emar)",
+                    emscripten_bin.display()
+                );
+            };
+            // cc-rs build scripts do not reliably resolve Emscripten tools
+            // from PATH on Windows. Pass absolute SDK tool paths explicitly.
             for target in ["wasm32-unknown-emscripten", "wasm32_unknown_emscripten"] {
                 command.env(format!("CC_{target}"), &emcc);
                 command.env(format!("CXX_{target}"), &emxx);
+                command.env(format!("AR_{target}"), &emar);
             }
             command.env("CARGO_TARGET_WASM32_UNKNOWN_EMSCRIPTEN_LINKER", &emxx);
             let old_path = std::env::var_os("PATH").unwrap_or_default();
