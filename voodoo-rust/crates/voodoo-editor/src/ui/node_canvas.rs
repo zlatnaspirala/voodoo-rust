@@ -277,7 +277,7 @@ impl NodeCanvasState {
         rescan_clicked
     }
 
-    fn draw_canvas_area(&mut self, ui: &mut egui::Ui) {
+    fn draw_canvas_area(&mut self, ui: &mut egui::Ui, assets: Option<&AssetRegistry>) {
         let (rect, response) =
             ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
         let painter = ui.painter_at(rect);
@@ -321,6 +321,7 @@ impl NodeCanvasState {
                     &mut self.shader_graph,
                     &mut self.pending_output_pin,
                     &mut self.selected_node,
+                    None,
                     |kind| shader_node_color(*kind),
                 );
                 if dirty {
@@ -339,6 +340,7 @@ impl NodeCanvasState {
                     &mut self.script_graph,
                     &mut self.pending_output_pin,
                     &mut self.selected_node,
+                    assets,
                     |kind| script_node_color(*kind),
                 );
                 if dirty {
@@ -387,7 +389,7 @@ impl NodeCanvasState {
                 );
             }
         });
-        self.draw_canvas_area(ui);
+        self.draw_canvas_area(ui, Some(assets));
     }
 
     pub fn draw(&mut self, ui: &mut egui::Ui, assets: &mut AssetRegistry) {
@@ -476,7 +478,28 @@ impl NodeCanvasState {
             });
         }
 
-        self.draw_canvas_area(ui);
+        self.draw_canvas_area(ui, Some(assets));
+    }
+}
+
+
+fn asset_filter_for_pin(
+    node_title: &str,
+    pin_name: &str,
+) -> Option<fn(AssetKind) -> bool> {
+    let key = format!("{node_title} {pin_name}").to_ascii_lowercase();
+    if key.contains("texture") || key.contains("image") {
+        Some(|kind| kind == AssetKind::Texture)
+    } else if key.contains("bvh") || key.contains("animation") {
+        Some(|kind| kind == AssetKind::AnimBvh)
+    } else if key.contains("terrain") {
+        Some(|kind| kind == AssetKind::TerrainJson)
+    } else if key.contains("glb") || key.contains("model") {
+        Some(|kind| matches!(kind, AssetKind::ModelGlb | AssetKind::ModelObj | AssetKind::ModelPly))
+    } else if key.contains("asset") || key.contains("path") {
+        Some(|kind| kind != AssetKind::Other)
+    } else {
+        None
     }
 }
 
@@ -533,6 +556,7 @@ fn draw_graph_nodes<K>(
     graph: &mut NodeGraph<K>,
     pending_output_pin: &mut Option<(NodeId, usize)>,
     selected_node: &mut Option<NodeId>,
+    assets: Option<&AssetRegistry>,
     node_color: impl Fn(&K) -> Color32,
 ) -> (bool, bool) {
     let origin = canvas_rect.left_top().to_vec2() + pan;
@@ -737,7 +761,31 @@ fn draw_graph_nodes<K>(
                         }
                     }
                     PinDefault::String(s) => {
-                        if child
+                        let asset_filter = asset_filter_for_pin(&node.title, &pin.name);
+                        if let (Some(registry), Some(filter)) = (assets, asset_filter) {
+                            let selected = if s.is_empty() { "Select asset".to_string() } else { s.clone() };
+                            child.horizontal(|ui| {
+                                let text_width = (node_w - 122.0).max(32.0);
+                                if ui
+                                    .add(egui::TextEdit::singleline(s).desired_width(text_width))
+                                    .changed()
+                                {
+                                    graph_dirty = true;
+                                }
+                                egui::ComboBox::from_id_salt(("asset_path", node.id, i))
+                                    .width(30.0)
+                                    .selected_text("…")
+                                    .show_ui(ui, |ui| {
+                                        for entry in registry.entries.iter().filter(|entry| filter(entry.kind)) {
+                                            let label = format!("[{}] {}", entry.kind.label(), entry.rel_path);
+                                            if ui.selectable_value(s, entry.rel_path.clone(), label).changed() {
+                                                graph_dirty = true;
+                                            }
+                                        }
+                                    });
+                            });
+                            let _ = selected;
+                        } else if child
                             .add(egui::TextEdit::singleline(s).desired_width((node_w - 86.0).max(48.0)))
                             .changed()
                         {
