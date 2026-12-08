@@ -84,18 +84,22 @@ jobs:
   # ==========================================
   # ANDROID
   # ==========================================
+
   android:
     name: Android ARM64
     runs-on: ubuntu-latest
 
     steps:
       - uses: actions/checkout@v4
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
 
       - name: Install Android NDK
         run: sdkmanager "ndk;27.2.12479018"
@@ -110,6 +114,7 @@ jobs:
       - name: Build Android Editor
         working-directory: voodoo-rust
         run: cargo ndk -t arm64-v8a build -p voodoo-editor --release
+
 
   # ==========================================
   # WEBASSEMBLY
