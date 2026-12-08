@@ -31,7 +31,7 @@ use voodoo_net::{NetEmitMask, NetTransport, NetworkSession, ReplicationPacket};
 use voodoo_physics::{BodyDesc, BodyShape, MotionType, PhysicsWorld};
 use voodoo_render::{CullModeKind, VoodooRenderer};
 use voodoo_rhi::RhiDevice;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
@@ -560,6 +560,7 @@ struct AppScriptHost<'a> {
     renderer: &'a mut VoodooRenderer,
     rhi: &'a mut dyn RhiDevice,
     imported_animations: &'a mut Vec<(AnimationClip, Vec<EntityId>)>,
+    hierarchy_hidden_entities: &'a mut HashSet<EntityId>,
     imported_asset_cache: &'a mut HashMap<String, CachedModelAsset>,
     mesh_hull_points: &'a mut HashMap<MeshId, Vec<[f32; 3]>>,
     mesh_buckets: &'a mut HashMap<MeshId, GeometryBucket>,
@@ -666,6 +667,13 @@ impl<'a> AppScriptHost<'a> {
             }
         }
 
+        for (idx, node) in cached.imported.nodes.iter().enumerate() {
+            if node.parent.is_some() {
+                if let Some(Some(eid)) = node_entities.get(idx) {
+                    self.hierarchy_hidden_entities.insert(*eid);
+                }
+            }
+        }
         let resolved_entities: Vec<EntityId> = node_entities
             .into_iter()
             .map(|e| e.unwrap_or_default())
@@ -1867,6 +1875,7 @@ pub struct VoodooEditorApp {
     pub entity_physics_desc: HashMap<EntityId, BodyDesc>,
     pub net: NetworkSession,
     pub imported_animations: Vec<(AnimationClip, Vec<EntityId>)>,
+    pub hierarchy_hidden_entities: HashSet<EntityId>,
     pub keys: KeyboardState,
     pub camera_mode: CameraControlMode,
     pub fps: FpsControllerState,
@@ -1940,6 +1949,7 @@ impl Drop for VoodooEditorApp {
 impl VoodooEditorApp {
     fn despawn_entity_full(&mut self, eid: EntityId) {
         self.physics.remove_entity(eid);
+        self.hierarchy_hidden_entities.remove(&eid);
         self.entity_physics_desc.remove(&eid);
         self.entity_primitives.remove(&eid);
         self.entity_sub_scripts.remove(&eid);
@@ -1970,6 +1980,7 @@ impl VoodooEditorApp {
             renderer: &mut self.renderer,
             rhi,
             imported_animations: &mut self.imported_animations,
+            hierarchy_hidden_entities: &mut self.hierarchy_hidden_entities,
             imported_asset_cache: &mut self.imported_asset_cache,
             mesh_hull_points: &mut self.mesh_hull_points,
             mesh_buckets: &mut self.mesh_buckets,
@@ -2154,6 +2165,7 @@ impl VoodooEditorApp {
             entity_physics_desc: HashMap::new(),
             net: NetworkSession::new(),
             imported_animations: Vec::new(),
+            hierarchy_hidden_entities: HashSet::new(),
             keys: KeyboardState::default(),
             camera_mode: CameraControlMode::Orbit,
             fps: FpsControllerState::default(),
@@ -2390,6 +2402,13 @@ impl VoodooEditorApp {
                 self.scene.attach_mesh(eid, mesh_id, mat_id, bounds);
             }
         }
+        for (idx, node) in imported.nodes.iter().enumerate() {
+            if node.parent.is_some() {
+                if let Some(Some(eid)) = node_entities.get(idx) {
+                    self.hierarchy_hidden_entities.insert(*eid);
+                }
+            }
+        }
         let resolved_entities: Vec<EntityId> = node_entities
             .into_iter()
             .map(|e| e.unwrap_or_default())
@@ -2594,6 +2613,7 @@ impl VoodooEditorApp {
                 renderer: &mut self.renderer,
                 rhi,
                 imported_animations: &mut self.imported_animations,
+                hierarchy_hidden_entities: &mut self.hierarchy_hidden_entities,
                 imported_asset_cache: &mut self.imported_asset_cache,
                 mesh_hull_points: &mut self.mesh_hull_points,
                 mesh_buckets: &mut self.mesh_buckets,
@@ -3098,6 +3118,7 @@ impl VoodooEditorApp {
                                 &mut self.physics,
                                 &mut self.net,
                                 &self.entity_sub_scripts,
+                                &self.hierarchy_hidden_entities,
                             );
                         });
                 }
@@ -3967,6 +3988,7 @@ impl VoodooEditorApp {
         self.scene = Scene::new();
         self.physics.clear();
         self.imported_animations.clear();
+        self.hierarchy_hidden_entities.clear();
         self.entity_primitives.clear();
         self.entity_physics_desc.clear();
         self.entity_sub_scripts.clear();
