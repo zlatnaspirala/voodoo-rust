@@ -3,6 +3,10 @@ struct CullUniforms {
     hiz_mip_count: u32,
     enable_hiz: u32,
     cull_mode: u32,
+    max_draw_count: u32,
+    _pad0: u32,
+    _pad1: u32,
+    _pad2: u32,
 };
 
 struct CameraUniforms {
@@ -44,6 +48,15 @@ struct GpuMeshDesc {
     _pad1: u32,
 };
 
+struct GpuMeshletDesc {
+    index_offset: u32,
+    index_count: u32,
+    base_vertex: i32,
+    _pad: u32,
+    bounding_sphere: vec4<f32>,
+    cone_axis_cutoff: vec4<f32>,
+};
+
 struct DrawIndexedIndirectArgs {
     index_count: u32,
     instance_count: u32,
@@ -60,6 +73,7 @@ struct DrawIndexedIndirectArgs {
 @group(0) @binding(5) var<storage, read_write> indirect_args: array<DrawIndexedIndirectArgs>;
 @group(0) @binding(6) var<storage, read_write> visible_indices: array<u32>;
 @group(0) @binding(7) var<storage, read_write> draw_count: atomic<u32>;
+@group(0) @binding(8) var<storage, read> meshlets: array<GpuMeshletDesc>;
 
 fn frustum_visible(sphere: vec4<f32>) -> bool {
     for (var i = 0u; i < 6u; i = i + 1u) {
@@ -112,6 +126,25 @@ fn pick_lod(mesh: GpuMeshDesc, sphere: vec4<f32>) -> GpuLodDesc {
     return mesh.lods[0];
 }
 
+fn append_draw(instance_index: u32, first_index: u32, index_count: u32, base_vertex: i32) {
+    let slot = atomicAdd(&draw_count, 1u);
+    if (slot < params.max_draw_count) {
+        visible_indices[slot] = instance_index;
+        indirect_args[slot] = DrawIndexedIndirectArgs(index_count, 1u, first_index, base_vertex, slot);
+    } else {
+        atomicMin(&draw_count, params.max_draw_count);
+    }
+}
+
+fn meshlet_world_sphere(inst: GpuInstance, meshlet: GpuMeshletDesc) -> vec4<f32> {
+    let center = (inst.model * vec4<f32>(meshlet.bounding_sphere.xyz, 1.0)).xyz;
+    let sx = length(inst.model[0].xyz);
+    let sy = length(inst.model[1].xyz);
+    let sz = length(inst.model[2].xyz);
+    let scale = max(sx, max(sy, sz));
+    return vec4<f32>(center, meshlet.bounding_sphere.w * scale);
+}
+
 @compute @workgroup_size(64, 1, 1)
 fn cs_cull_standard(@builtin(global_invocation_id) gid: vec3<u32>) {
     let idx = gid.x;
@@ -122,20 +155,24 @@ fn cs_cull_standard(@builtin(global_invocation_id) gid: vec3<u32>) {
     if ((inst.flags & 1u) == 0u) {
         return;
     }
-    if (!frustum_visible(inst.world_sphere) || hiz_occluded(inst.world_sphere)) {
+    if (!frustum_visible(inst.world_sphere)) {
         return;
     }
 
-    let slot = atomicAdd(&draw_count, 1u);
     let mesh = meshes[inst.mesh_id];
-    let lod = pick_lod(mesh, inst.world_sphere);
-
-    visible_indices[slot] = idx;
-    indirect_args[slot] = DrawIndexedIndirectArgs(
-        lod.index_count,
-        1u,
-        lod.first_index,
-        lod.base_vertex,
-        slot
-    );
+    if (params.cull_mode == 1u && mesh.meshlet_count > 0u) {
+        for (var i = 0u; i < mesh.meshlet_count; i = i + 1u) {
+            let meshlet = meshlets[mesh.meshlet_offset + i];
+            let sphere = meshlet_world_sphere(inst, meshlet);
+            if (frustum_visible(sphere) && !hiz_occluded(sphere)) {
+                append_draw(idx, meshlet.index_offset, meshlet.index_count, meshlet.base_vertex);
+            }
+        }
+    } else {
+        if (hiz_occluded(inst.world_sphere)) {
+            return;
+        }
+        let lod = pick_lod(mesh, inst.world_sphere);
+        append_draw(idx, lod.first_index, lod.index_count, lod.base_vertex);
+    }
 }
