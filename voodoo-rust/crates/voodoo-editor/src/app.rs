@@ -105,16 +105,41 @@ impl PackageConfig {
     }
 
     fn validate_emsdk(&self) -> Result<PathBuf, String> {
-        let path = PathBuf::from(self.emsdk_path.trim());
+        let configured = self.emsdk_path.trim().trim_matches('"').trim_matches('\'');
+        let path = PathBuf::from(configured);
         if !path.is_absolute() {
             return Err("Enter an absolute Emscripten SDK path".into());
         }
-        if !path.join("upstream/emscripten/emcc").exists()
-            && !path.join("upstream/emscripten/emcc.bat").exists()
-        {
-            return Err("Emscripten SDK not found at upstream/emscripten".into());
+
+        // Accept either the SDK root (…/emsdk) or its Emscripten binary
+        // directory (…/emsdk/upstream/emscripten).
+        let has_emcc = |dir: &Path| {
+            ["emcc", "emcc.bat", "emcc.py"]
+                .iter()
+                .any(|name| dir.join(name).is_file())
+        };
+        let (sdk_root, emscripten_bin) = if has_emcc(&path) {
+            let root = path
+                .parent()
+                .and_then(Path::parent)
+                .ok_or_else(|| format!("Could not determine the Emscripten SDK root from {}", path.display()))?;
+            (root.to_path_buf(), path)
+        } else {
+            let bin = path.join("upstream").join("emscripten");
+            if !has_emcc(&bin) {
+                return Err(format!(
+                    "Emscripten compiler not found. Checked {} and {} (enter the SDK root or upstream/emscripten folder)",
+                    path.display(),
+                    bin.display()
+                ));
+            }
+            (path, bin)
+        };
+
+        if !emscripten_bin.is_dir() {
+            return Err(format!("Emscripten compiler directory is missing: {}", emscripten_bin.display()));
         }
-        Ok(path)
+        Ok(sdk_root)
     }
 }
 
