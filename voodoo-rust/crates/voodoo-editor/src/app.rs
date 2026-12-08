@@ -3218,7 +3218,7 @@ impl VoodooEditorApp {
                     ui.selectable_value(&mut self.gizmo.mode, GizmoMode::Scale, "Scale");
 
                     ui.separator();
-                    ui.label("Cam:");
+                    ui.label("Controller:");
                     if ui
                         .selectable_label(self.controllers.active == ControllerKind::Orbit, "Orbit")
                         .clicked()
