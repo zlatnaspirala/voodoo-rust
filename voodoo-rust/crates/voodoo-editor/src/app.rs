@@ -363,6 +363,14 @@ fn run_platform_package_build(
             let mut ndk_command = Command::new("cargo");
             ndk_command.current_dir(&workspace);
             ndk_command.env("CARGO_TARGET_DIR", &target_dir);
+            if !config.android_sdk_path.trim().is_empty() {
+                let sdk = match config.validate_android_sdk() {
+                    Ok(path) => path,
+                    Err(e) => return format!("Android SDK validation failed: {e}"),
+                };
+                ndk_command.env("ANDROID_HOME", &sdk);
+                ndk_command.env("ANDROID_SDK_ROOT", &sdk);
+            }
             ndk_command.env("ANDROID_NDK_HOME", &ndk);
             ndk_command.env("ANDROID_NDK_ROOT", &ndk);
             ndk_command.env("NDK_HOME", &ndk);
@@ -3044,6 +3052,10 @@ impl VoodooEditorApp {
                         }
                         if ui.button("Build Web…").clicked() {
                             self.package_target_popup = Some(PackageTarget::Web);
+                            ui.close_menu();
+                        }
+                        if ui.button("Build Steam Deck…").clicked() {
+                            self.package_target_popup = Some(PackageTarget::SteamDeck);
                             ui.close_menu();
                         }
                     });
