@@ -177,7 +177,6 @@ impl Aabb {
                 let mut n = -axis_vec * d.signum();
                 if t1 > t2 {
                     std::mem::swap(&mut t1, &mut t2);
-                    n = axis_vec * d.signum();
                 }
                 if t1 > tmin {
                     tmin = t1;
@@ -267,6 +266,26 @@ mod tests {
         assert!(frustum.intersects_sphere(inside));
         assert!(!frustum.intersects_sphere(behind));
         assert!(!frustum.intersects_sphere(far_right));
+    }
+
+    #[test]
+    fn aabb_ray_intersect_normals_follow_entered_face_for_all_axes() {
+        let aabb = Aabb::from_center_half_extents(Vec3::ZERO, Vec3::ONE);
+        let cases = [
+            (Vec3::new(5.0, 0.0, 0.0), Vec3::NEG_X, Vec3::X),
+            (Vec3::new(-5.0, 0.0, 0.0), Vec3::X, Vec3::NEG_X),
+            (Vec3::new(0.0, 5.0, 0.0), Vec3::NEG_Y, Vec3::Y),
+            (Vec3::new(0.0, -5.0, 0.0), Vec3::Y, Vec3::NEG_Y),
+            (Vec3::new(0.0, 0.0, 5.0), Vec3::NEG_Z, Vec3::Z),
+            (Vec3::new(0.0, 0.0, -5.0), Vec3::Z, Vec3::NEG_Z),
+        ];
+
+        for (origin, direction, expected_normal) in cases {
+            let (_, normal) = aabb
+                .ray_intersect(origin, direction, 10.0)
+                .expect("ray should hit the AABB");
+            assert_eq!(normal, expected_normal);
+        }
     }
 
     #[test]
