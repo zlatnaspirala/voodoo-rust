@@ -3,6 +3,10 @@ struct CullUniforms {
     hiz_mip_count: u32,
     enable_hiz: u32,
     cull_mode: u32,
+    max_draw_count: u32,
+    _pad0: u32,
+    _pad1: u32,
+    _pad2: u32,
 };
 
 struct CameraUniforms {
