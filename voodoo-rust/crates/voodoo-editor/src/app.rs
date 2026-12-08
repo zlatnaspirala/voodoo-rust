@@ -396,6 +396,23 @@ fn run_platform_package_build(
             };
             command.env("EMSDK", &emsdk);
             let emscripten_bin = emsdk.join("upstream/emscripten");
+            let compiler_suffix = if cfg!(windows) { ".bat" } else { "" };
+            let emcc = emscripten_bin.join(format!("emcc{compiler_suffix}"));
+            let emxx = emscripten_bin.join(format!("em++{compiler_suffix}"));
+            if !emcc.is_file() || !emxx.is_file() {
+                return format!(
+                    "Emscripten compiler tools are missing. Expected {} and {}",
+                    emcc.display(),
+                    emxx.display()
+                );
+            }
+            // cc-rs build scripts do not reliably resolve the Emscripten wrappers
+            // from PATH on Windows. Pass the configured SDK tools explicitly.
+            for target in ["wasm32-unknown-emscripten", "wasm32_unknown_emscripten"] {
+                command.env(format!("CC_{target}"), &emcc);
+                command.env(format!("CXX_{target}"), &emxx);
+            }
+            command.env("CARGO_TARGET_WASM32_UNKNOWN_EMSCRIPTEN_LINKER", &emxx);
             let old_path = std::env::var_os("PATH").unwrap_or_default();
             let mut paths = vec![emscripten_bin];
             if let Some(node_bin) = std::fs::read_dir(emsdk.join("node"))
