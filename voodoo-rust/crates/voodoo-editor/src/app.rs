@@ -3223,8 +3223,7 @@ impl VoodooEditorApp {
                 if self.show_hierarchy {
                     egui::SidePanel::left("hierarchy_panel")
                         .default_width(360.0)
-                        .min_width(300.0)
-                        .max_width(520.0)
+                        .width_range(300.0..=520.0)
                         .resizable(true)
                         .show(ctx, |ui| {
                             self.hierarchy.draw(
