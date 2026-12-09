@@ -956,26 +956,40 @@ impl HierarchyUiState {
         ui.label(format!("Dedicated server process: {signaling_status}"));
         ui.label(format!("Client transport: {}", if net.is_connected() { "Connected" } else { "Disconnected / waiting for match" }));
         ui.label(format!("Physics: {}", physics.backend_name()));
+        let terminal_green = egui::Color32::from_rgb(125, 255, 95);
         ui.horizontal(|ui| {
-            ui.label("Multiplayer Server Log");
+            ui.colored_label(terminal_green, "▸ MULTIPLAYER SERVER // TERMINAL");
             if ui.button("Copy").on_hover_text("Copy all signaling output").clicked() {
                 ui.ctx().copy_text(signaling_log.join("\n"));
             }
         });
-        egui::Frame::group(ui.style()).show(ui, |ui| {
-            egui::ScrollArea::vertical()
-                .max_height(180.0)
-                .stick_to_bottom(true)
-                .show(ui, |ui| {
-                    if signaling_log.is_empty() {
-                        ui.weak("No signaling output yet.");
-                    } else {
-                        for line in signaling_log {
-                            ui.label(egui::RichText::new(line).monospace().size(11.0));
+        egui::Frame::new()
+            .fill(egui::Color32::BLACK)
+            .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(45, 105, 38)))
+            .inner_margin(egui::Margin::same(8))
+            .show(ui, |ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt("multiplayer_network_terminal")
+                    .max_height(180.0)
+                    .stick_to_bottom(true)
+                    .show(ui, |ui| {
+                        if signaling_log.is_empty() {
+                            ui.colored_label(
+                                egui::Color32::from_rgb(85, 155, 70),
+                                "NO SIGNALING OUTPUT // WAITING...",
+                            );
+                        } else {
+                            for line in signaling_log {
+                                ui.label(
+                                    egui::RichText::new(line)
+                                        .monospace()
+                                        .size(11.0)
+                                        .color(terminal_green),
+                                );
+                            }
                         }
-                    }
-                });
-        });
+                    });
+            });
         ui.label("WebSocket Server URL");
         ui.text_edit_singleline(&mut self.signal_url);
         ui.horizontal(|ui| {
