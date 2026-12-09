@@ -1,5 +1,11 @@
 use crate::protocol::{NetEmitMask, ReplicationPacket};
 use std::collections::HashMap;
+#[cfg(not(target_os = "emscripten"))]
+use std::{collections::VecDeque, sync::{Arc, Mutex, atomic::{AtomicBool, AtomicUsize, Ordering}}, sync::mpsc, thread};
+#[cfg(not(target_os = "emscripten"))]
+use futures_util::{SinkExt, StreamExt};
+#[cfg(not(target_os = "emscripten"))]
+use tokio_tungstenite::{connect_async, tungstenite::Message};
 
 pub trait NetTransport: Send + Sync {
     fn connect(&mut self, signaling_url: &str, room: &str);
@@ -56,6 +62,14 @@ pub struct NetworkSession {
     outbox: Vec<ReplicationPacket>,
     #[cfg(target_os = "emscripten")]
     recv_scratch: Vec<u8>,
+    #[cfg(not(target_os = "emscripten"))]
+    native_outbound: Option<mpsc::Sender<String>>,
+    #[cfg(not(target_os = "emscripten"))]
+    native_inbox: Arc<Mutex<VecDeque<ReplicationPacket>>>,
+    #[cfg(not(target_os = "emscripten"))]
+    native_connected: Arc<AtomicBool>,
+    #[cfg(not(target_os = "emscripten"))]
+    native_peers: Arc<AtomicUsize>,
     tracked: HashMap<u32, NetObjectTrack>,
 }
 
@@ -86,6 +100,14 @@ impl NetworkSession {
             outbox: Vec::new(),
             #[cfg(target_os = "emscripten")]
             recv_scratch: vec![0u8; 4096],
+            #[cfg(not(target_os = "emscripten"))]
+            native_outbound: None,
+            #[cfg(not(target_os = "emscripten"))]
+            native_inbox: Arc::new(Mutex::new(VecDeque::new())),
+            #[cfg(not(target_os = "emscripten"))]
+            native_connected: Arc::new(AtomicBool::new(false)),
+            #[cfg(not(target_os = "emscripten"))]
+            native_peers: Arc::new(AtomicUsize::new(0)),
             tracked: HashMap::new(),
         }
     }
@@ -384,12 +406,122 @@ impl NetworkSession {
     }
 }
 
+
+#[cfg(not(target_os = "emscripten"))]
+fn spawn_native_socket(
+    url: String,
+    room: Option<String>,
+    matchmaking: Option<(String, String, u16)>,
+    inbox: Arc<Mutex<VecDeque<ReplicationPacket>>>,
+    connected: Arc<AtomicBool>,
+    peers: Arc<AtomicUsize>,
+) -> mpsc::Sender<String> {
+    let (out_tx, out_rx) = mpsc::channel::<String>();
+    thread::spawn(move || {
+        let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+            Ok(runtime) => runtime,
+            Err(error) => {
+                log::error!("Voodoo network runtime failed: {}", error);
+                return;
+            }
+        };
+        runtime.block_on(async move {
+            let (socket, _) = match connect_async(url.as_str()).await {
+                Ok(result) => result,
+                Err(error) => {
+                    log::warn!("Voodoo WebSocket connection failed: {}", error);
+                    return;
+                }
+            };
+            let (mut writer, mut reader) = socket.split();
+            let join = if let Some((queue, region, max_players)) = matchmaking {
+                crate::protocol::SignalMessage::FindMatch { queue, region, max_players }
+            } else {
+                crate::protocol::SignalMessage::Join { room: room.unwrap_or_else(|| "arena-01".into()) }
+            };
+            let Ok(join_json) = serde_json::to_string(&join) else { return; };
+            if writer.send(Message::Text(join_json.into())).await.is_err() { return; }
+
+            let mut poll = tokio::time::interval(std::time::Duration::from_millis(4));
+            loop {
+                tokio::select! {
+                    incoming = reader.next() => {
+                        let Some(Ok(Message::Text(text))) = incoming else { break; };
+                        let Ok(message) = serde_json::from_str::<crate::protocol::SignalMessage>(&text) else { continue; };
+                        match message {
+                            crate::protocol::SignalMessage::Welcome { peers: current, .. }
+                            | crate::protocol::SignalMessage::MatchFound { peers: current, .. } => {
+                                peers.store(current.len(), Ordering::Relaxed);
+                                connected.store(true, Ordering::Release);
+                            }
+                            crate::protocol::SignalMessage::PeerJoined { .. } => {
+                                peers.fetch_add(1, Ordering::Relaxed);
+                            }
+                            crate::protocol::SignalMessage::PeerLeft { .. } => {
+                                let _ = peers.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| Some(n.saturating_sub(1)));
+                            }
+                            crate::protocol::SignalMessage::Packet { packet } => {
+                                if let Ok(mut queue) = inbox.lock() {
+                                    if queue.len() < 4096 { queue.push_back(packet); }
+                                }
+                            }
+                            crate::protocol::SignalMessage::Error { message } => {
+                                log::warn!("Voodoo multiplayer server: {}", message);
+                            }
+                            _ => {}
+                        }
+                    }
+                    _ = poll.tick() => {
+                        loop {
+                            let Ok(json) = out_rx.try_recv() else { break; };
+                            if writer.send(Message::Text(json.into())).await.is_err() {
+                                connected.store(false, Ordering::Release);
+                                return;
+                            }
+                        }
+                    }
+                }
+            }
+            connected.store(false, Ordering::Release);
+            peers.store(0, Ordering::Relaxed);
+        });
+    });
+    out_tx
+}
+
+impl NetworkSession {
+    /// Connects to the server and asks it to place this client into a compatible room.
+    pub fn connect_matchmaking(&mut self, server_url: &str, queue: &str, region: &str, max_players: u16) {
+        self.signaling_url = server_url.to_string();
+        self.room.clear();
+        self.connected = false;
+        #[cfg(target_os = "emscripten")]
+        if let (Ok(url), Ok(q), Ok(r)) = (
+            std::ffi::CString::new(server_url),
+            std::ffi::CString::new(queue),
+            std::ffi::CString::new(region),
+        ) {
+            unsafe { voodoo_rtc_matchmake(url.as_ptr(), q.as_ptr(), r.as_ptr(), max_players as u32) };
+        }
+        #[cfg(not(target_os = "emscripten"))]
+        {
+            self.native_connected.store(false, Ordering::Release);
+            self.native_peers.store(0, Ordering::Relaxed);
+            self.native_outbound = Some(spawn_native_socket(
+                server_url.to_string(), None,
+                Some((queue.to_string(), region.to_string(), max_players.max(2))),
+                Arc::clone(&self.native_inbox), Arc::clone(&self.native_connected),
+                Arc::clone(&self.native_peers),
+            ));
+        }
+    }
+}
+
 impl NetTransport for NetworkSession {
     fn connect(&mut self, signaling_url: &str, room: &str) {
         self.signaling_url = signaling_url.to_string();
         self.room = room.to_string();
-        self.connected = true;
-
+        self.connected = false;
         #[cfg(target_os = "emscripten")]
         if let (Ok(u), Ok(r)) = (
             std::ffi::CString::new(signaling_url),
@@ -397,21 +529,34 @@ impl NetTransport for NetworkSession {
         ) {
             unsafe { voodoo_rtc_connect(u.as_ptr(), r.as_ptr()) };
         }
+        #[cfg(not(target_os = "emscripten"))]
+        {
+            self.native_connected.store(false, Ordering::Release);
+            self.native_peers.store(0, Ordering::Relaxed);
+            self.native_outbound = Some(spawn_native_socket(
+                signaling_url.to_string(), Some(room.to_string()), None,
+                Arc::clone(&self.native_inbox), Arc::clone(&self.native_connected),
+                Arc::clone(&self.native_peers),
+            ));
+        }
     }
 
     fn send_packet(&mut self, packet: &ReplicationPacket) {
-        if !self.connected {
-            return;
-        }
         #[cfg(target_os = "emscripten")]
-        if let Ok(bytes) = serde_json::to_vec(packet) {
-            unsafe { voodoo_rtc_broadcast(bytes.as_ptr(), bytes.len() as u32) };
-            return;
+        {
+            if let Ok(bytes) = serde_json::to_vec(packet) {
+                unsafe { voodoo_rtc_broadcast(bytes.as_ptr(), bytes.len() as u32) };
+            }
         }
-        if self.outbox.len() >= 1024 {
-            self.outbox.drain(..512);
+        #[cfg(not(target_os = "emscripten"))]
+        {
+            if !self.native_connected.load(Ordering::Acquire) { return; }
+            if let (Some(tx), Ok(json)) = (&self.native_outbound, serde_json::to_string(
+                &crate::protocol::SignalMessage::Packet { packet: packet.clone() }
+            )) {
+                let _ = tx.send(json);
+            }
         }
-        self.outbox.push(packet.clone());
     }
 
     fn poll_packets(&mut self) -> Vec<ReplicationPacket> {
@@ -419,44 +564,39 @@ impl NetTransport for NetworkSession {
         {
             loop {
                 let n = unsafe {
-                    voodoo_rtc_poll_packet(
-                        self.recv_scratch.as_mut_ptr(),
-                        self.recv_scratch.len() as u32,
-                    )
+                    voodoo_rtc_poll_packet(self.recv_scratch.as_mut_ptr(), self.recv_scratch.len() as u32)
                 };
-                if n == 0 {
-                    break;
-                }
+                if n == 0 { break; }
                 if n < 0 {
                     let needed = (-n) as usize;
-                    if needed > 1024 * 1024 {
-                        break;
-                    }
+                    if needed > 1024 * 1024 { break; }
                     self.recv_scratch.resize(needed, 0);
                     continue;
                 }
-                if let Ok(pkt) =
-                    serde_json::from_slice::<ReplicationPacket>(&self.recv_scratch[..n as usize])
-                {
+                if let Ok(pkt) = serde_json::from_slice::<ReplicationPacket>(&self.recv_scratch[..n as usize]) {
                     self.inbox.push(pkt);
                 }
             }
+            std::mem::take(&mut self.inbox)
         }
-        std::mem::take(&mut self.inbox)
+        #[cfg(not(target_os = "emscripten"))]
+        {
+            let Ok(mut queue) = self.native_inbox.lock() else { return Vec::new(); };
+            queue.drain(..).collect()
+        }
     }
 
     fn connected_peers(&self) -> usize {
         #[cfg(target_os = "emscripten")]
-        {
-            unsafe { voodoo_rtc_peer_count().max(0) as usize }
-        }
+        { unsafe { voodoo_rtc_peer_count().max(0) as usize } }
         #[cfg(not(target_os = "emscripten"))]
-        {
-            usize::from(self.connected)
-        }
+        { self.native_peers.load(Ordering::Relaxed) }
     }
 
     fn is_connected(&self) -> bool {
-        self.connected
+        #[cfg(target_os = "emscripten")]
+        { self.connected }
+        #[cfg(not(target_os = "emscripten"))]
+        { self.native_connected.load(Ordering::Acquire) }
     }
 }
