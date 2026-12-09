@@ -29,10 +29,6 @@ pub struct EmdawnRhiDevice {
     ids: SharedEmdawnIds,
 }
 
-// Single-threaded WASM executor safety marker
-unsafe impl Send for EmdawnRhiDevice {}
-unsafe impl Sync for EmdawnRhiDevice {}
-
 #[cfg(target_os = "emscripten")]
 mod em_impl {
     use super::*;

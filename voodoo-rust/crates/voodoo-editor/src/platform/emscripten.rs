@@ -25,12 +25,20 @@ struct EmState {
     fps_left_dragging: bool,
 }
 
+/// # Safety
+/// `arg` must be the live pointer produced by `Box::into_raw` in `run_with_setup`.
+/// Emscripten must serialize callbacks on the main thread; concurrent or
+/// reentrant callbacks would create aliased mutable references to this state.
+unsafe fn callback_state<'a>(arg: *mut c_void) -> &'a mut EmState {
+    unsafe { &mut *(arg as *mut EmState) }
+}
+
 extern "C" fn on_mouse_move(
     _event_type: c_int,
     ev: *const EmscriptenMouseEvent,
     arg: *mut c_void,
 ) -> c_int {
-    let state = unsafe { &mut *(arg as *mut EmState) };
+    let state = unsafe { callback_state(arg) };
     let e = unsafe { &*ev };
     let pos = egui::pos2(e.target_x as f32, e.target_y as f32);
     let delta = pos - state.cursor;
@@ -51,7 +59,7 @@ extern "C" fn on_mouse_button(
     ev: *const EmscriptenMouseEvent,
     arg: *mut c_void,
 ) -> c_int {
-    let state = unsafe { &mut *(arg as *mut EmState) };
+    let state = unsafe { callback_state(arg) };
     let e = unsafe { &*ev };
     let pressed = event_type == 5;
     let ui_blocked = state.app.is_pointer_over_ui();
@@ -83,7 +91,7 @@ extern "C" fn on_wheel(
     ev: *const EmscriptenWheelEvent,
     arg: *mut c_void,
 ) -> c_int {
-    let state = unsafe { &mut *(arg as *mut EmState) };
+    let state = unsafe { callback_state(arg) };
     let e = unsafe { &*ev };
     let dy = -(e.delta_y as f32) * 0.02;
     state.events.push(egui::Event::MouseWheel {
@@ -122,7 +130,7 @@ extern "C" fn on_key_down(
     ev: *const EmscriptenKeyboardEvent,
     arg: *mut c_void,
 ) -> c_int {
-    let state = unsafe { &mut *(arg as *mut EmState) };
+    let state = unsafe { callback_state(arg) };
     handle_key(state, ev, true)
 }
 
@@ -131,12 +139,12 @@ extern "C" fn on_key_up(
     ev: *const EmscriptenKeyboardEvent,
     arg: *mut c_void,
 ) -> c_int {
-    let state = unsafe { &mut *(arg as *mut EmState) };
+    let state = unsafe { callback_state(arg) };
     handle_key(state, ev, false)
 }
 
 extern "C" fn main_loop_tick(arg: *mut c_void) {
-    let state = unsafe { &mut *(arg as *mut EmState) };
+    let state = unsafe { callback_state(arg) };
     let now = unsafe { emscripten_get_now() };
     let dt = (((now - state.last_ms) * 0.001) as f32).clamp(0.001, 0.1);
     state.last_ms = now;
@@ -171,6 +179,9 @@ where
         orbit_dragging: false,
         fps_left_dragging: false,
     });
+    // The main loop is registered as non-returning and owns this state for its
+    // full lifetime. A future stoppable loop must unregister all callbacks and
+    // reconstruct this Box exactly once after callbacks have quiesced.
     let raw_ptr = Box::into_raw(boxed) as *mut c_void;
     let sel = CString::new("#canvas").unwrap();
     let doc = CString::new("#document").unwrap();

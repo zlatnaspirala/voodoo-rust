@@ -10,6 +10,26 @@ pub enum MotionType {
     Dynamic = 2,
 }
 
+/// Physics implementation selected when `voodoo-physics` is compiled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PhysicsBackend {
+    /// Native Jolt Physics through the C++ bridge (`jolt-cpp` feature).
+    JoltCpp,
+    /// Lightweight deterministic approximation; not equivalent to rigid-body physics.
+    DeterministicFallback,
+}
+
+/// Publicly inspectable feature set of the selected physics implementation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PhysicsCapabilities {
+    pub rigid_body_dynamics: bool,
+    pub collision_events: bool,
+    pub triangle_mesh_collision: bool,
+    pub convex_hull_collision: bool,
+    pub joints_and_ragdolls: bool,
+    pub xpbd_soft_bodies: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum BodyShape {
     Box {
@@ -80,13 +100,12 @@ pub struct PhysicsWorld {
     collisions: Vec<CollisionEvent>,
 }
 
-unsafe impl Send for PhysicsWorld {}
-unsafe impl Sync for PhysicsWorld {}
-
 impl PhysicsWorld {
     pub fn new(gravity: Vec3) -> Self {
         #[cfg(feature = "jolt-cpp")]
         let jolt_ptr = unsafe { crate::ffi::voodoo_jolt_create(gravity.x, gravity.y, gravity.z) };
+        #[cfg(feature = "jolt-cpp")]
+        assert!(!jolt_ptr.is_null(), "Jolt failed to create a physics world");
         Self {
             gravity,
             accum_dt: 0.0,
@@ -104,6 +123,41 @@ impl PhysicsWorld {
             fallback_terrain_tris: Vec::new(),
             #[cfg(not(feature = "jolt-cpp"))]
             collisions: Vec::new(),
+        }
+    }
+
+    /// Returns the implementation selected at compile time.
+    pub const fn backend(&self) -> PhysicsBackend {
+        #[cfg(feature = "jolt-cpp")]
+        { PhysicsBackend::JoltCpp }
+        #[cfg(not(feature = "jolt-cpp"))]
+        { PhysicsBackend::DeterministicFallback }
+    }
+
+    /// Describes the guarantees available from the selected implementation.
+    /// XPBD soft bodies are provided separately by `SoftBodyMesh` in either build.
+    pub const fn capabilities(&self) -> PhysicsCapabilities {
+        #[cfg(feature = "jolt-cpp")]
+        {
+            PhysicsCapabilities {
+                rigid_body_dynamics: true,
+                collision_events: true,
+                triangle_mesh_collision: true,
+                convex_hull_collision: true,
+                joints_and_ragdolls: false,
+                xpbd_soft_bodies: true,
+            }
+        }
+        #[cfg(not(feature = "jolt-cpp"))]
+        {
+            PhysicsCapabilities {
+                rigid_body_dynamics: false,
+                collision_events: false,
+                triangle_mesh_collision: false,
+                convex_hull_collision: false,
+                joints_and_ragdolls: false,
+                xpbd_soft_bodies: true,
+            }
         }
     }
 

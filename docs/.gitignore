@@ -1,0 +1,19 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+
+voodoo-rust/target/release/
+voodoo-rust/target/debug/
+voodoo-rust/target/debug/incremental/
+.cargo-lock
+.rmeta files
+
+# Local Voodoo packaging paths and build artifacts
+voodoo-rust/voodoo.package.config.json
+voodoo-rust/packages/
+voodoo-rust/target/.rustc_info.json
