@@ -4044,20 +4044,26 @@ impl VoodooEditorApp {
                         .width_range(300.0..=520.0)
                         .resizable(true)
                         .show(ctx, |ui| {
-                            self.hierarchy.draw(
-                                ui,
-                                &mut self.scene,
-                                &mut self.physics,
-                                &mut self.net,
-                                &mut self.renderer,
-                                rhi,
-                                &mut self.ui_canvas,
-                                &self.entity_sub_scripts,
-                                &self.hierarchy_hidden_entities,
-                                &self.imported_animations,
-                                &self.dedicated_server_status,
-                                &self.signaling_log,
-                            );
+                            egui::ScrollArea::vertical()
+                                .id_salt("hierarchy_panel_outer_scroll")
+                                .scroll_source(egui::scroll_area::ScrollSource::SCROLL_BAR)
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| {
+                                    self.hierarchy.draw(
+                                        ui,
+                                        &mut self.scene,
+                                        &mut self.physics,
+                                        &mut self.net,
+                                        &mut self.renderer,
+                                        rhi,
+                                        &mut self.ui_canvas,
+                                        &self.entity_sub_scripts,
+                                        &self.hierarchy_hidden_entities,
+                                        &self.imported_animations,
+                                        &self.dedicated_server_status,
+                                        &self.signaling_log,
+                                    );
+                                });
                         });
                 }
 
