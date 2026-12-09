@@ -246,7 +246,7 @@ fn prepare_signaling_port(workspace: &Path) -> Result<(), String> {
              foreach ($processId in $pids) {{ \
                  $proc = Get-CimInstance Win32_Process -Filter \"ProcessId=$processId\"; \
                  if (!$proc -or $proc.Name -ne 'voodoo-signaling.exe' -or !$proc.ExecutablePath -or \
-                     ![IO.Path]::GetFullPath($proc.ExecutablePath).Equals($target, [StringComparison]::OrdinalIgnoreCase)) {{ \
+                     !([IO.Path]::GetFullPath($proc.ExecutablePath)).Equals($target, [StringComparison]::OrdinalIgnoreCase)) {{ \
                      [Console]::Error.WriteLine(\"Port {VOODOO_SIGNALING_PORT} is occupied by another or unverifiable process (PID $processId); leaving it untouched.\"); \
                      exit 2 \
                  }}; \
