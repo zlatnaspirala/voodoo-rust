@@ -27,7 +27,7 @@ pub struct CompatSplatVertex {
     pub color_corner_y: [f32; 4],
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 pub struct SplatCloudRange {
     pub first_splat: u32,
     pub splat_count: u32,
