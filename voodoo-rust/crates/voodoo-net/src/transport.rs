@@ -448,7 +448,12 @@ fn spawn_native_socket(
             loop {
                 tokio::select! {
                     incoming = reader.next() => {
-                        let Some(Ok(Message::Text(text))) = incoming else { break; };
+                        let Some(Ok(frame)) = incoming else { break; };
+                        let text = match frame {
+                            Message::Text(text) => text,
+                            Message::Ping(_) | Message::Pong(_) | Message::Binary(_) | Message::Frame(_) => continue,
+                            Message::Close(_) => break,
+                        };
                         let Ok(message) = serde_json::from_str::<crate::protocol::SignalMessage>(&text) else { continue; };
                         match message {
                             crate::protocol::SignalMessage::Welcome { peers: current, .. }
