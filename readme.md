@@ -84,27 +84,27 @@ See [`voodoo-rust/examples/README.md`](voodoo-rust/examples/README.md) for descr
 ---
 
 <p align="center">
-  <p align="center">
+  <span align="center">
     <img src="voodoo-rust/assets/icons/linux.webp" alt="Voodoo Rust" width="64" />
-  </p>
-  <p align="center">
+  </span>
+  <span align="center">
     <img src="voodoo-rust/assets/icons/windows.png" alt="Voodoo Rust" width="64" />
-  </p>
-  <p align="center">
+  </span>
+  <span align="center">
     <img src="voodoo-rust/assets/icons/macos.png" alt="Voodoo Rust" width="64" />
-  </p>
-  <p align="center">
+  </span>
+  <span align="center">
     <img src="voodoo-rust/assets/icons/html5.png" alt="Voodoo Rust" width="64" />
-  </p>
-  <p align="center">
+  </span>
+  <span align="center">
     <img src="voodoo-rust/assets/icons/ios.png" alt="Voodoo Rust" width="64" />
-  </p>
-  <p align="center">
+  </span>
+  <span align="center">
     <img src="voodoo-rust/assets/icons/steamdeck.png" alt="Voodoo Rust" width="64" />
-  </p>
-  <p align="center">
+  </span>
+  <span align="center">
     <img src="voodoo-rust/assets/icons/raspberrypi.png" alt="Voodoo Rust" width="64" />
-  </p>
+  </span>
 </p>
 
 ## Building on Desktop (Linux, macOS, Windows)
