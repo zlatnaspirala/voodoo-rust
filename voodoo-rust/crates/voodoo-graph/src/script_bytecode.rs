@@ -200,6 +200,20 @@ pub enum OpCode {
         rot_deg_reg: u16,
         scale_reg: u16,
     },
+    AddPlySplat {
+        dst_slot: u16,
+        path_reg: u16,
+        name_reg: u16,
+        pos_reg: u16,
+        rot_deg_reg: u16,
+        scale_reg: u16,
+        splat_scale_reg: u16,
+    },
+    SetSplatScale {
+        slot_reg: u16,
+        splat_scale_reg: u16,
+        opacity_scale_reg: u16,
+    },
     AddJsonTerrain {
         dst_slot: u16,
         path_reg: u16,

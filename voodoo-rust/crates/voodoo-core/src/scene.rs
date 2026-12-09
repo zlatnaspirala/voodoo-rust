@@ -1,6 +1,7 @@
 use crate::bounds::BoundingSphere;
-use crate::id::{EntityId, LightId, MaterialId, MeshId, ProbeId};
+use crate::id::{EntityId, LightId, MaterialId, MeshId, ProbeId, SplatId};
 use crate::kinematic::KinematicCustomSystem;
+use crate::splat::SplatInstanceData;
 use crate::transform::{Transform, TransformPool};
 use glam::{Mat4, Quat, Vec3};
 use serde::{Deserialize, Serialize};
@@ -266,6 +267,7 @@ pub struct Scene {
     /// Core non-physics custom AABB collision & slide solver (not Jolt/Ammo rigid-body physics).
     pub kinematic: KinematicCustomSystem,
     pub instances: Vec<MeshInstanceData>,
+    pub splat_instances: Vec<SplatInstanceData>,
     pub lights: SlotMap<LightId, LightData>,
     pub probes: SlotMap<ProbeId, ReflectionProbeData>,
     pub water: Option<WaterPlaneData>,
@@ -301,6 +303,7 @@ impl Scene {
             transforms: TransformPool::new(),
             kinematic: KinematicCustomSystem::new(),
             instances: Vec::new(),
+            splat_instances: Vec::new(),
             lights: SlotMap::with_key(),
             probes: SlotMap::with_key(),
             water: None,
@@ -445,11 +448,29 @@ impl Scene {
         self.instances_dirty = true;
     }
 
+    pub fn attach_splat(
+        &mut self,
+        entity: EntityId,
+        splat: SplatId,
+        local_bounds: BoundingSphere,
+    ) {
+        self.splat_instances.push(SplatInstanceData {
+            entity,
+            splat,
+            local_bounds,
+            visible: true,
+            splat_scale: 1.0,
+            opacity_scale: 1.0,
+        });
+        self.instances_dirty = true;
+    }
+
     pub fn despawn_entity(&mut self, id: EntityId) {
         self.entities.remove(id);
         self.transforms.remove(id);
         self.kinematic.remove_by_entity(id);
         self.instances.retain(|inst| inst.entity != id);
+        self.splat_instances.retain(|inst| inst.entity != id);
         if self.water_entity == Some(id) {
             self.water_entity = None;
             self.water = None;

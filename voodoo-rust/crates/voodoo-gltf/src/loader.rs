@@ -3,7 +3,7 @@ use crate::geometry::{GeometryBucket, PackedVertex, PbrMaterialAsset, compute_bo
 use crate::lod_builder::{build_lod_chain, build_lod_chain_with_optimization, build_meshlets};
 use glam::{Mat4, Quat, Vec3};
 use gltf::animation::util::ReadOutputs;
-use voodoo_core::{LightData, LightKind, Transform};
+use voodoo_core::{BoundingSphere, GaussianSplat, LightData, LightKind, Transform};
 use std::collections::HashMap;
 use thiserror::Error;
 
@@ -13,6 +13,8 @@ pub enum GltfError {
     Decode(#[from] gltf::Error),
     #[error("OBJ decode error: {0}")]
     ObjDecode(String),
+    #[error("PLY decode error: {0}")]
+    PlyDecode(String),
 }
 
 #[derive(Debug, Clone)]
@@ -23,16 +25,26 @@ pub struct ImportedMesh {
 }
 
 #[derive(Debug, Clone)]
+pub struct ImportedSplatCloud {
+    pub name: String,
+    pub splats: Vec<GaussianSplat>,
+    pub bounds: BoundingSphere,
+    pub is_3dgs: bool,
+}
+
+#[derive(Debug, Clone)]
 pub struct ImportedNode {
     pub name: String,
     pub transform: Transform,
     pub parent: Option<usize>,
     pub mesh_indices: Vec<usize>,
+    pub splat_indices: Vec<usize>,
 }
 
 #[derive(Debug, Clone)]
 pub struct SceneImport {
     pub meshes: Vec<ImportedMesh>,
+    pub splats: Vec<ImportedSplatCloud>,
     pub materials: Vec<PbrMaterialAsset>,
     pub nodes: Vec<ImportedNode>,
     pub lights: Vec<LightData>,
@@ -227,6 +239,7 @@ pub fn load_glb_bytes(bytes: &[u8]) -> Result<SceneImport, GltfError> {
             transform,
             parent: parent_lookup[old_idx].and_then(|p| old_to_new[p]),
             mesh_indices,
+            splat_indices: Vec::new(),
         });
     }
 
@@ -279,6 +292,7 @@ pub fn load_glb_bytes(bytes: &[u8]) -> Result<SceneImport, GltfError> {
 
     Ok(SceneImport {
         meshes,
+        splats: Vec::new(),
         materials,
         nodes,
         lights,
@@ -479,11 +493,13 @@ pub fn load_obj_bytes(bytes: &[u8]) -> Result<SceneImport, GltfError> {
             transform: Transform::default(),
             parent: None,
             mesh_indices: vec![idx],
+            splat_indices: Vec::new(),
         });
     }
 
     Ok(SceneImport {
         meshes,
+        splats: Vec::new(),
         materials: vec![PbrMaterialAsset::default()],
         nodes,
         lights: Vec::new(),

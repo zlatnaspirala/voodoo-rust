@@ -15,16 +15,17 @@ use glam::{EulerRot, Mat4, Quat, Vec3};
 use voodoo_graph::compile_visual_script;
 use voodoo_core::{
     Aabb, EntityId, KinematicCollider, KinematicRole, LightData, LightId, LightKind, MaterialId,
-    MeshId, ProbeId, ProjectionMode, ReflectionProbeData, Scene, Transform, VertexAnimMode,
-    WaterPlaneData,
+    MeshId, ProbeId, ProjectionMode, ReflectionProbeData, Scene, SplatId, Transform,
+    VertexAnimMode, WaterPlaneData,
 };
 use voodoo_gltf::{
-    AnimationClip, BlockingVolumesDocument, GeometryBucket, PbrMaterialAsset, RgbColorJson,
-    SceneImport, VolumeJson, VolumePhysicsJson, build_blocking_volumes_document,
+    AnimationClip, BlockingVolumesDocument, GeometryBucket, GltfError, PbrMaterialAsset,
+    RgbColorJson, SceneImport, VolumeJson, VolumePhysicsJson, build_blocking_volumes_document,
     build_morph_to_target, create_box, create_capsule, create_cone, create_cylinder,
-    create_icosphere, create_pbr_sphere, create_plane, create_sprite_quad, create_terrain_grid,
-    create_torus, create_torus_knot, create_named_geometry, export_blocking_volumes_json, import_blocking_volumes_json,
-    load_glb_bytes, load_obj_bytes, parse_bvh_animation, terrain_entry_to_geometry,
+    create_icosphere, create_named_geometry, create_pbr_sphere, create_plane, create_sprite_quad,
+    create_terrain_grid, create_torus, create_torus_knot, export_blocking_volumes_json,
+    import_blocking_volumes_json, load_glb_bytes, load_obj_bytes, load_ply_bytes,
+    parse_bvh_animation, terrain_entry_to_geometry,
 };
 use voodoo_graph::{EngineScriptHost, EventKind, ScriptVm};
 use voodoo_net::{NetEmitMask, NetTransport, NetworkSession, ReplicationPacket};
@@ -648,9 +649,21 @@ fn run_platform_package_build(
     }
 }
 
+fn decode_model_bytes(asset_path: &str, bytes: &[u8]) -> Result<SceneImport, GltfError> {
+    let lower = asset_path.trim().to_ascii_lowercase();
+    if lower.ends_with(".obj") {
+        load_obj_bytes(bytes)
+    } else if lower.ends_with(".ply") {
+        load_ply_bytes(bytes)
+    } else {
+        load_glb_bytes(bytes)
+    }
+}
+
 struct CachedModelAsset {
     imported: SceneImport,
     mesh_ids: Vec<MeshId>,
+    splat_ids: Vec<SplatId>,
     mat_ids: Vec<MaterialId>,
 }
 
@@ -689,12 +702,7 @@ impl<'a> AppScriptHost<'a> {
                 log::warn!("[VisualScript] Asset not found in assets/: {asset_path}");
                 return 0;
             };
-            let imported_res = if cache_key.ends_with(".obj") {
-                load_obj_bytes(&bytes)
-            } else {
-                load_glb_bytes(&bytes)
-            };
-            let Ok(imported) = imported_res else {
+            let Ok(imported) = decode_model_bytes(asset_path, &bytes) else {
                 log::warn!("[VisualScript] Failed to decode model asset: {asset_path}");
                 return 0;
             };
@@ -716,11 +724,17 @@ impl<'a> AppScriptHost<'a> {
                     id
                 })
                 .collect();
+            let splat_ids: Vec<_> = imported
+                .splats
+                .iter()
+                .map(|s| self.renderer.splats.push_cloud(&s.splats, s.bounds))
+                .collect();
             self.imported_asset_cache.insert(
                 cache_key.clone(),
                 CachedModelAsset {
                     imported,
                     mesh_ids,
+                    splat_ids,
                     mat_ids,
                 },
             );
@@ -763,6 +777,11 @@ impl<'a> AppScriptHost<'a> {
                     [cached.imported.meshes[mi].material_index.min(cached.mat_ids.len() - 1)];
                 let bounds = cached.imported.meshes[mi].geometry.bounds;
                 self.scene.attach_mesh(eid, mesh_id, mat_id, bounds);
+            }
+            for &si in &node.splat_indices {
+                let splat_id = cached.splat_ids[si];
+                let bounds = cached.imported.splats[si].bounds;
+                self.scene.attach_splat(eid, splat_id, bounds);
             }
         }
 
@@ -1015,7 +1034,11 @@ impl<'a> EngineScriptHost for AppScriptHost<'a> {
         roughness: f32,
     ) -> usize {
         let lower = source.trim().to_ascii_lowercase();
-        if lower.ends_with(".glb") || lower.ends_with(".gltf") || lower.ends_with(".obj") {
+        if lower.ends_with(".glb")
+            || lower.ends_with(".gltf")
+            || lower.ends_with(".obj")
+            || lower.ends_with(".ply")
+        {
             return self.spawn_glb_internal(source, name, pos, rot_deg, scale);
         }
         if lower.ends_with(".json") {
@@ -1084,6 +1107,40 @@ impl<'a> EngineScriptHost for AppScriptHost<'a> {
         scale: Vec3,
     ) -> usize {
         self.spawn_glb_internal(asset_path, name, pos, rot_deg, scale)
+    }
+
+    fn add_ply_splat(
+        &mut self,
+        asset_path: &str,
+        name: &str,
+        pos: Vec3,
+        rot_deg: Vec3,
+        scale: Vec3,
+        splat_scale: f32,
+    ) -> usize {
+        let slot = self.spawn_glb_internal(asset_path, name, pos, rot_deg, scale);
+        if slot < self.scene.transforms.len() {
+            let eid = self.scene.transforms.entity_at_slot(slot);
+            for inst in &mut self.scene.splat_instances {
+                if inst.entity == eid {
+                    inst.splat_scale = splat_scale.max(0.01);
+                }
+            }
+        }
+        slot
+    }
+
+    fn set_splat_scale(&mut self, slot: usize, splat_scale: f32, opacity_scale: f32) {
+        if slot >= self.scene.transforms.len() {
+            return;
+        }
+        let eid = self.scene.transforms.entity_at_slot(slot);
+        for inst in &mut self.scene.splat_instances {
+            if inst.entity == eid {
+                inst.splat_scale = splat_scale.max(0.01);
+                inst.opacity_scale = opacity_scale.clamp(0.0, 2.0);
+            }
+        }
     }
 
     fn add_json_terrain(
@@ -1915,6 +1972,43 @@ fn pick_scene_mesh(
             distance,
         ));
     }
+    for splat_inst in &scene.splat_instances {
+        if !splat_inst.visible
+            || !scene.entities.get(splat_inst.entity).map(|meta| meta.active).unwrap_or(false)
+        {
+            continue;
+        }
+        let Some(slot) = scene.transforms.slot_of(splat_inst.entity) else {
+            continue;
+        };
+        let Some(world) = scene.transforms.world(splat_inst.entity) else {
+            continue;
+        };
+        let sphere = splat_inst.local_bounds.transformed(world);
+        let radius = sphere.radius.max(0.001);
+        let offset = origin - sphere.center;
+        let b = offset.dot(direction);
+        let c = offset.length_squared() - radius * radius;
+        let discriminant = b * b - c;
+        if discriminant < 0.0 {
+            continue;
+        }
+        let root = discriminant.sqrt();
+        let mut distance = -b - root;
+        if distance < 0.0 {
+            distance = -b + root;
+        }
+        if distance < 0.0 || distance >= closest_distance {
+            continue;
+        }
+        closest_distance = distance;
+        closest = Some((
+            splat_inst.entity,
+            slot,
+            origin + direction * distance,
+            distance,
+        ));
+    }
     closest
 }
 
@@ -2603,6 +2697,13 @@ impl VoodooEditorApp {
         self.import_scene_import(rhi, imported);
     }
 
+    pub fn import_ply(&mut self, rhi: &mut dyn RhiDevice, bytes: &[u8]) {
+        let Ok(imported) = load_ply_bytes(bytes) else {
+            return;
+        };
+        self.import_scene_import(rhi, imported);
+    }
+
     pub fn import_scene_import(&mut self, rhi: &mut dyn RhiDevice, imported: SceneImport) {
         let mat_ids: Vec<_> = imported
             .materials
@@ -2622,6 +2723,11 @@ impl VoodooEditorApp {
                 id
             })
             .collect();
+        let splat_ids: Vec<_> = imported
+            .splats
+            .iter()
+            .map(|s| self.renderer.splats.push_cloud(&s.splats, s.bounds))
+            .collect();
 
         let mut node_entities: Vec<Option<EntityId>> = vec![None; imported.nodes.len()];
         for (idx, node) in imported.nodes.iter().enumerate() {
@@ -2635,6 +2741,11 @@ impl VoodooEditorApp {
                 let mat_id = mat_ids[imported.meshes[mi].material_index.min(mat_ids.len() - 1)];
                 let bounds = imported.meshes[mi].geometry.bounds;
                 self.scene.attach_mesh(eid, mesh_id, mat_id, bounds);
+            }
+            for &si in &node.splat_indices {
+                let splat_id = splat_ids[si];
+                let bounds = imported.splats[si].bounds;
+                self.scene.attach_splat(eid, splat_id, bounds);
             }
         }
         for (idx, node) in imported.nodes.iter().enumerate() {
@@ -4353,6 +4464,7 @@ impl VoodooEditorApp {
                     AssetKind::TerrainJson => (voodoo_graph::ScriptNodeKind::AddJsonTerrain, 1usize),
                     AssetKind::Texture => (voodoo_graph::ScriptNodeKind::SetTexture, 2usize),
                     AssetKind::AnimBvh => (voodoo_graph::ScriptNodeKind::LoadBvhAnim, 2usize),
+                    AssetKind::ModelPly => (voodoo_graph::ScriptNodeKind::AddPlySplat, 1usize),
                     _ => (voodoo_graph::ScriptNodeKind::AddGlb, 1usize),
                 };
                 let nid = voodoo_graph::add_script_node(&mut self.node_canvas.script_graph, sk, pos);
@@ -4653,12 +4765,7 @@ impl VoodooEditorApp {
                 self.project.status_message = format!("Failed reading assets/{rel_path}");
                 return;
             };
-            let imported_res = if lower.ends_with(".obj") {
-                load_obj_bytes(&bytes)
-            } else {
-                load_glb_bytes(&bytes)
-            };
-            let Ok(imported) = imported_res else {
+            let Ok(imported) = decode_model_bytes(rel_path, &bytes) else {
                 self.project.status_message = format!("Failed decoding assets/{rel_path}");
                 return;
             };
@@ -4680,11 +4787,17 @@ impl VoodooEditorApp {
                     id
                 })
                 .collect();
+            let splat_ids: Vec<_> = imported
+                .splats
+                .iter()
+                .map(|s| self.renderer.splats.push_cloud(&s.splats, s.bounds))
+                .collect();
             self.imported_asset_cache.insert(
                 cache_key.clone(),
                 CachedModelAsset {
                     imported,
                     mesh_ids,
+                    splat_ids,
                     mat_ids,
                 },
             );
@@ -4704,6 +4817,11 @@ impl VoodooEditorApp {
                         [cached.imported.meshes[mi].material_index.min(cached.mat_ids.len() - 1)];
                     let bounds = cached.imported.meshes[mi].geometry.bounds;
                     self.scene.attach_mesh(eid, mesh_id, mat_id, bounds);
+                }
+                for &si in &node.splat_indices {
+                    let splat_id = cached.splat_ids[si];
+                    let bounds = cached.imported.splats[si].bounds;
+                    self.scene.attach_splat(eid, splat_id, bounds);
                 }
             }
             for (idx, node) in cached.imported.nodes.iter().enumerate() {

@@ -77,6 +77,18 @@ pub trait EngineScriptHost {
     ) -> usize {
         0
     }
+    fn add_ply_splat(
+        &mut self,
+        _asset_path: &str,
+        _name: &str,
+        _pos: Vec3,
+        _rot_deg: Vec3,
+        _scale: Vec3,
+        _splat_scale: f32,
+    ) -> usize {
+        0
+    }
+    fn set_splat_scale(&mut self, _slot: usize, _splat_scale: f32, _opacity_scale: f32) {}
     fn add_json_terrain(
         &mut self,
         _asset_path: &str,
@@ -617,6 +629,34 @@ impl ScriptVm {
                     let scale = self.registers[*scale_reg as usize].as_vec3();
                     let slot = host.add_glb(&path, &name, pos, rot_deg, scale);
                     self.registers[*dst_slot as usize] = Value::Float(slot as f32);
+                }
+                OpCode::AddPlySplat {
+                    dst_slot,
+                    path_reg,
+                    name_reg,
+                    pos_reg,
+                    rot_deg_reg,
+                    scale_reg,
+                    splat_scale_reg,
+                } => {
+                    let path = self.registers[*path_reg as usize].as_str();
+                    let name = self.registers[*name_reg as usize].as_str();
+                    let pos = self.registers[*pos_reg as usize].as_vec3();
+                    let rot_deg = self.registers[*rot_deg_reg as usize].as_vec3();
+                    let scale = self.registers[*scale_reg as usize].as_vec3();
+                    let splat_scale = self.registers[*splat_scale_reg as usize].as_f32();
+                    let slot = host.add_ply_splat(&path, &name, pos, rot_deg, scale, splat_scale);
+                    self.registers[*dst_slot as usize] = Value::Float(slot as f32);
+                }
+                OpCode::SetSplatScale {
+                    slot_reg,
+                    splat_scale_reg,
+                    opacity_scale_reg,
+                } => {
+                    let slot = self.registers[*slot_reg as usize].as_usize();
+                    let splat_scale = self.registers[*splat_scale_reg as usize].as_f32();
+                    let opacity_scale = self.registers[*opacity_scale_reg as usize].as_f32();
+                    host.set_splat_scale(slot, splat_scale, opacity_scale);
                 }
                 OpCode::AddJsonTerrain {
                     dst_slot,

@@ -233,6 +233,7 @@ impl NodeCanvasState {
                     AssetKind::TerrainJson => (ScriptNodeKind::AddJsonTerrain, 1usize),
                     AssetKind::Texture => (ScriptNodeKind::SetTexture, 2usize),
                     AssetKind::AnimBvh => (ScriptNodeKind::LoadBvhAnim, 2usize),
+                    AssetKind::ModelPly => (ScriptNodeKind::AddPlySplat, 1usize),
                     _ => (ScriptNodeKind::AddGlb, 1usize),
                 };
                 let nid = add_script_node(&mut self.script_graph, kind, pos);
@@ -514,6 +515,8 @@ fn asset_filter_for_pin(
         Some(|e| e.kind == AssetKind::Texture)
     } else if pin.contains("bvh") || pin.contains("anim") {
         Some(|e| e.kind == AssetKind::AnimBvh)
+    } else if pin.contains("ply") || pin.contains("splat") || (title.contains("ply") && pin.contains("path")) {
+        Some(|e| e.kind == AssetKind::ModelPly)
     } else if title.contains("terrain") && pin.contains("path") {
         Some(|e| e.kind == AssetKind::TerrainJson)
     } else if pin.contains("glb") || (title.contains("glb") && pin.contains("path")) {

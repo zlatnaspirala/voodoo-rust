@@ -1,7 +1,9 @@
 use crate::assets::{AssetEntry, AssetKind, AssetRegistry};
 use egui::{Color32, FontId, Pos2, Rect, RichText, Shape, Stroke, Vec2};
 use std::path::Path;
-use voodoo_gltf::{import_blocking_volumes_json, load_glb_bytes, load_obj_bytes};
+use voodoo_gltf::{
+    import_blocking_volumes_json, inspect_ply_summary, load_glb_bytes, load_obj_bytes,
+};
 
 #[derive(Debug, Clone)]
 pub enum AssetsPanelAction {
@@ -876,13 +878,52 @@ fn build_preview(assets: &AssetRegistry, rel_path: &str) -> CachedAssetPreview {
                 error: Some(format!("OBJ decode error: {e}")),
             },
         },
-        AssetKind::ModelPly => CachedAssetPreview {
-            rel_path: rel_path.to_string(),
-            kind: entry_kind,
-            byte_len,
-            summary_lines: vec!["Stanford PLY mesh/point-cloud asset".into()],
-            materials: Vec::new(),
-            error: None,
+        AssetKind::ModelPly => match inspect_ply_summary(&bytes) {
+            Ok(summary) => {
+                let mut attrs = Vec::new();
+                if summary.is_gaussian_splat {
+                    attrs.push("3DGS SH/Scale/Rot/Opacity");
+                }
+                if summary.has_normals {
+                    attrs.push("Normals");
+                }
+                if summary.has_uvs {
+                    attrs.push("UVs");
+                }
+                if summary.has_colors {
+                    attrs.push("Color");
+                }
+                let attr_str = if attrs.is_empty() {
+                    "XYZ only".to_string()
+                } else {
+                    attrs.join(", ")
+                };
+                CachedAssetPreview {
+                    rel_path: rel_path.to_string(),
+                    kind: entry_kind,
+                    byte_len,
+                    summary_lines: vec![
+                        format!("{} ({})", summary.kind.label(), summary.format.label()),
+                        format!(
+                            "Vertices/Splats: {} | Faces: {} | Props: {}",
+                            summary.vertex_count,
+                            summary.face_count,
+                            summary.property_names.len()
+                        ),
+                        format!("Attributes: {attr_str}"),
+                    ],
+                    materials: Vec::new(),
+                    error: None,
+                }
+            }
+            Err(e) => CachedAssetPreview {
+                rel_path: rel_path.to_string(),
+                kind: entry_kind,
+                byte_len,
+                summary_lines: Vec::new(),
+                materials: Vec::new(),
+                error: Some(format!("PLY decode error: {e}")),
+            },
         },
         AssetKind::Texture => {
             let ext = Path::new(rel_path)

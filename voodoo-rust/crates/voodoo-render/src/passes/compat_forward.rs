@@ -384,7 +384,7 @@ impl CompatForwardPass {
             depth_attachment: Some(DepthAttachment {
                 view: depth_view,
                 depth_load: LoadOp::Clear(1.0),
-                depth_store: false,
+                depth_store: true,
             }),
         });
 

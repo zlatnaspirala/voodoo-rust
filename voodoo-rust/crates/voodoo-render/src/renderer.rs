@@ -2,6 +2,7 @@ use crate::gpu_types::{GpuCameraUniforms, GpuInstance, GpuLight, GpuMaterial, Gp
 use crate::graph::RenderGraph;
 use crate::mega_buffer::MegaGeometryPool;
 use crate::passes::*;
+use crate::splat_pool::SplatPool;
 use bytemuck::{bytes_of, cast_slice};
 use glam::Mat4;
 use voodoo_core::{Frustum, LightKind, Scene};
@@ -44,6 +45,7 @@ pub struct RenderStats {
     pub subgroups_active: bool,
     pub mdi_active: bool,
     pub total_instances: usize,
+    pub splat_count: usize,
     pub light_count: usize,
     pub pass_count: usize,
 }
@@ -258,6 +260,7 @@ struct GpuDrivenPipeline {
     shadow_pass: ShadowPass,
     lighting_pass: LightingPass,
     reflection_pass: ReflectionPass,
+    splat_pass: SplatPass,
     postfx_pass: PostFxPass,
     gpu_instances_scratch: Vec<GpuInstance>,
     gpu_lights_scratch: Vec<GpuLight>,
@@ -270,6 +273,7 @@ struct CompatPipelineState {
     depth_tex: TextureHandle,
     depth_view: TextureViewHandle,
     pass: CompatForwardPass,
+    splat_pass: CompatSplatPass,
 }
 
 impl CompatPipelineState {
@@ -306,6 +310,7 @@ pub struct VoodooRenderer {
     pub settings: RenderSettings,
     pub stats: RenderStats,
     pub geometry: MegaGeometryPool,
+    pub splats: SplatPool,
     materials: Vec<GpuMaterial>,
     sprite_atlas_tex: TextureHandle,
     sprite_atlas_view: TextureViewHandle,
@@ -319,6 +324,7 @@ impl VoodooRenderer {
         let (w, h) = rhi.surface_size();
         let caps = rhi.caps();
         let geometry = MegaGeometryPool::new(rhi);
+        let splats = SplatPool::new(rhi, caps.tier() != RenderTier::Tier3DirectCompat);
 
         let default_mat = GpuMaterial {
             base_color: [0.8, 0.82, 0.88, 1.0],
@@ -359,10 +365,12 @@ impl VoodooRenderer {
         let backend_path = if caps.tier() == RenderTier::Tier3DirectCompat {
             let (depth_tex, depth_view) = CompatPipelineState::create_depth(rhi, w, h);
             let pass = CompatForwardPass::new(rhi);
+            let splat_pass = CompatSplatPass::new(rhi);
             ActiveBackendPath::Tier3Compat(CompatPipelineState {
                 depth_tex,
                 depth_view,
                 pass,
+                splat_pass,
             })
         } else {
             let cam_buf = rhi.create_buffer(
@@ -420,6 +428,7 @@ impl VoodooRenderer {
                 shadow_pass: ShadowPass::new(rhi, w, h, 2048),
                 lighting_pass: LightingPass::new(rhi),
                 reflection_pass: ReflectionPass::new(rhi, w, h),
+                splat_pass: SplatPass::new(rhi),
                 postfx_pass: PostFxPass::new(rhi),
                 gpu_instances_scratch: Vec::with_capacity(256),
                 gpu_lights_scratch: Vec::with_capacity(32),
@@ -445,6 +454,7 @@ impl VoodooRenderer {
             settings: RenderSettings::default(),
             stats,
             geometry,
+            splats,
             materials: vec![default_mat],
             sprite_atlas_tex,
             sprite_atlas_view,
@@ -594,7 +604,22 @@ impl VoodooRenderer {
                         self.settings.exposure,
                     )
                 });
+                let mut splat_drawn = 0;
+                if !scene.splat_instances.is_empty() {
+                    self.graph.record("CompatGaussianSplats", encoder, |enc| {
+                        splat_drawn = compat.splat_pass.execute(
+                            rhi,
+                            enc,
+                            scene,
+                            &mut self.splats,
+                            surface_view,
+                            compat.depth_view,
+                            self.settings.exposure,
+                        );
+                    });
+                }
                 self.stats.total_instances = drawn;
+                self.stats.splat_count = splat_drawn as usize;
                 self.stats.light_count = scene.lights.len();
                 self.stats.pass_count = self.graph.executed_passes().len();
             }
@@ -940,6 +965,25 @@ impl VoodooRenderer {
                     }
                 }
 
+                let visible_splats = if !scene.splat_instances.is_empty() {
+                    self.splats.prepare_gpu_driven(rhi, scene, view, vp)
+                } else {
+                    0
+                };
+                if visible_splats > 0 {
+                    self.graph.record("GaussianSplats", encoder, |enc| {
+                        gpu.splat_pass.execute(
+                            rhi,
+                            enc,
+                            gpu.cam_buf,
+                            &self.splats,
+                            visible_splats,
+                            final_hdr_view,
+                            targets.depth_view,
+                        );
+                    });
+                }
+
                 self.graph.record("PostFxBloomAgX", encoder, |enc| {
                     gpu.postfx_pass.execute(
                         rhi,
@@ -955,6 +999,7 @@ impl VoodooRenderer {
                 });
 
                 self.stats.total_instances = instance_count as usize;
+                self.stats.splat_count = visible_splats as usize;
                 self.stats.light_count = light_count as usize;
                 self.stats.pass_count = self.graph.executed_passes().len();
 

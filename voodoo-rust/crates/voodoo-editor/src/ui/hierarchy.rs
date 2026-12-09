@@ -68,9 +68,10 @@ impl HierarchyUiState {
     ) {
         ui.heading("Scene Hierarchy (Flat SoA)");
         ui.label(format!(
-            "Entities: {} | Instances: {}",
+            "Entities: {} | Meshes: {} | Splats: {}",
             scene.entities.len(),
-            scene.instances.len()
+            scene.instances.len(),
+            scene.splat_instances.len()
         ));
         ui.separator();
 
@@ -90,6 +91,9 @@ impl HierarchyUiState {
                 }
                 if scene.instances.iter().any(|instance| instance.entity == id) {
                     tags.push_str(" [static mesh]");
+                }
+                if scene.splat_instances.iter().any(|s| s.entity == id) {
+                    tags.push_str(" [3DGS splat]");
                 }
                 if imported_animations.iter().any(|(_, entities)| entities.contains(&id)) {
                     tags.push_str(" [animation bvh]");
@@ -422,6 +426,28 @@ impl HierarchyUiState {
                         .changed();
                 }
                 if ac {
+                    self.scene_modified = true;
+                }
+            }
+
+            if let Some(splat_inst) = scene.splat_instances.iter_mut().find(|s| s.entity == eid) {
+                ui.separator();
+                ui.label("3D Gaussian Splat Cloud");
+                let mut sc = false;
+                sc |= ui.checkbox(&mut splat_inst.visible, "Visible").changed();
+                sc |= ui
+                    .add(
+                        egui::Slider::new(&mut splat_inst.splat_scale, 0.05..=5.0)
+                            .text("Splat Scale"),
+                    )
+                    .changed();
+                sc |= ui
+                    .add(
+                        egui::Slider::new(&mut splat_inst.opacity_scale, 0.0..=2.0)
+                            .text("Opacity"),
+                    )
+                    .changed();
+                if sc {
                     self.scene_modified = true;
                 }
             }

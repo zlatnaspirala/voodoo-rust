@@ -6,6 +6,7 @@ pub mod postfx;
 pub mod prepass;
 pub mod reflections;
 pub mod shadows;
+pub mod splats;
 
 pub use compat_forward::CompatForwardPass;
 pub use cull::{CullModeKind, CullPass};
@@ -15,3 +16,4 @@ pub use postfx::PostFxPass;
 pub use prepass::PrePass;
 pub use reflections::ReflectionPass;
 pub use shadows::ShadowPass;
+pub use splats::{CompatSplatPass, SplatPass};

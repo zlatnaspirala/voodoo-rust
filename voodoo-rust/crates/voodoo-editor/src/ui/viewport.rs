@@ -13,8 +13,8 @@ pub fn draw_render_debugger(
         stats.subgroups_active, stats.mdi_active
     ));
     ui.label(format!(
-        "Instances: {} | Lights: {} | Passes: {}",
-        stats.total_instances, stats.light_count, stats.pass_count
+        "Instances: {} | Splats: {} | Lights: {} | Passes: {}",
+        stats.total_instances, stats.splat_count, stats.light_count, stats.pass_count
     ));
     ui.separator();
 

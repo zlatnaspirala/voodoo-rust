@@ -62,6 +62,7 @@ pub enum ScriptNodeKind {
     ConstString,
     ConstTextureAsset,
     ConstGlbAsset,
+    ConstPlyAsset,
     ConstBvhAsset,
     Time,
     DeltaTime,
@@ -135,6 +136,8 @@ pub enum ScriptNodeKind {
     // Mesh, Assets (.glb / blocking-volumes-v1), Lights & Probes
     AddMesh,
     AddGlb,
+    AddPlySplat,
+    SetSplatScale,
     AddJsonTerrain,
     AddVolumetricLight,
     AddReflectionProbe,
@@ -216,9 +219,12 @@ pub fn script_node_category(kind: ScriptNodeKind) -> ScriptNodeCategory {
         | ScriptNodeKind::GetSunIntensity
         | ScriptNodeKind::ConstTextureAsset
         | ScriptNodeKind::ConstGlbAsset
+        | ScriptNodeKind::ConstPlyAsset
         | ScriptNodeKind::ConstBvhAsset
         | ScriptNodeKind::AddMesh
         | ScriptNodeKind::AddGlb
+        | ScriptNodeKind::AddPlySplat
+        | ScriptNodeKind::SetSplatScale
         | ScriptNodeKind::AddJsonTerrain
         | ScriptNodeKind::SetTexture
         | ScriptNodeKind::LoadBvhAnim
@@ -351,9 +357,12 @@ pub fn script_node_catalog() -> &'static [ScriptNodeKind] {
         ScriptNodeKind::GetSunIntensity,
         ScriptNodeKind::ConstTextureAsset,
         ScriptNodeKind::ConstGlbAsset,
+        ScriptNodeKind::ConstPlyAsset,
         ScriptNodeKind::ConstBvhAsset,
         ScriptNodeKind::AddMesh,
         ScriptNodeKind::AddGlb,
+        ScriptNodeKind::AddPlySplat,
+        ScriptNodeKind::SetSplatScale,
         ScriptNodeKind::AddJsonTerrain,
         ScriptNodeKind::SetTexture,
         ScriptNodeKind::LoadBvhAnim,
@@ -551,6 +560,15 @@ pub fn script_node_spec(kind: ScriptNodeKind) -> (&'static str, Vec<PinDef>, Vec
                 "glb_path",
                 PinType::String,
                 PinDefault::String("models/obj/pyramid.glb".into()),
+            )],
+            vec![PinDef::output("path", PinType::String)],
+        ),
+        ScriptNodeKind::ConstPlyAsset => (
+            "PLY / Splat Asset (assets/)",
+            vec![PinDef::input(
+                "ply_path",
+                PinType::String,
+                PinDefault::String("models/ply/beast.ply".into()),
             )],
             vec![PinDef::output("path", PinType::String)],
         ),
@@ -1004,6 +1022,36 @@ pub fn script_node_spec(kind: ScriptNodeKind) -> (&'static str, Vec<PinDef>, Vec
                 PinDef::output("exec", PinType::Exec),
                 PinDef::output("slot", PinType::Float),
             ],
+        ),
+        ScriptNodeKind::AddPlySplat => (
+            "Add PLY / Splat (assets/)",
+            vec![
+                PinDef::input_exec("exec"),
+                PinDef::input(
+                    "ply_path",
+                    PinType::String,
+                    PinDefault::String("models/ply/beast.ply".into()),
+                ),
+                PinDef::input("name", PinType::String, PinDefault::String("PlySplat".into())),
+                PinDef::input("pos", PinType::Vec3, PinDefault::Vec3([0.0, 0.5, 0.0])),
+                PinDef::input("rot_deg", PinType::Vec3, PinDefault::Vec3([0.0, 0.0, 0.0])),
+                PinDef::input("scale", PinType::Vec3, PinDefault::Vec3([1.0, 1.0, 1.0])),
+                PinDef::input("splat_scale", PinType::Float, PinDefault::Float(1.0)),
+            ],
+            vec![
+                PinDef::output("exec", PinType::Exec),
+                PinDef::output("slot", PinType::Float),
+            ],
+        ),
+        ScriptNodeKind::SetSplatScale => (
+            "Set Splat Scale",
+            vec![
+                PinDef::input_exec("exec"),
+                PinDef::input("slot", PinType::Float, PinDefault::Float(0.0)),
+                PinDef::input("splat_scale", PinType::Float, PinDefault::Float(1.0)),
+                PinDef::input("opacity", PinType::Float, PinDefault::Float(1.0)),
+            ],
+            vec![PinDef::output("exec", PinType::Exec)],
         ),
         ScriptNodeKind::AddJsonTerrain => (
             "Add Terrain JSON",
@@ -1696,6 +1744,7 @@ pub fn compile_visual_script(
             | ScriptNodeKind::ConstString
             | ScriptNodeKind::ConstTextureAsset
             | ScriptNodeKind::ConstGlbAsset
+            | ScriptNodeKind::ConstPlyAsset
             | ScriptNodeKind::ConstBvhAsset => {
                 let src = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
                 reg_map.insert((*id, 0), src);
@@ -1764,6 +1813,7 @@ pub fn compile_visual_script(
             // Pre-allocate spawn output slot registers so downstream or cross-event nodes can reference them
             ScriptNodeKind::AddMesh
             | ScriptNodeKind::AddGlb
+            | ScriptNodeKind::AddPlySplat
             | ScriptNodeKind::AddJsonTerrain
             | ScriptNodeKind::LoadBvhAnim => {
                 let dst_slot = alloc_reg(&mut next_reg);
@@ -2315,6 +2365,34 @@ fn emit_exec_node(
                 pos_reg,
                 rot_deg_reg,
                 scale_reg,
+            });
+        }
+        ScriptNodeKind::AddPlySplat => {
+            let dst_slot = reg_map.get(&(node_id, 1)).copied().unwrap_or(0);
+            let path_reg = resolve_in(node_id, 1);
+            let name_reg = resolve_in(node_id, 2);
+            let pos_reg = resolve_in(node_id, 3);
+            let rot_deg_reg = resolve_in(node_id, 4);
+            let scale_reg = resolve_in(node_id, 5);
+            let splat_scale_reg = resolve_in(node_id, 6);
+            ops.push(OpCode::AddPlySplat {
+                dst_slot,
+                path_reg,
+                name_reg,
+                pos_reg,
+                rot_deg_reg,
+                scale_reg,
+                splat_scale_reg,
+            });
+        }
+        ScriptNodeKind::SetSplatScale => {
+            let slot_reg = resolve_in(node_id, 1);
+            let splat_scale_reg = resolve_in(node_id, 2);
+            let opacity_scale_reg = resolve_in(node_id, 3);
+            ops.push(OpCode::SetSplatScale {
+                slot_reg,
+                splat_scale_reg,
+                opacity_scale_reg,
             });
         }
         ScriptNodeKind::AddJsonTerrain => {
