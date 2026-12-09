@@ -12,10 +12,10 @@ const NODE_W: f32 = 210.0;
 
 fn node_width(title: &str) -> f32 {
     let lower = title.to_ascii_lowercase();
-    let base_width = if lower.starts_with("event on ") || lower == "event" {
-        138.0
+    if lower.starts_with("event on ") || lower == "event" {
+        154.0
     } else if lower.contains("assets/") || lower.contains("asset") || lower.contains("terrain json") {
-        256.0
+        326.0
     } else if matches!(
         lower.as_str(),
         "add" | "subtract" | "sub" | "multiply" | "mul" | "divide" | "div"
@@ -24,9 +24,8 @@ fn node_width(title: &str) -> f32 {
     ) {
         190.0
     } else {
-        NODE_W
-    };
-    base_width + 70.0
+        NODE_W + 70.0
+    }
 }
 const HEADER_H: f32 = 24.0;
 const ROW_H: f32 = 23.0;
@@ -504,6 +503,7 @@ fn is_asset_path_pin(pin_name: &str) -> bool {
         || pin.contains("bvh")
         || pin.contains("anim")
         || pin.contains("asset")
+        || pin.contains("glb")
         || pin == "tex"
 }
 
@@ -530,13 +530,8 @@ fn asset_filter_for_pin(
         Some(|e| e.kind == AssetKind::ModelPly)
     } else if title.contains("terrain") && pin.contains("path") {
         Some(|e| e.kind == AssetKind::TerrainJson)
-    } else if pin.contains("glb") || (title.contains("glb") && pin.contains("path")) {
-        Some(|e| {
-            matches!(
-                e.kind,
-                AssetKind::ModelGlb | AssetKind::ModelObj | AssetKind::ModelPly
-            )
-        })
+    } else if pin.contains("glb") || (title.contains("glb") && (pin.contains("path") || pin == "source")) {
+        Some(|e| e.kind == AssetKind::ModelGlb)
     } else if pin == "source" && title.contains("mesh") {
         Some(|e| {
             matches!(
@@ -819,7 +814,7 @@ fn draw_graph_nodes<K>(
                             if let Some(registry) = assets {
                                 child.horizontal(|ui| {
                                     if !is_asset_path {
-                                        let text_width = (node_w - 118.0).max(32.0);
+                                        let text_width = (node_w - 118.0).clamp(48.0, 132.0);
                                         if ui
                                             .add(egui::TextEdit::singleline(s).desired_width(text_width))
                                             .on_hover_text("Use the dropdown to select an asset")
@@ -829,7 +824,7 @@ fn draw_graph_nodes<K>(
                                         }
                                     }
                                     let combo_width = if is_asset_path {
-                                        (node_w - 86.0).max(48.0)
+                                        (node_w - 86.0).clamp(48.0, 160.0)
                                     } else {
                                         28.0
                                     };
@@ -889,13 +884,13 @@ fn draw_graph_nodes<K>(
                             } else if is_asset_path {
                                 child.weak("Asset list unavailable");
                             } else if child
-                                .add(egui::TextEdit::singleline(s).desired_width((node_w - 86.0).max(48.0)))
+                                .add(egui::TextEdit::singleline(s).desired_width((node_w - 86.0).clamp(48.0, 132.0)))
                                 .changed()
                             {
                                 graph_dirty = true;
                             }
                         } else if child
-                            .add(egui::TextEdit::singleline(s).desired_width((node_w - 86.0).max(48.0)))
+                            .add(egui::TextEdit::singleline(s).desired_width((node_w - 86.0).clamp(48.0, 132.0)))
                             .changed()
                         {
                             graph_dirty = true;

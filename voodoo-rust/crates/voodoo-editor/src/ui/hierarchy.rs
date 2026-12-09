@@ -132,7 +132,10 @@ impl HierarchyUiState {
         ));
         ui.separator();
 
-        egui::ScrollArea::vertical().max_height(160.0).show(ui, |ui| {
+        egui::ScrollArea::vertical()
+            .id_salt("scene_hierarchy_entities")
+            .max_height(190.0)
+            .show(ui, |ui| {
             let ids: Vec<(EntityId, String, bool, Option<EntityId>)> = scene
                 .entities
                 .iter()
@@ -221,7 +224,10 @@ impl HierarchyUiState {
         });
 
         // Dedicated UI Canvas Tree Container
-        egui::ScrollArea::vertical().max_height(140.0).show(ui, |ui| {
+        egui::ScrollArea::vertical()
+            .id_salt("app_game_ui_tree")
+            .max_height(110.0)
+            .show(ui, |ui| {
             let canvas_selected = self.selected_ui_element == Some(0);
             let canvas_row = ui.add_sized(
                 [ui.available_width(), 23.0],
