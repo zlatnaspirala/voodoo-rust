@@ -28,14 +28,18 @@ struct SignalingState {
 #[tokio::main]
 async fn main() {
     let state = Arc::new(RwLock::new(SignalingState::default()));
-    let app = Router::new()
-        .route("/ws", get(ws_handler))
-        .with_state(state);
+    let app = build_app(state);
 
     let addr: SocketAddr = "0.0.0.0:9090".parse().expect("valid listen address");
     println!("Voodoo multiplayer server listening on ws://{addr}/ws");
     let listener = tokio::net::TcpListener::bind(addr).await.expect("bind port 9090");
     axum::serve(listener, app).await.expect("serve multiplayer");
+}
+
+fn build_app(state: Arc<RwLock<SignalingState>>) -> Router {
+    Router::new()
+        .route("/ws", get(ws_handler))
+        .with_state(state)
 }
 
 async fn ws_handler(
@@ -228,5 +232,81 @@ async fn relay_to_peer(
     let Some(room) = guard.peer_rooms.get(sender) else { return; };
     if let Some(target_tx) = guard.rooms.get(room).and_then(|room| room.get(target_peer)) {
         send_signal(target_tx, &message);
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use voodoo_net::{NetTransport, NetworkSession, ReplicationPacket};
+
+    async fn start_test_server() -> String {
+        let state = Arc::new(RwLock::new(SignalingState::default()));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, build_app(state)).await.unwrap();
+        });
+        format!("ws://{}/ws", address)
+    }
+
+    async fn wait_connected(session: &NetworkSession) {
+        tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            while !session.is_connected() {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        }).await.expect("client should join the room");
+    }
+
+    #[tokio::test]
+    async fn native_clients_join_room_and_relay_gameplay_packets() {
+        let url = start_test_server().await;
+        let mut host = NetworkSession::new();
+        let mut client = NetworkSession::new();
+        host.connect(&url, "native-relay-test");
+        client.connect(&url, "native-relay-test");
+        wait_connected(&host).await;
+        wait_connected(&client).await;
+
+        host.emit_position(17, [1.0, 2.0, 3.0]);
+        let received = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            loop {
+                let packets = client.poll_packets();
+                if !packets.is_empty() { break packets; }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        }).await.expect("replication packet should be relayed");
+
+        assert!(matches!(
+            received.first(),
+            Some(ReplicationPacket::PositionSync { entity_slot: 17, pos })
+                if *pos == [1.0, 2.0, 3.0]
+        ));
+        assert_eq!(host.connected_peers(), 1);
+        assert_eq!(client.connected_peers(), 1);
+    }
+
+    #[tokio::test]
+    async fn matchmaking_assigns_compatible_clients_to_same_room() {
+        let url = start_test_server().await;
+        let mut first = NetworkSession::new();
+        let mut second = NetworkSession::new();
+        first.connect_matchmaking(&url, "deathmatch", "local", 2);
+        second.connect_matchmaking(&url, "deathmatch", "local", 2);
+        wait_connected(&first).await;
+        wait_connected(&second).await;
+        assert_eq!(first.connected_peers(), 1);
+        assert_eq!(second.connected_peers(), 1);
+
+        first.emit_position(3, [4.0, 5.0, 6.0]);
+        let received = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            loop {
+                let packets = second.poll_packets();
+                if !packets.is_empty() { break packets; }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        }).await.expect("matched players should share gameplay packets");
+        assert!(matches!(received.first(), Some(ReplicationPacket::PositionSync { entity_slot: 3, .. })));
     }
 }
