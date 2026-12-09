@@ -136,46 +136,46 @@ impl HierarchyUiState {
             .id_salt("scene_hierarchy_entities")
             .max_height(190.0)
             .show(ui, |ui| {
-            let ids: Vec<(EntityId, String, bool, Option<EntityId>)> = scene
-                .entities
-                .iter()
-                .filter(|(id, _)| !hidden_entities.contains(id))
-                .map(|(id, m)| (id, m.name.clone(), m.active, scene.parent(id)))
-                .collect();
-            for (id, name, active, parent) in ids {
-                let selected = self.selected_entity == Some(id);
-                let mut tags = String::new();
-                if physics.has_body(id) { tags.push_str(" [phy]"); }
-                if scene.kinematic.bodies.values().any(|body| body.entity == Some(id)) {
-                    tags.push_str(" [kinematicCustom]");
+                let ids: Vec<(EntityId, String, bool, Option<EntityId>)> = scene
+                    .entities
+                    .iter()
+                    .filter(|(id, _)| !hidden_entities.contains(id))
+                    .map(|(id, m)| (id, m.name.clone(), m.active, scene.parent(id)))
+                    .collect();
+                for (id, name, active, parent) in ids {
+                    let selected = self.selected_entity == Some(id);
+                    let mut tags = String::new();
+                    if physics.has_body(id) { tags.push_str(" [phy]"); }
+                    if scene.kinematic.bodies.values().any(|body| body.entity == Some(id)) {
+                        tags.push_str(" [kinematicCustom]");
+                    }
+                    if scene.instances.iter().any(|instance| instance.entity == id) {
+                        tags.push_str(" [static mesh]");
+                    }
+                    if scene.splat_instances.iter().any(|s| s.entity == id) {
+                        tags.push_str(" [3DGS splat]");
+                    }
+                    if imported_animations.iter().any(|(_, entities)| entities.contains(&id)) {
+                        tags.push_str(" [animation bvh]");
+                    }
+                    if let Some(ss) = sub_scripts.get(&id) {
+                        tags.push_str(if ss.is_controller { " [🎮 Ctrl]" } else { " [📜 Sub]" });
+                    }
+                    let indent = if parent.is_some() { "  ↳ " } else { "" };
+                    let label = if active {
+                        format!("{indent}{name}{tags}")
+                    } else {
+                        format!("{indent}{name} (inactive){tags}")
+                    };
+                    let row = ui.add_sized(
+                        [ui.available_width(), 23.0],
+                        egui::SelectableLabel::new(selected, label),
+                    );
+                    if row.clicked() {
+                        self.selected_entity = Some(id);
+                        self.selected_ui_element = None;
+                    }
                 }
-                if scene.instances.iter().any(|instance| instance.entity == id) {
-                    tags.push_str(" [static mesh]");
-                }
-                if scene.splat_instances.iter().any(|s| s.entity == id) {
-                    tags.push_str(" [3DGS splat]");
-                }
-                if imported_animations.iter().any(|(_, entities)| entities.contains(&id)) {
-                    tags.push_str(" [animation bvh]");
-                }
-                if let Some(ss) = sub_scripts.get(&id) {
-                    tags.push_str(if ss.is_controller { " [🎮 Ctrl]" } else { " [📜 Sub]" });
-                }
-                let indent = if parent.is_some() { "  ↳ " } else { "" };
-                let label = if active {
-                    format!("{indent}{name}{tags}")
-                } else {
-                    format!("{indent}{name} (inactive){tags}")
-                };
-                let row = ui.add_sized(
-                    [ui.available_width(), 23.0],
-                    egui::SelectableLabel::new(selected, label),
-                );
-                if row.clicked() {
-                    self.selected_entity = Some(id);
-                    self.selected_ui_element = None;
-                }
-            }
         });
 
         ui.separator();
@@ -228,84 +228,84 @@ impl HierarchyUiState {
             .id_salt("app_game_ui_tree")
             .max_height(110.0)
             .show(ui, |ui| {
-            let canvas_selected = self.selected_ui_element == Some(0);
-            let canvas_row = ui.add_sized(
-                [ui.available_width(), 23.0],
-                egui::SelectableLabel::new(
-                    canvas_selected,
-                    format!("🖥️ UI Canvas (Parent Container - {} elements)", ui_canvas.elements.len()),
-                ),
-            );
-            if canvas_row.clicked() {
-                self.selected_ui_element = Some(0);
-                self.selected_entity = None;
-            }
-
-            let panels: Vec<u32> = ui_canvas
-                .elements
-                .iter()
-                .filter(|e| e.kind == UiElementKind::Panel)
-                .map(|e| e.id)
-                .collect();
-
-            for pid in panels {
-                if let Some(panel) = ui_canvas.find_by_id(pid) {
-                    let sel = self.selected_ui_element == Some(pid);
-                    let label = format!("  🖼️ {} [Panel: {}x{}]", panel.name, panel.w as i32, panel.h as i32);
-                    let row = ui.add_sized(
-                        [ui.available_width(), 22.0],
-                        egui::SelectableLabel::new(sel, label),
-                    );
-                    if row.clicked() {
-                        self.selected_ui_element = Some(pid);
-                        self.selected_entity = None;
-                    }
-
-                    let child_ids: Vec<u32> = ui_canvas
-                        .elements
-                        .iter()
-                        .filter(|e| e.parent_id == Some(pid))
-                        .map(|e| e.id)
-                        .collect();
-
-                    for cid in child_ids {
-                        if let Some(child) = ui_canvas.find_by_id(cid) {
-                            let c_sel = self.selected_ui_element == Some(cid);
-                            let c_label = format!("    ↳ {} {} [{}]", child.kind.icon(), child.name, child.kind.label());
-                            let c_row = ui.add_sized(
-                                [ui.available_width(), 21.0],
-                                egui::SelectableLabel::new(c_sel, c_label),
-                            );
-                            if c_row.clicked() {
-                                self.selected_ui_element = Some(cid);
-                                self.selected_entity = None;
+                let canvas_selected = self.selected_ui_element == Some(0);
+                let canvas_row = ui.add_sized(
+                    [ui.available_width(), 23.0],
+                    egui::SelectableLabel::new(
+                        canvas_selected,
+                        format!("🖥️ UI Canvas (Parent Container - {} elements)", ui_canvas.elements.len()),
+                    ),
+                );
+                if canvas_row.clicked() {
+                    self.selected_ui_element = Some(0);
+                    self.selected_entity = None;
+                }
+    
+                let panels: Vec<u32> = ui_canvas
+                    .elements
+                    .iter()
+                    .filter(|e| e.kind == UiElementKind::Panel)
+                    .map(|e| e.id)
+                    .collect();
+    
+                for pid in panels {
+                    if let Some(panel) = ui_canvas.find_by_id(pid) {
+                        let sel = self.selected_ui_element == Some(pid);
+                        let label = format!("  🖼️ {} [Panel: {}x{}]", panel.name, panel.w as i32, panel.h as i32);
+                        let row = ui.add_sized(
+                            [ui.available_width(), 22.0],
+                            egui::SelectableLabel::new(sel, label),
+                        );
+                        if row.clicked() {
+                            self.selected_ui_element = Some(pid);
+                            self.selected_entity = None;
+                        }
+    
+                        let child_ids: Vec<u32> = ui_canvas
+                            .elements
+                            .iter()
+                            .filter(|e| e.parent_id == Some(pid))
+                            .map(|e| e.id)
+                            .collect();
+    
+                        for cid in child_ids {
+                            if let Some(child) = ui_canvas.find_by_id(cid) {
+                                let c_sel = self.selected_ui_element == Some(cid);
+                                let c_label = format!("    ↳ {} {} [{}]", child.kind.icon(), child.name, child.kind.label());
+                                let c_row = ui.add_sized(
+                                    [ui.available_width(), 21.0],
+                                    egui::SelectableLabel::new(c_sel, c_label),
+                                );
+                                if c_row.clicked() {
+                                    self.selected_ui_element = Some(cid);
+                                    self.selected_entity = None;
+                                }
                             }
                         }
                     }
                 }
-            }
-
-            let root_elements: Vec<u32> = ui_canvas
-                .elements
-                .iter()
-                .filter(|e| e.parent_id.is_none() && e.kind != UiElementKind::Panel)
-                .map(|e| e.id)
-                .collect();
-
-            for eid in root_elements {
-                if let Some(elem) = ui_canvas.find_by_id(eid) {
-                    let sel = self.selected_ui_element == Some(eid);
-                    let label = format!("  {} {} [{}]", elem.kind.icon(), elem.name, elem.kind.label());
-                    let row = ui.add_sized(
-                        [ui.available_width(), 22.0],
-                        egui::SelectableLabel::new(sel, label),
-                    );
-                    if row.clicked() {
-                        self.selected_ui_element = Some(eid);
-                        self.selected_entity = None;
+    
+                let root_elements: Vec<u32> = ui_canvas
+                    .elements
+                    .iter()
+                    .filter(|e| e.parent_id.is_none() && e.kind != UiElementKind::Panel)
+                    .map(|e| e.id)
+                    .collect();
+    
+                for eid in root_elements {
+                    if let Some(elem) = ui_canvas.find_by_id(eid) {
+                        let sel = self.selected_ui_element == Some(eid);
+                        let label = format!("  {} {} [{}]", elem.kind.icon(), elem.name, elem.kind.label());
+                        let row = ui.add_sized(
+                            [ui.available_width(), 22.0],
+                            egui::SelectableLabel::new(sel, label),
+                        );
+                        if row.clicked() {
+                            self.selected_ui_element = Some(eid);
+                            self.selected_entity = None;
+                        }
                     }
                 }
-            }
         });
 
         // UI Canvas or Element Inspector
