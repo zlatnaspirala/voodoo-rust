@@ -60,6 +60,10 @@ pub struct HierarchyUiState {
     pub selected_entity: Option<EntityId>,
     pub signal_url: String,
     pub room_name: String,
+    pub use_matchmaking: bool,
+    pub matchmaking_queue: String,
+    pub matchmaking_region: String,
+    pub matchmaking_max_players: u16,
     pub terrain_preset: TerrainPreset,
     pub terrain_height_scale: f32,
     pub terrain_json: String,
@@ -80,6 +84,10 @@ impl Default for HierarchyUiState {
             selected_entity: None,
             signal_url: "ws://127.0.0.1:9090/ws".into(),
             room_name: "arena-01".into(),
+            use_matchmaking: false,
+            matchmaking_queue: "default".into(),
+            matchmaking_region: "global".into(),
+            matchmaking_max_players: 2,
             terrain_preset: TerrainPreset::RollingHills,
             terrain_height_scale: 2.5,
             terrain_json: String::new(),
@@ -539,7 +547,7 @@ impl HierarchyUiState {
                 let mut mask = net.entity_sync_mask(slot_u32);
                 let prev_mask = mask;
                 ui.separator();
-                ui.label("WebRTC Net Emit Channels (20 Hz)");
+                ui.label("Network Replication Channels (20 Hz)");
                 ui.horizontal_wrapped(|ui| {
                     if ui
                         .selectable_label(
@@ -597,11 +605,12 @@ impl HierarchyUiState {
         }
 
         ui.separator();
-        ui.heading("WebRTC Multiplayer");
-        ui.label(format!("Server: {signaling_status}"));
+        ui.heading("Multiplayer Session");
+        ui.label(format!("Dedicated server process: {signaling_status}"));
+        ui.label(format!("Client transport: {}", if net.is_connected() { "Connected" } else { "Disconnected / waiting for match" }));
         ui.label(format!("Physics: {}", physics.backend_name()));
         ui.horizontal(|ui| {
-            ui.label("Signaling Console");
+            ui.label("Multiplayer Server Log");
             if ui.button("Copy").on_hover_text("Copy all signaling output").clicked() {
                 ui.ctx().copy_text(signaling_log.join("\n"));
             }
@@ -620,11 +629,38 @@ impl HierarchyUiState {
                     }
                 });
         });
+        ui.label("WebSocket Server URL");
         ui.text_edit_singleline(&mut self.signal_url);
-        ui.text_edit_singleline(&mut self.room_name);
         ui.horizontal(|ui| {
-            if ui.button("Connect Signaling").clicked() {
-                net.connect(&self.signal_url, &self.room_name);
+            ui.selectable_value(&mut self.use_matchmaking, false, "Direct Room");
+            ui.selectable_value(&mut self.use_matchmaking, true, "Matchmaking");
+        });
+        if self.use_matchmaking {
+            ui.horizontal(|ui| {
+                ui.label("Queue");
+                ui.text_edit_singleline(&mut self.matchmaking_queue);
+            });
+            ui.horizontal(|ui| {
+                ui.label("Region");
+                ui.text_edit_singleline(&mut self.matchmaking_region);
+            });
+            ui.add(egui::Slider::new(&mut self.matchmaking_max_players, 2..=16).text("Players per match"));
+        } else {
+            ui.label("Room");
+            ui.text_edit_singleline(&mut self.room_name);
+        }
+        ui.horizontal(|ui| {
+            if ui.button(if self.use_matchmaking { "Find Match" } else { "Join Room" }).clicked() {
+                if self.use_matchmaking {
+                    net.connect_matchmaking(
+                        &self.signal_url,
+                        &self.matchmaking_queue,
+                        &self.matchmaking_region,
+                        self.matchmaking_max_players,
+                    );
+                } else {
+                    net.connect(&self.signal_url, &self.room_name);
+                }
             }
             ui.label(format!("Peers: {}", net.connected_peers()));
         });

@@ -8,6 +8,12 @@ license.workspace = true
 glam = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+log = { workspace = true }
 
 [build-dependencies]
 cc = "1.2"
+
+[target.'cfg(not(target_os = "emscripten"))'.dependencies]
+futures-util = { version = "0.3", features = ["sink"] }
+tokio = { version = "1.43", features = ["rt", "time", "net", "macros"] }
+tokio-tungstenite = "0.29"

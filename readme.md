@@ -6,7 +6,7 @@
 </p>
 
 
-High-performance 3D scene graph, GPU-driven WebGPU renderer, Jolt Physics simulation, WebRTC multiplayer, and pure-Rust canvas shader/visual scripting editor — written in idiomatic Rust (crate prefix `voodoo-*`, general project name **Voodoo Rust**) and compiled natively, to the browser via **Emscripten (`wasm32-unknown-emscripten` + `emdawnwebgpu`)**, and adaptable to **Android (Vulkan)**.
+High-performance 3D scene graph, GPU-driven WebGPU renderer, Jolt Physics simulation, cross-platform WebSocket multiplayer, and pure-Rust canvas shader/visual scripting editor — written in idiomatic Rust (crate prefix `voodoo-*`, general project name **Voodoo Rust**) and compiled natively, to the browser via **Emscripten (`wasm32-unknown-emscripten` + `emdawnwebgpu`)**, and adaptable to **Android (Vulkan)**.
 
 > **Bonus Auto-Installer:** Windows users can install Git, Rust 1.85+, VS C++ Build Tools, CMake, Python, Emscripten (`emsdk`), and `JoltPhysics` in one click via `scripts/install_all.bat` (or `./scripts/install_all.sh` on Linux/macOS).
 
@@ -15,7 +15,7 @@ High-performance 3D scene graph, GPU-driven WebGPU renderer, Jolt Physics simula
 Voodoo Rust is for developers who want the flexibility of a modern, high-performance game engine without being locked into a single platform or workflow. The goal is to bring the capabilities that matter in larger game projects into an open, Rust-powered engine that can grow with your game.
 
 - **Build for more than one platform:** Develop around one engine codebase with support paths for Windows, Linux, macOS, the web, Android, and iOS. Choose the target that fits your project, from desktop development to browser delivery and mobile deployment.
-- **Multiplayer from the ground up:** Create connected experiences with the shared networking layer, WebRTC data-channel transport, and a standalone signaling server. The networking layer is designed to be extended to the transport needs of each platform.
+- **Multiplayer from the ground up:** Create connected experiences with a shared replication protocol, native WebSocket clients, browser WebSocket relay, direct rooms, server-side matchmaking, and a standalone multiplayer server.
 - **Real physics when your game needs it:** Integrate Jolt Physics for full rigid-body simulation, while the lightweight built-in kinematic system handles efficient character movement, AABB queries, and trigger-style interactions without requiring a full physics engine.
 - **A renderer built with performance in mind:** Use a modern GPU-driven rendering pipeline with features such as advanced shadows, screen-space reflections, clustered lighting, and water rendering. Hardware capabilities guide the renderer's path, allowing it to use more advanced GPU features where available and fall back to simpler rendering paths on less capable devices.
 - **Post-processing and visual quality:** Build richer scenes with effects including reflections, bloom, and advanced shadowing, while keeping rendering performance and hardware scalability part of the design.
@@ -37,8 +37,8 @@ Voodoo Rust is an actively evolving project. Platform support, rendering feature
 | `voodoo-render` | RenderGraph DAG, SDSM/CSM+PCSS+Contact Shadows, Hi-Z SSR, Clustered Forward+, Planar Water, GPU Vertex Anim Sets (`Wave`/`Tornado`/`Pulse`/`Flag`/`Morph`), **3D Gaussian Splat renderer** (`SplatPool` zero-alloc radix sort + `SplatPass` / Tier-3 WebGL2 `CompatSplatPass`) |
 | `voodoo-physics` | Jolt Physics C++ `extern "C"` bridge (`build.rs` + deterministic Rust fallback) |
 | `voodoo-graph` | Shader Node Graph (`naga` WGSL) + Visual Script VM (editable per-pin defaults, asset dropdown pickers, branching, 3DGS splat nodes, per-entity Sub-Scripts) |
-| `voodoo-net` | Shared multiplayer protocol & WebRTC DataChannel transport |
-| `voodoo-signaling` | Standalone `axum` WebSocket WebRTC signaling server |
+| `voodoo-net` | Shared replication protocol, native WebSocket transport, and Emscripten browser bridge |
+| `voodoo-signaling` | Standalone `axum` WebSocket room server, packet relay, matchmaking, and WebRTC signaling |
 | `voodoo-editor` | Pure-Rust `egui` canvas viewport, folder-filtered Assets Panel with extension icons, Standalone Sub-Scene & Script Studio, Visual Script/Shader Graph canvas, and Render Debugger |
 
 ---
@@ -119,7 +119,7 @@ sudo dnf install -y gcc gcc-c++ cmake pkg-config vulkan-loader-devel \
 **Run Editor & Signaling Server:**
 ```bash
 cargo run -p voodoo-editor --release
-cargo run -p voodoo-signaling --release   # WebSocket signaling on ws://0.0.0.0:9090/ws
+cargo run -p voodoo-signaling --release   # Multiplayer server on ws://0.0.0.0:9090/ws
 ```
 
 ### macOS (Metal)
@@ -168,6 +168,26 @@ cargo run -p voodoo-signaling --release   # WebSocket signaling on ws://0.0.0.0:
 5. Open in Chrome / Edge 121+ (or Chromium with `#enable-unsafe-webgpu` to test experimental WGSL `subgroups`).
 
 ---
+
+## Multiplayer Sessions
+
+The multiplayer server exposes one WebSocket endpoint: `ws://<host>:9090/ws`.
+Native Windows, Linux, macOS, Android, Raspberry Pi, and Emscripten clients use
+the same JSON replication protocol and server-relayed gameplay packets.
+
+- **Direct Room:** clients connect to the same room name. The server tracks room membership,
+  announces joins/leaves, and relays replication packets to the other room members.
+- **Matchmaking:** clients submit a queue name, region, and desired room size. The server
+  groups compatible clients and returns a generated room assignment.
+- **Replication:** position, rotation, transform, scale, animation, material, and impulse
+  packets are relayed by the server. The server currently acts as a room/packet relay;
+  it is not yet an authoritative physics simulation or anti-cheat authority.
+- **Transport security:** the native client currently targets plain `ws://`. For public
+  deployment, terminate TLS in a reverse proxy and add native `wss://` support before
+  exposing sessions to untrusted networks.
+
+Run the server with `cargo run -p voodoo-signaling --release`. The Linux CI job runs
+native integration tests for direct-room packet relay and matchmaking assignment.
 
 ## Enabling Full Jolt Physics C++ (`voodoo-physics/jolt-cpp`)
 
