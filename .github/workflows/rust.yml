@@ -40,6 +40,10 @@ jobs:
         working-directory: voodoo-rust
         run: cargo build -p voodoo-signaling --release
 
+      - name: Test Native Multiplayer Relay and Matchmaking
+        working-directory: voodoo-rust
+        run: cargo test -p voodoo-signaling
+
   # ==========================================
   # WINDOWS DESKTOP
   # ==========================================
