@@ -3344,7 +3344,6 @@ impl VoodooEditorApp {
                             ui.add_enabled(false, egui::Button::new("Force Field Area · not yet wired to Jolt"));
                         });
                     });
-                    });
 
                     ui.menu_button("Edit", |ui| {
                         let can_undo = !self.undo_stack.is_empty() || self.has_uncommitted_edit;
