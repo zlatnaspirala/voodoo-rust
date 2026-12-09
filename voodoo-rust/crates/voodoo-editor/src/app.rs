@@ -219,6 +219,36 @@ fn package_workspace_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
+/// Stops a previous instance that has the exact release binary open, then removes that
+/// binary so Cargo does not try to overwrite a still-running executable on Windows.
+fn prepare_dedicated_server_binary(executable: &Path) -> Result<(), String> {
+    if !executable.exists() {
+        return Ok(());
+    }
+
+    #[cfg(windows)]
+    {
+        let target = std::fs::canonicalize(executable)
+            .map_err(|error| format!("could not resolve {}: {error}", executable.display()))?;
+        let target = target.to_string_lossy().replace('\'', "''");
+        let script = format!(
+            "$target = '{target}'; $procs = Get-CimInstance Win32_Process -Filter \"Name='voodoo-signaling.exe'\" | Where-Object {{ $_.ExecutablePath -and $_.ExecutablePath.Equals($target, [StringComparison]::OrdinalIgnoreCase) }}; foreach ($proc in $procs) {{ Stop-Process -Id $proc.ProcessId -Force -ErrorAction Stop; Wait-Process -Id $proc.ProcessId -Timeout 10 -ErrorAction SilentlyContinue }}"
+        );
+        let status = Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .status()
+            .map_err(|error| format!("could not stop a previous signaling server: {error}"))?;
+        if !status.success() {
+            return Err("Windows could not stop the previous signaling server".into());
+        }
+    }
+
+    std::fs::remove_file(executable)
+        .map_err(|error| format!("could not remove old executable {}: {error}", executable.display()))
+}
+
 fn package_path_status(path: &str) -> Result<(), String> {
     if path.trim().is_empty() {
         return Err("Choose an output folder".into());
@@ -2618,6 +2648,15 @@ impl VoodooEditorApp {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let workspace = package_workspace_root();
+            let server_exe = workspace.join(if cfg!(windows) {
+                "target/release/voodoo-signaling.exe"
+            } else {
+                "target/release/voodoo-signaling"
+            });
+            if let Err(error) = prepare_dedicated_server_binary(&server_exe) {
+                self.dedicated_server_status = format!("Could not prepare dedicated server: {error}");
+                return;
+            }
             let mut command = Command::new("cargo");
             command.args(["run", "-p", "voodoo-signaling", "--release"])
                 .current_dir(&workspace).stdout(Stdio::piped()).stderr(Stdio::piped());
