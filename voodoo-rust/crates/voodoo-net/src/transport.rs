@@ -21,6 +21,8 @@ unsafe extern "C" {
     fn voodoo_rtc_broadcast(data: *const u8, len: u32);
     fn voodoo_rtc_poll_packet(out_ptr: *mut u8, max_len: u32) -> i32;
     fn voodoo_rtc_peer_count() -> i32;
+    fn voodoo_rtc_is_connected() -> i32;
+    fn voodoo_rtc_matchmake(url: *const std::ffi::c_char, queue: *const std::ffi::c_char, region: *const std::ffi::c_char, max_players: u32);
 }
 
 #[derive(Debug, Clone)]
@@ -595,7 +597,7 @@ impl NetTransport for NetworkSession {
 
     fn is_connected(&self) -> bool {
         #[cfg(target_os = "emscripten")]
-        { self.connected }
+        { unsafe { voodoo_rtc_is_connected() != 0 } }
         #[cfg(not(target_os = "emscripten"))]
         { self.native_connected.load(Ordering::Acquire) }
     }
