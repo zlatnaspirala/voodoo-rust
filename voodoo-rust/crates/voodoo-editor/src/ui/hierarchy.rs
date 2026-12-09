@@ -322,6 +322,16 @@ impl HierarchyUiState {
                 }
             });
         } else if let Some(elem_id) = self.selected_ui_element {
+            let panel_options: Vec<(Option<u32>, String)> = std::iter::once((None, "None (Canvas Root)".to_string()))
+                .chain(
+                    ui_canvas
+                        .elements
+                        .iter()
+                        .filter(|e| e.kind == UiElementKind::Panel && e.id != elem_id)
+                        .map(|e| (Some(e.id), format!("Panel: {}", e.name))),
+                )
+                .collect();
+
             if let Some(elem) = ui_canvas.find_by_id_mut(elem_id) {
                 ui.separator();
                 ui.horizontal(|ui| {
@@ -344,16 +354,6 @@ impl HierarchyUiState {
                             self.scene_modified = true;
                         }
                     });
-
-                    let panel_options: Vec<(Option<u32>, String)> = std::iter::once((None, "None (Canvas Root)".to_string()))
-                        .chain(
-                            ui_canvas
-                                .elements
-                                .iter()
-                                .filter(|e| e.kind == UiElementKind::Panel && e.id != elem_id)
-                                .map(|e| (Some(e.id), format!("Panel: {}", e.name)))
-                        )
-                        .collect();
 
                     ui.horizontal(|ui| {
                         ui.label("Parent Container:");

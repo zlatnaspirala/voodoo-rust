@@ -488,7 +488,7 @@ impl UiCanvas {
                         Color32::from_rgb(60, 70, 85) // Muted gray when inactive
                     };
                     painter.rect_filled(switch_rect, switch_h * 0.5, track_bg);
-                    painter.rect_stroke(switch_rect, switch_h * 0.5, Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 40)));
+                    painter.rect_stroke(switch_rect, switch_h * 0.5, Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 40)));
 
                     let thumb_radius = (switch_h - 4.0) * 0.5;
                     let thumb_x = if elem.is_on {
@@ -563,7 +563,7 @@ impl UiCanvas {
                 painter.rect_stroke(
                     rect.expand(2.5),
                     elem.corner_radius + 2.0,
-                    Stroke::new(1.8, Color32::from_rgb(250, 204, 21)),
+                    Stroke::new(1.8_f32, Color32::from_rgb(250, 204, 21)),
                 );
                 painter.text(
                     Pos2::new(rect.min.x, rect.min.y - 4.0),
