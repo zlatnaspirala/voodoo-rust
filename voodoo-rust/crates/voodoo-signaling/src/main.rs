@@ -259,6 +259,14 @@ mod tests {
         }).await.expect("client should join the room");
     }
 
+    async fn wait_peer_count(session: &NetworkSession, expected: usize) {
+        tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            while session.connected_peers() != expected {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        }).await.expect("room peer count should converge");
+    }
+
     #[tokio::test]
     async fn native_clients_join_room_and_relay_gameplay_packets() {
         let url = start_test_server().await;
@@ -268,6 +276,8 @@ mod tests {
         client.connect(&url, "native-relay-test");
         wait_connected(&host).await;
         wait_connected(&client).await;
+        wait_peer_count(&host, 1).await;
+        wait_peer_count(&client, 1).await;
 
         host.emit_position(17, [1.0, 2.0, 3.0]);
         let received = tokio::time::timeout(std::time::Duration::from_secs(3), async {
@@ -296,8 +306,8 @@ mod tests {
         second.connect_matchmaking(&url, "deathmatch", "local", 2);
         wait_connected(&first).await;
         wait_connected(&second).await;
-        assert_eq!(first.connected_peers(), 1);
-        assert_eq!(second.connected_peers(), 1);
+        wait_peer_count(&first, 1).await;
+        wait_peer_count(&second, 1).await;
 
         first.emit_position(3, [4.0, 5.0, 6.0]);
         let received = tokio::time::timeout(std::time::Duration::from_secs(3), async {
