@@ -85,6 +85,9 @@ See [`voodoo-rust/examples/README.md`](voodoo-rust/examples/README.md) for descr
 
 ## Supported targets
 
+&nbsp;&nbsp;
+&nbsp;&nbsp;
+
 <p align="center">
   <img src="voodoo-rust/assets/icons/linux.webp" alt="Linux" width="64" style="margin-right: 22px;" />
   <span>&nbsp;&nbsp;</span>
@@ -100,6 +103,8 @@ See [`voodoo-rust/examples/README.md`](voodoo-rust/examples/README.md) for descr
   <span>&nbsp;&nbsp;</span>
   <img src="voodoo-rust/assets/icons/raspberrypi.png" alt="Raspberry Pi" width="64" />
 </p>
+
+&nbsp;&nbsp;
 
 ## Building on Desktop (Linux, macOS, Windows)
 
