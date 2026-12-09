@@ -12,21 +12,21 @@ const NODE_W: f32 = 210.0;
 
 fn node_width(title: &str) -> f32 {
     let lower = title.to_ascii_lowercase();
-    if lower.starts_with("event on ") || lower == "event" {
-        return 138.0;
-    }
-    if lower.contains("assets/") || lower.contains("asset") || lower.contains("terrain json") {
-        return 256.0;
-    }
-    if matches!(
+    let base_width = if lower.starts_with("event on ") || lower == "event" {
+        138.0
+    } else if lower.contains("assets/") || lower.contains("asset") || lower.contains("terrain json") {
+        256.0
+    } else if matches!(
         lower.as_str(),
         "add" | "subtract" | "sub" | "multiply" | "mul" | "divide" | "div"
             | "sin" | "cos" | "abs" | "min" | "max" | "clamp" | "lerp"
             | "dot" | "cross" | "normalize" | "length" | "distance"
     ) {
-        return 190.0;
-    }
-    NODE_W
+        190.0
+    } else {
+        NODE_W
+    };
+    base_width + 70.0
 }
 const HEADER_H: f32 = 24.0;
 const ROW_H: f32 = 23.0;

@@ -188,8 +188,10 @@ impl PackageConfig {
 enum PackageTarget {
     Windows,
     Android,
+    AndroidTv,
     Web,
     SteamDeck,
+    RaspberryPi,
 }
 
 #[derive(Debug, Clone)]
@@ -198,6 +200,7 @@ struct PackageBuildOptions {
     use_jolt: bool,
     android_arm64: bool,
     android_armv7: bool,
+    android_x86_64: bool,
     android_signing: bool,
     android_keystore_password: String,
 }
@@ -292,7 +295,7 @@ fn run_platform_package_build(
     if let Err(e) = std::fs::create_dir_all(&output_dir) {
         return format!("Could not create output folder: {e}");
     }
-    if matches!(target, PackageTarget::Windows | PackageTarget::SteamDeck) {
+    if matches!(target, PackageTarget::Windows | PackageTarget::SteamDeck | PackageTarget::RaspberryPi) {
         let desktop_settings = serde_json::json!({
             "desktop_start_fullscreen": config.desktop_start_fullscreen
         });
@@ -315,8 +318,10 @@ fn run_platform_package_build(
     let target_name = match target {
         PackageTarget::Windows => "windows",
         PackageTarget::Android => "android",
+        PackageTarget::AndroidTv => "androidtv",
         PackageTarget::Web => "web",
         PackageTarget::SteamDeck => "steamdeck",
+        PackageTarget::RaspberryPi => "raspberry-pi",
     };
     let target_dir = output_dir.join(".voodoo-build").join(target_name);
     let mut command = Command::new("cargo");
@@ -379,12 +384,12 @@ fn run_platform_package_build(
             }
             format!("Windows build completed: {}", destination.display())
         }
-        PackageTarget::Android => {
+        PackageTarget::Android | PackageTarget::AndroidTv => {
             let ndk = match config.validate_ndk() {
                 Ok(path) => path,
                 Err(e) => return format!("Android NDK validation failed: {e}"),
             };
-            if !options.android_arm64 && !options.android_armv7 {
+            if !options.android_arm64 && !options.android_armv7 && !options.android_x86_64 {
                 return "Select at least one Android ABI".into();
             }
             command.env("ANDROID_NDK_HOME", &ndk);
@@ -417,6 +422,9 @@ fn run_platform_package_build(
             }
             if options.android_armv7 {
                 args.extend(["-t".into(), "armeabi-v7a".into()]);
+            }
+            if target == PackageTarget::AndroidTv && options.android_x86_64 {
+                args.extend(["-t".into(), "x86_64".into()]);
             }
             args.extend([
                 "-o".into(),
@@ -645,6 +653,45 @@ fn run_platform_package_build(
                 }
             }
             format!("Steam Deck / Linux package ready: {}", destination.display())
+        }
+        PackageTarget::RaspberryPi => {
+            if !cfg!(target_os = "linux") && !cfg!(target_os = "windows") {
+                return "Raspberry Pi packaging requires a Linux or Windows build host.".into();
+            }
+            let target = "aarch64-unknown-linux-gnu";
+            let linker = if cfg!(target_arch = "aarch64") {
+                "cc"
+            } else {
+                "aarch64-linux-gnu-gcc"
+            };
+            if Command::new(linker).arg("--version").output().is_err() {
+                return format!(
+                    "Raspberry Pi cross-compiler not found. Install {linker} and the Rust target with: rustup target add {target}"
+                );
+            }
+            command.env("CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER", linker);
+            command.args(["build", "-p", "voodoo-editor", "--release", "--target", target]);
+            if options.use_jolt {
+                command.args(["--features", "voodoo-physics/jolt-cpp"]);
+            }
+            if let Err(e) = run_package_command(&mut command, "Raspberry Pi ARM64 release build") {
+                return e;
+            }
+            let exe = target_dir.join(target).join("release").join("voodoo-editor");
+            if !exe.is_file() {
+                return format!("Build completed, but Raspberry Pi executable was not found: {}", exe.display());
+            }
+            let destination = output_dir.join("voodoo-editor");
+            if let Err(e) = std::fs::copy(&exe, &destination) {
+                return format!("Could not copy Raspberry Pi executable: {e}");
+            }
+            let assets = workspace.join("assets");
+            if assets.is_dir() {
+                if let Err(e) = copy_package_directory(&assets, &output_dir.join("assets")) {
+                    return e;
+                }
+            }
+            format!("Raspberry Pi 4/5 ARM64 package ready: {}", destination.display())
         }
     }
 }
@@ -2191,11 +2238,14 @@ pub struct VoodooEditorApp {
     package_android_output: String,
     package_web_output: String,
     package_steamdeck_output: String,
+    package_android_tv_output: String,
+    package_raspberry_pi_output: String,
     package_icon_textures: HashMap<&'static str, egui::TextureHandle>,
     show_console_roadmap_popup: bool,
     package_use_jolt: bool,
     package_android_arm64: bool,
     package_android_armv7: bool,
+    package_android_x86_64: bool,
     package_android_signing: bool,
     package_android_password: String,
     package_build_running: bool,
@@ -2314,12 +2364,15 @@ impl VoodooEditorApp {
             output_dir: match target {
                 PackageTarget::Windows => self.package_windows_output.clone(),
                 PackageTarget::Android => self.package_android_output.clone(),
+                PackageTarget::AndroidTv => self.package_android_tv_output.clone(),
                 PackageTarget::Web => self.package_web_output.clone(),
                 PackageTarget::SteamDeck => self.package_steamdeck_output.clone(),
+                PackageTarget::RaspberryPi => self.package_raspberry_pi_output.clone(),
             },
             use_jolt: self.package_use_jolt,
             android_arm64: self.package_android_arm64,
             android_armv7: self.package_android_armv7,
+            android_x86_64: self.package_android_x86_64,
             android_signing: self.package_android_signing,
             android_keystore_password: std::mem::take(&mut self.package_android_password),
         };
@@ -2327,7 +2380,7 @@ impl VoodooEditorApp {
             self.package_status = format!("Output path: {e}");
             return;
         }
-        if target == PackageTarget::Android {
+        if matches!(target, PackageTarget::Android | PackageTarget::AndroidTv) {
             if let Err(e) = self.package_config.validate_ndk() {
                 self.package_status = format!("Android NDK: {e}");
                 return;
@@ -2522,11 +2575,14 @@ impl VoodooEditorApp {
             package_android_output: "packages/android".into(),
             package_web_output: "packages/web".into(),
             package_steamdeck_output: "packages/steamdeck".into(),
+            package_android_tv_output: "packages/android-tv".into(),
+            package_raspberry_pi_output: "packages/raspberry-pi".into(),
             package_icon_textures: HashMap::new(),
             show_console_roadmap_popup: false,
             package_use_jolt: false,
             package_android_arm64: true,
             package_android_armv7: false,
+            package_android_x86_64: true,
             package_android_signing: false,
             package_android_password: String::new(),
             package_build_running: false,
@@ -3542,6 +3598,15 @@ impl VoodooEditorApp {
                                 ui.close_menu();
                             }
                         });
+                        ui.horizontal(|ui| {
+                            if let Some(icon) = android_icon {
+                                ui.add(egui::Image::new((icon, egui::vec2(22.0, 22.0))));
+                            }
+                            if ui.button("Build Android TV…").clicked() {
+                                self.package_target_popup = Some(PackageTarget::AndroidTv);
+                                ui.close_menu();
+                            }
+                        });
                         let web_icon = self.package_icon_id(
                             ui.ctx(),
                             "html5",
@@ -3567,6 +3632,15 @@ impl VoodooEditorApp {
                             }
                             if ui.button("Build Steam Deck…").clicked() {
                                 self.package_target_popup = Some(PackageTarget::SteamDeck);
+                                ui.close_menu();
+                            }
+                        });
+                        ui.horizontal(|ui| {
+                            if let Some(icon) = linux_icon {
+                                ui.add(egui::Image::new((icon, egui::vec2(22.0, 22.0))));
+                            }
+                            if ui.button("Build Raspberry Pi 4/5…").clicked() {
+                                self.package_target_popup = Some(PackageTarget::RaspberryPi);
                                 ui.close_menu();
                             }
                         });
@@ -3958,8 +4032,10 @@ impl VoodooEditorApp {
                 let title = match target {
                     PackageTarget::Windows => "Build Windows Package",
                     PackageTarget::Android => "Build Android Package",
+                    PackageTarget::AndroidTv => "Build Android TV Package",
                     PackageTarget::Web => "Build Web Package",
                     PackageTarget::SteamDeck => "Build Steam Deck Package",
+                    PackageTarget::RaspberryPi => "Build Raspberry Pi Package",
                 };
                 egui::Window::new(title)
                     .open(&mut open)
@@ -3979,6 +4055,11 @@ impl VoodooEditorApp {
                                 include_bytes!("../../../assets/icons/android.png"),
                                 "Android",
                             ),
+                            PackageTarget::AndroidTv => (
+                                "android",
+                                include_bytes!("../../../assets/icons/android.png"),
+                                "Android TV",
+                            ),
                             PackageTarget::Web => (
                                 "html5",
                                 include_bytes!("../../../assets/icons/html5.png"),
@@ -3988,6 +4069,11 @@ impl VoodooEditorApp {
                                 "linux",
                                 include_bytes!("../../../assets/icons/linux.webp"),
                                 "Steam Deck / Linux",
+                            ),
+                            PackageTarget::RaspberryPi => (
+                                "linux",
+                                include_bytes!("../../../assets/icons/linux.webp"),
+                                "Raspberry Pi 4/5 · Linux ARM64",
                             ),
                         };
                         let platform_icon = self.package_icon_id(ui.ctx(), icon_key, icon_bytes);
@@ -4001,8 +4087,10 @@ impl VoodooEditorApp {
                         let output = match target {
                             PackageTarget::Windows => &mut self.package_windows_output,
                             PackageTarget::Android => &mut self.package_android_output,
+                            PackageTarget::AndroidTv => &mut self.package_android_tv_output,
                             PackageTarget::Web => &mut self.package_web_output,
                             PackageTarget::SteamDeck => &mut self.package_steamdeck_output,
+                            PackageTarget::RaspberryPi => &mut self.package_raspberry_pi_output,
                         };
                         ui.label("Output folder");
                         ui.add(egui::TextEdit::singleline(output).desired_width(f32::INFINITY));
@@ -4025,15 +4113,23 @@ impl VoodooEditorApp {
                                     }
                                 }
                             }
-                            PackageTarget::Android => {
-                                ui.label("Android native libraries · cargo-ndk");
+                            PackageTarget::Android | PackageTarget::AndroidTv => {
+                                ui.label(if target == PackageTarget::AndroidTv {
+                                    "Android TV native libraries · cargo-ndk"
+                                } else {
+                                    "Android native libraries · cargo-ndk"
+                                });
                                 match self.package_config.validate_ndk() {
                                     Ok(_) => { ui.colored_label(egui::Color32::LIGHT_GREEN, "Android NDK ready"); }
                                     Err(e) => { ui.colored_label(egui::Color32::YELLOW, e); }
                                 }
                                 ui.horizontal(|ui| {
                                     ui.checkbox(&mut self.package_android_arm64, "arm64-v8a");
-                                    ui.checkbox(&mut self.package_android_armv7, "armeabi-v7a");
+                                    if target == PackageTarget::AndroidTv {
+                                        ui.checkbox(&mut self.package_android_x86_64, "x86_64");
+                                    } else {
+                                        ui.checkbox(&mut self.package_android_armv7, "armeabi-v7a");
+                                    }
                                 });
                                 ui.checkbox(&mut self.package_use_jolt, "Compile with Jolt Physics (jolt-cpp)");
                                 ui.separator();
@@ -4064,6 +4160,12 @@ impl VoodooEditorApp {
                                 ui.label("Steam Deck / Linux x86_64 · Cargo release profile");
                                 ui.checkbox(&mut self.package_use_jolt, "Compile with Jolt Physics (jolt-cpp)");
                                 ui.small("Builds a Linux x86_64 executable and copies assets/ into the package folder.");
+                            }
+                            PackageTarget::RaspberryPi => {
+                                ui.label("Raspberry Pi 4/5 · aarch64-unknown-linux-gnu");
+                                ui.checkbox(&mut self.package_use_jolt, "Compile with Jolt Physics (jolt-cpp)");
+                                ui.small("Requires the aarch64-linux-gnu-gcc cross-compiler and the Rust aarch64-unknown-linux-gnu target.");
+                                ui.small("Builds a 64-bit Linux executable and copies assets/ into the package folder.");
                             }
                         }
                         if !self.package_status.is_empty() {
