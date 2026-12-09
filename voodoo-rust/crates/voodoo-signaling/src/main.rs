@@ -141,17 +141,24 @@ async fn enqueue_match(
     for waiting in guard.queues.values_mut() {
         waiting.retain(|peer| peer.peer_id != peer_id);
     }
-    let waiting = guard.queues.entry(queue_key).or_default();
-    waiting.push_back(QueuedPeer { peer_id: peer_id.to_string(), tx: tx.clone() });
-    let position = waiting.len();
+    let position = {
+        let waiting = guard.queues.entry(queue_key.clone()).or_default();
+        waiting.push_back(QueuedPeer { peer_id: peer_id.to_string(), tx: tx.clone() });
+        waiting.len()
+    };
     send_signal(tx, &SignalMessage::QueueStatus { position }).await;
 
-    while waiting.len() >= max_players {
+    loop {
+        let group = {
+            let Some(waiting) = guard.queues.get_mut(&queue_key) else { break; };
+            if waiting.len() < max_players { break; }
+            let mut group = Vec::with_capacity(max_players);
+            for _ in 0..max_players {
+                if let Some(peer) = waiting.pop_front() { group.push(peer); }
+            }
+            group
+        };
         let room = format!("match-{}", Uuid::new_v4().simple());
-        let mut group = Vec::with_capacity(max_players);
-        for _ in 0..max_players {
-            if let Some(peer) = waiting.pop_front() { group.push(peer); }
-        }
         let peer_ids: Vec<String> = group.iter().map(|peer| peer.peer_id.clone()).collect();
         let mut room_peers = HashMap::new();
         for peer in &group {
@@ -164,6 +171,7 @@ async fn enqueue_match(
         }
         guard.rooms.insert(room, room_peers);
     }
+    guard.queues.retain(|_, waiting| !waiting.is_empty());
 }
 
 async fn remove_from_queues(state: &Arc<RwLock<RwLockState>>, peer_id: &str) {
