@@ -6,6 +6,7 @@ use gltf::animation::util::ReadOutputs;
 use voodoo_core::{BoundingSphere, GaussianSplat, LightData, LightKind, Transform};
 use std::collections::HashMap;
 use thiserror::Error;
+use futures_util::io::{AsyncRead, AsyncReadExt};
 
 #[derive(Debug, Error)]
 pub enum GltfError {
@@ -15,6 +16,8 @@ pub enum GltfError {
     ObjDecode(String),
     #[error("PLY decode error: {0}")]
     PlyDecode(String),
+    #[error("asset stream read error: {0}")]
+    Io(String),
 }
 
 #[derive(Debug, Clone)]
@@ -298,6 +301,20 @@ pub fn load_glb_bytes(bytes: &[u8]) -> Result<SceneImport, GltfError> {
         lights,
         animations,
     })
+}
+
+/// Reads a GLB from an async byte stream, then decodes it with the same loader as `load_glb_bytes`.
+pub async fn load_glb_async<R: AsyncRead + Unpin>(mut reader: R) -> Result<SceneImport, GltfError> {
+    let mut bytes = Vec::new();
+    reader.read_to_end(&mut bytes).await.map_err(|e| GltfError::Io(e.to_string()))?;
+    load_glb_bytes(&bytes)
+}
+
+/// Reads an OBJ from an async byte stream, then decodes it with the same loader as `load_obj_bytes`.
+pub async fn load_obj_async<R: AsyncRead + Unpin>(mut reader: R) -> Result<SceneImport, GltfError> {
+    let mut bytes = Vec::new();
+    reader.read_to_end(&mut bytes).await.map_err(|e| GltfError::Io(e.to_string()))?;
+    load_obj_bytes(&bytes)
 }
 
 fn resolve_obj_index(raw: &str, len: usize) -> Option<usize> {

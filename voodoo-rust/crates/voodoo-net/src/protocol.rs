@@ -1,5 +1,8 @@
 use serde::{Deserialize, Serialize};
 
+pub const PROTOCOL_VERSION: u16 = 1;
+pub const MAX_PACKET_BYTES: usize = 64 * 1024;
+
 /// Per-entity bitmask controlling which scene channels a networked entity emits automatically.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct NetEmitMask(pub u32);
@@ -76,6 +79,7 @@ impl NetEmitMask {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum SignalMessage {
+    ProtocolVersion { version: u16 },
     Join { room: String },
     Welcome { peer_id: String, peers: Vec<String> },
     PeerJoined { peer_id: String },

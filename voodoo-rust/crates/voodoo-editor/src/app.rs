@@ -2618,9 +2618,21 @@ impl VoodooEditorApp {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let workspace = package_workspace_root();
-            match Command::new("cargo").args(["run", "-p", "voodoo-signaling", "--release"])
-                .current_dir(&workspace).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()
+            let mut command = Command::new("cargo");
+            command.args(["run", "-p", "voodoo-signaling", "--release"])
+                .current_dir(&workspace).stdout(Stdio::piped()).stderr(Stdio::piped());
+            #[cfg(windows)]
             {
+                use std::os::windows::process::CommandExt;
+                const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+                command.creation_flags(CREATE_NEW_PROCESS_GROUP);
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::process::CommandExt;
+                command.process_group(0);
+            }
+            match command.spawn() {
                 Ok(mut child) => {
                     let (tx, rx) = mpsc::channel();
                     if let Some(stdout) = child.stdout.take() {
@@ -2646,6 +2658,21 @@ impl VoodooEditorApp {
 
     fn stop_dedicated_server(&mut self) {
         if let Some(mut child) = self.dedicated_server.take() {
+            #[cfg(windows)]
+            {
+                // `cargo run` owns a separate signaling-server child. Terminate its process
+                // tree so the actual listener cannot outlive the editor process.
+                let _ = Command::new("taskkill")
+                    .args(["/PID", &child.id().to_string(), "/T", "/F"])
+                    .stdout(Stdio::null()).stderr(Stdio::null()).status();
+            }
+            #[cfg(unix)]
+            {
+                // The process group was created specifically for this server launch.
+                let group = format!("-{}", child.id());
+                let _ = Command::new("kill").args(["-TERM", "--", &group])
+                    .stdout(Stdio::null()).stderr(Stdio::null()).status();
+            }
             let _ = child.kill();
             let _ = child.wait();
             self.dedicated_server_status = "WebRTC signaling service stopped".into();

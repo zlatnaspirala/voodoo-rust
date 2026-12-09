@@ -16,3 +16,7 @@ serde = { workspace = true }
 
 [build-dependencies]
 cc = "1.2"
+
+[[bench]]
+name = "softbody"
+harness = false

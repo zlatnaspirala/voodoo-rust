@@ -3,6 +3,9 @@ use voodoo_core::{EntityId, Transform, TransformPool};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
+#[cfg(not(feature = "jolt-cpp"))]
+const TERRAIN_CELL_SIZE: f32 = 8.0;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MotionType {
     Static = 0,
@@ -97,6 +100,8 @@ pub struct PhysicsWorld {
     #[cfg(not(feature = "jolt-cpp"))]
     fallback_terrain_tris: Vec<FallbackTerrainTri>,
     #[cfg(not(feature = "jolt-cpp"))]
+    fallback_terrain_grid: HashMap<(i32, i32), Vec<usize>>,
+    #[cfg(not(feature = "jolt-cpp"))]
     collisions: Vec<CollisionEvent>,
 }
 
@@ -121,6 +126,8 @@ impl PhysicsWorld {
             fallback_bodies: Vec::new(),
             #[cfg(not(feature = "jolt-cpp"))]
             fallback_terrain_tris: Vec::new(),
+            #[cfg(not(feature = "jolt-cpp"))]
+            fallback_terrain_grid: HashMap::new(),
             #[cfg(not(feature = "jolt-cpp"))]
             collisions: Vec::new(),
         }
@@ -176,6 +183,7 @@ impl PhysicsWorld {
         {
             self.fallback_bodies.clear();
             self.fallback_terrain_tris.clear();
+            self.fallback_terrain_grid.clear();
             self.collisions.clear();
         }
         self.body_to_entity.clear();
@@ -301,6 +309,8 @@ impl PhysicsWorld {
             id
         };
 
+        #[cfg(not(feature = "jolt-cpp"))]
+        rebuild_terrain_grid(&self.fallback_terrain_tris, &mut self.fallback_terrain_grid);
         self.body_to_entity.insert(bid, entity);
         self.entity_to_body.insert(entity, bid);
         self.entity_motions.insert(entity, desc.motion);
@@ -324,6 +334,7 @@ impl PhysicsWorld {
                     self.entity_to_body.insert(body.entity, id);
                 }
                 self.fallback_terrain_tris.retain(|tri| tri.entity != entity);
+                rebuild_terrain_grid(&self.fallback_terrain_tris, &mut self.fallback_terrain_grid);
             }
         }
     }
@@ -569,14 +580,20 @@ impl PhysicsWorld {
                 }
             }
             self.collisions.clear();
+            let terrain_grid = &self.fallback_terrain_grid;
+            let terrain_tris = &self.fallback_terrain_tris;
             let terrain_y = |x: f32, z: f32| -> f32 {
                 let mut best_y = 0.0_f32;
-                for tri in &self.fallback_terrain_tris {
+                let cell = ((x / TERRAIN_CELL_SIZE).floor() as i32, (z / TERRAIN_CELL_SIZE).floor() as i32);
+                if let Some(indices) = terrain_grid.get(&cell) {
+                for &index in indices {
+                    let tri = &terrain_tris[index];
                     if let Some(h) = sample_tri_xz_height(tri.a, tri.b, tri.c, x, z) {
                         if h > best_y {
                             best_y = h;
                         }
                     }
+                }
                 }
                 best_y
             };
@@ -624,6 +641,18 @@ impl PhysicsWorld {
             }
             std::mem::take(&mut self.collisions)
         }
+    }
+}
+
+#[cfg(not(feature = "jolt-cpp"))]
+fn rebuild_terrain_grid(tris: &[FallbackTerrainTri], grid: &mut HashMap<(i32, i32), Vec<usize>>) {
+    grid.clear();
+    for (index, tri) in tris.iter().enumerate() {
+        let min_x = (tri.a.x.min(tri.b.x).min(tri.c.x) / TERRAIN_CELL_SIZE).floor() as i32;
+        let max_x = (tri.a.x.max(tri.b.x).max(tri.c.x) / TERRAIN_CELL_SIZE).floor() as i32;
+        let min_z = (tri.a.z.min(tri.b.z).min(tri.c.z) / TERRAIN_CELL_SIZE).floor() as i32;
+        let max_z = (tri.a.z.max(tri.b.z).max(tri.c.z) / TERRAIN_CELL_SIZE).floor() as i32;
+        for x in min_x..=max_x { for z in min_z..=max_z { grid.entry((x,z)).or_default().push(index); } }
     }
 }
 

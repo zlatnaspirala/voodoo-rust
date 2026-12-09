@@ -49,6 +49,7 @@ pub struct SoftBodyMesh {
     pub friction: f32,
     pub wind: Vec3,
     pub obstacles: Vec<SphereObstacle>,
+    normal_scratch: Vec<Vec3>,
 }
 
 impl SoftBodyMesh {
@@ -165,6 +166,7 @@ impl SoftBodyMesh {
             }
         }
 
+        let particle_count = particles.len();
         Self {
             kind,
             particles,
@@ -182,6 +184,7 @@ impl SoftBodyMesh {
             friction: 0.72,
             wind: Vec3::ZERO,
             obstacles: Vec::new(),
+            normal_scratch: vec![Vec3::ZERO; particle_count],
         }
     }
 
@@ -368,18 +371,19 @@ impl SoftBodyMesh {
 
     /// Recomputes smooth particle normals from deformed triangles and writes `[pos, normal]`
     /// for every original mesh vertex index.
-    pub fn write_to_mesh(&self, mut write_vertex: impl FnMut(usize, [f32; 3], [f32; 3])) {
-        let mut normals = vec![Vec3::ZERO; self.particles.len()];
+    pub fn write_to_mesh(&mut self, mut write_vertex: impl FnMut(usize, [f32; 3], [f32; 3])) {
+        self.normal_scratch.resize(self.particles.len(), Vec3::ZERO);
+        self.normal_scratch.fill(Vec3::ZERO);
         for &[a, b, c] in &self.triangles {
             let pa = self.particles[a].pos;
             let pb = self.particles[b].pos;
             let pc = self.particles[c].pos;
             let face_n = (pb - pa).cross(pc - pa);
-            normals[a] += face_n;
-            normals[b] += face_n;
-            normals[c] += face_n;
+            self.normal_scratch[a] += face_n;
+            self.normal_scratch[b] += face_n;
+            self.normal_scratch[c] += face_n;
         }
-        for n in &mut normals {
+        for n in &mut self.normal_scratch {
             let len = n.length();
             if len > 1e-6 {
                 *n /= len;
@@ -389,7 +393,7 @@ impl SoftBodyMesh {
         }
         for (vi, &pid) in self.vertex_to_particle.iter().enumerate() {
             let p = self.particles[pid].pos;
-            let n = normals[pid];
+            let n = self.normal_scratch[pid];
             write_vertex(vi, p.to_array(), n.to_array());
         }
     }
