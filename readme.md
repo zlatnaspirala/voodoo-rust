@@ -97,6 +97,8 @@ See [`voodoo-rust/examples/README.md`](voodoo-rust/examples/README.md) for descr
   <span>&nbsp;&nbsp;&nbsp;&nbsp;</span>
   <img src="voodoo-rust/assets/icons/html5.png" alt="HTML5" width="64" style="margin-right: 22px;" />
   <span>&nbsp;&nbsp;&nbsp;&nbsp;</span>
+  <img src="voodoo-rust/assets/icons/android.png" alt="iOS" width="64" style="margin-right: 22px;" />
+  <span>&nbsp;&nbsp;&nbsp;&nbsp;</span>
   <img src="voodoo-rust/assets/icons/ios.png" alt="iOS" width="64" style="margin-right: 22px;" />
   <span>&nbsp;&nbsp;&nbsp;&nbsp;</span>
   <img src="voodoo-rust/assets/icons/steamdeck.png" alt="Steam Deck" width="64" style="margin-right: 22px;" />
