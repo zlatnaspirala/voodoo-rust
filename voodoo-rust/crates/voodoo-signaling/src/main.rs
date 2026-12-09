@@ -100,7 +100,7 @@ async fn handle_peer(socket: WebSocket, state: Arc<RwLock<SignalingState>>) {
     writer.abort();
 }
 
-async fn send_signal(tx: &PeerTx, message: &SignalMessage) {
+fn send_signal(tx: &PeerTx, message: &SignalMessage) {
     if let Ok(json) = serde_json::to_string(message) {
         let _ = tx.send(Message::Text(json.into()));
     }
@@ -117,9 +117,9 @@ async fn join_room(
     let peers = guard.rooms.entry(room.to_string()).or_default();
     let existing: Vec<String> = peers.keys().cloned().collect();
     for peer_tx in peers.values() {
-        send_signal(peer_tx, &SignalMessage::PeerJoined { peer_id: peer_id.to_string() }).await;
+        send_signal(peer_tx, &SignalMessage::PeerJoined { peer_id: peer_id.to_string() });
     }
-    send_signal(tx, &SignalMessage::Welcome { peer_id: peer_id.to_string(), peers: existing }).await;
+    send_signal(tx, &SignalMessage::Welcome { peer_id: peer_id.to_string(), peers: existing });
     peers.insert(peer_id.to_string(), tx.clone());
     guard.peer_rooms.insert(peer_id.to_string(), room.to_string());
 }
@@ -146,7 +146,7 @@ async fn enqueue_match(
         waiting.push_back(QueuedPeer { peer_id: peer_id.to_string(), tx: tx.clone() });
         waiting.len()
     };
-    send_signal(tx, &SignalMessage::QueueStatus { position }).await;
+    send_signal(tx, &SignalMessage::QueueStatus { position });
 
     loop {
         let group = {
@@ -167,7 +167,7 @@ async fn enqueue_match(
         }
         for peer in &group {
             let others = peer_ids.iter().filter(|id| *id != &peer.peer_id).cloned().collect();
-            send_signal(&peer.tx, &SignalMessage::MatchFound { room: room.clone(), peers: others }).await;
+            send_signal(&peer.tx, &SignalMessage::MatchFound { room: room.clone(), peers: others });
         }
         guard.rooms.insert(room, room_peers);
     }
@@ -224,6 +224,6 @@ async fn relay_to_peer(
     let guard = state.read().await;
     let Some(room) = guard.peer_rooms.get(sender) else { return; };
     if let Some(target_tx) = guard.rooms.get(room).and_then(|room| room.get(target_peer)) {
-        send_signal(target_tx, &message).await;
+        send_signal(target_tx, &message);
     }
 }
