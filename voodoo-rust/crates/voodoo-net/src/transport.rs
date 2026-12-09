@@ -475,7 +475,14 @@ fn spawn_native_socket(
                     }
                     _ = poll.tick() => {
                         loop {
-                            let Ok(json) = out_rx.try_recv() else { break; };
+                            let json = match out_rx.try_recv() {
+                                Ok(json) => json,
+                                Err(mpsc::TryRecvError::Empty) => break,
+                                Err(mpsc::TryRecvError::Disconnected) => {
+                                    connected.store(false, Ordering::Release);
+                                    return;
+                                }
+                            };
                             if writer.send(Message::Text(json.into())).await.is_err() {
                                 connected.store(false, Ordering::Release);
                                 return;
