@@ -238,7 +238,7 @@ fn prepare_signaling_port(workspace: &Path) -> Result<(), String> {
     {
         let target = target.replace('\'', "''");
         let script = format!(
-            "$target = '{target}'; \
+            "$target = [IO.Path]::GetFullPath('{target}'); \
              $connections = @(Get-NetTCPConnection -LocalPort {VOODOO_SIGNALING_PORT} -State Listen -ErrorAction SilentlyContinue); \
              $pids = @($connections | Select-Object -ExpandProperty OwningProcess -Unique); \
              if ($pids.Count -eq 0) {{ exit 0 }}; \
@@ -246,7 +246,7 @@ fn prepare_signaling_port(workspace: &Path) -> Result<(), String> {
              foreach ($processId in $pids) {{ \
                  $proc = Get-CimInstance Win32_Process -Filter \"ProcessId=$processId\"; \
                  if (!$proc -or $proc.Name -ne 'voodoo-signaling.exe' -or !$proc.ExecutablePath -or \
-                     !$proc.ExecutablePath.Equals($target, [StringComparison]::OrdinalIgnoreCase)) {{ \
+                     ![IO.Path]::GetFullPath($proc.ExecutablePath).Equals($target, [StringComparison]::OrdinalIgnoreCase)) {{ \
                      [Console]::Error.WriteLine(\"Port {VOODOO_SIGNALING_PORT} is occupied by another or unverifiable process (PID $processId); leaving it untouched.\"); \
                      exit 2 \
                  }}; \
