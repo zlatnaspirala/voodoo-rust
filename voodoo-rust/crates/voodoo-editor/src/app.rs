@@ -4071,7 +4071,6 @@ impl VoodooEditorApp {
                         .show(ctx, |ui| {
                             egui::ScrollArea::vertical()
                                 .id_salt("hierarchy_panel_outer_scroll")
-                                .scroll_source(egui::scroll_area::ScrollSource::SCROLL_BAR)
                                 .auto_shrink([false, false])
                                 .show(ui, |ui| {
                                     self.hierarchy.draw(

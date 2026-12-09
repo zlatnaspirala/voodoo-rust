@@ -82,17 +82,17 @@ async fn handle_peer(socket: WebSocket, state: Arc<RwLock<SignalingState>>) {
             }
             SignalMessage::Offer { to, sdp, .. } => {
                 relay_to_peer(&state, &peer_id, &to, SignalMessage::Offer {
-                    from: Some(peer_id.clone()), to, sdp,
+                    from: Some(peer_id.clone()), to: to.clone(), sdp,
                 }).await;
             }
             SignalMessage::Answer { to, sdp, .. } => {
                 relay_to_peer(&state, &peer_id, &to, SignalMessage::Answer {
-                    from: Some(peer_id.clone()), to, sdp,
+                    from: Some(peer_id.clone()), to: to.clone(), sdp,
                 }).await;
             }
             SignalMessage::IceCandidate { to, candidate, .. } => {
                 relay_to_peer(&state, &peer_id, &to, SignalMessage::IceCandidate {
-                    from: Some(peer_id.clone()), to, candidate,
+                    from: Some(peer_id.clone()), to: to.clone(), candidate,
                 }).await;
             }
             _ => {}

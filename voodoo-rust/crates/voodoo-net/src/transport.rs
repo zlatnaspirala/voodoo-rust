@@ -469,7 +469,7 @@ fn spawn_native_socket(
                                 peers.fetch_add(1, Ordering::Relaxed);
                             }
                             crate::protocol::SignalMessage::PeerLeft { .. } => {
-                                let _ = peers.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| Some(n.saturating_sub(1)));
+                                let _ = peers.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| Some(n.saturating_sub(1)));
                             }
                             crate::protocol::SignalMessage::Packet { packet } => {
                                 if let Ok(mut queue) = inbox.lock() {
