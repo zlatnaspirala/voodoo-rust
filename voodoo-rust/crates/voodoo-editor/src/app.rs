@@ -295,7 +295,7 @@ fn run_platform_package_build(
     if let Err(e) = std::fs::create_dir_all(&output_dir) {
         return format!("Could not create output folder: {e}");
     }
-    if matches!(target, PackageTarget::Windows | PackageTarget::SteamDeck) {
+    if matches!(target, PackageTarget::Windows | PackageTarget::SteamDeck | PackageTarget::RaspberryPi) {
         let desktop_settings = serde_json::json!({
             "desktop_start_fullscreen": config.desktop_start_fullscreen
         });
@@ -423,7 +423,7 @@ fn run_platform_package_build(
             if options.android_armv7 {
                 args.extend(["-t".into(), "armeabi-v7a".into()]);
             }
-            if options.android_x86_64 {
+            if target == PackageTarget::AndroidTv && options.android_x86_64 {
                 args.extend(["-t".into(), "x86_64".into()]);
             }
             args.extend([
@@ -659,7 +659,11 @@ fn run_platform_package_build(
                 return "Raspberry Pi packaging requires a Linux or Windows build host.".into();
             }
             let target = "aarch64-unknown-linux-gnu";
-            let linker = "aarch64-linux-gnu-gcc";
+            let linker = if cfg!(target_arch = "aarch64") {
+                "cc"
+            } else {
+                "aarch64-linux-gnu-gcc"
+            };
             if Command::new(linker).arg("--version").output().is_err() {
                 return format!(
                     "Raspberry Pi cross-compiler not found. Install {linker} and the Rust target with: rustup target add {target}"
