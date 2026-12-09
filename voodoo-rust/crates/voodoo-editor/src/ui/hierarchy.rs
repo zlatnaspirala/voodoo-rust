@@ -602,10 +602,11 @@ impl HierarchyUiState {
 
         ui.separator();
         ui.heading("Multiplayer Session");
-        ui.label(format!("Connection: {signaling_status}"));
+        ui.label(format!("Dedicated server process: {signaling_status}"));
+        ui.label(format!("Client transport: {}", if net.is_connected() { "Connected" } else { "Disconnected / waiting for match" }));
         ui.label(format!("Physics: {}", physics.backend_name()));
         ui.horizontal(|ui| {
-            ui.label("Signaling Console");
+            ui.label("Multiplayer Server Log");
             if ui.button("Copy").on_hover_text("Copy all signaling output").clicked() {
                 ui.ctx().copy_text(signaling_log.join("\n"));
             }
