@@ -127,6 +127,11 @@ EM_JS(int32_t, voodoo_js_rtc_peer_count, (), {
     return window.__voodooRtc ? window.__voodooRtc.peerIds.size : 0;
 });
 
+EM_JS(int32_t, voodoo_js_rtc_is_connected, (), {
+    if (!window.__voodooRtc || window.__voodooRtc.ws.readyState !== WebSocket.OPEN) return 0;
+    return window.__voodooRtc.myId !== "" || window.__voodooRtc.queuePosition > 0 ? 1 : 0;
+});
+
 void voodoo_rtc_connect(const char* url, const char* room) {
     voodoo_js_rtc_connect(url, room);
 }
@@ -141,6 +146,10 @@ int32_t voodoo_rtc_poll_packet(uint8_t* out_ptr, uint32_t max_len) {
 
 int32_t voodoo_rtc_peer_count(void) {
     return voodoo_js_rtc_peer_count();
+}
+
+int32_t voodoo_rtc_is_connected(void) {
+    return voodoo_js_rtc_is_connected();
 }
 
 void voodoo_rtc_matchmake(const char* url, const char* queue, const char* region, uint32_t max_players) {
