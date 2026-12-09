@@ -276,6 +276,39 @@ impl HierarchyUiState {
                     self.scene_modified = true;
                 }
 
+                let material_ids: Vec<MaterialId> = scene
+                    .instances
+                    .iter()
+                    .filter(|instance| instance.entity == eid)
+                    .map(|instance| instance.material)
+                    .collect();
+                ui.separator();
+                let mut material_changed = false;
+                egui::CollapsingHeader::new("Material")
+                    .default_open(true)
+                    .show(ui, |ui| {
+                        if material_ids.is_empty() {
+                            ui.weak("No mesh is attached to this object.");
+                        } else {
+                            if material_ids.len() > 1 {
+                                ui.small("Materials are assigned per mesh.");
+                            }
+                            for (index, material_id) in material_ids.iter().copied().enumerate() {
+                                if material_ids.len() > 1 {
+                                    ui.label(format!("Mesh {} Material", index + 1));
+                                }
+                                material_changed |=
+                                    draw_material_controls(ui, renderer, rhi, material_id);
+                                if material_ids.len() > 1 && index + 1 < material_ids.len() {
+                                    ui.separator();
+                                }
+                            }
+                        }
+                    });
+                if material_changed {
+                    self.scene_modified = true;
+                }
+
                 if physics.has_body(eid) {
                     let cur_motion = physics.motion_type(eid).unwrap_or(MotionType::Static);
                     let mode_label = match cur_motion {
@@ -327,38 +360,7 @@ impl HierarchyUiState {
                 }
             }
 
-            let material_ids: Vec<MaterialId> = scene
-            .instances
-            .iter()
-            .filter(|instance| instance.entity == eid)
-            .map(|instance| instance.material)
-            .collect();
-            ui.separator();
-            let mut material_changed = false;
-            egui::CollapsingHeader::new("Material")
-            .default_open(true)
-            .show(ui, |ui| {
-                if material_ids.is_empty() {
-                    ui.weak("No mesh is attached to this object.");
-                } else {
-                    if material_ids.len() > 1 {
-                        ui.small("Materials are assigned per mesh.");
-                    }
-                    for (index, material_id) in material_ids.iter().copied().enumerate() {
-                        if material_ids.len() > 1 {
-                            ui.label(format!("Mesh {} Material", index + 1));
-                        }
-                        material_changed |=
-                            draw_material_controls(ui, renderer, rhi, material_id);
-                        if material_ids.len() > 1 && index + 1 < material_ids.len() {
-                            ui.separator();
-                        }
-                    }
-                }
-            });
-            if material_changed {
-            self.scene_modified = true;
-            }
+
 
             if scene.water_entity == Some(eid) {
                 if let Some(water) = scene.water.as_mut() {
