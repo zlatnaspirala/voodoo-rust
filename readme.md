@@ -83,28 +83,16 @@ See [`voodoo-rust/examples/README.md`](voodoo-rust/examples/README.md) for descr
 
 ---
 
+## Supported targets
+
 <p align="center">
-  <span align="center">
-    <img src="voodoo-rust/assets/icons/linux.webp" alt="Voodoo Rust" width="64" />
-  </span>
-  <span align="center">
-    <img src="voodoo-rust/assets/icons/windows.png" alt="Voodoo Rust" width="64" />
-  </span>
-  <span align="center">
-    <img src="voodoo-rust/assets/icons/macos.png" alt="Voodoo Rust" width="64" />
-  </span>
-  <span align="center">
-    <img src="voodoo-rust/assets/icons/html5.png" alt="Voodoo Rust" width="64" />
-  </span>
-  <span align="center">
-    <img src="voodoo-rust/assets/icons/ios.png" alt="Voodoo Rust" width="64" />
-  </span>
-  <span align="center">
-    <img src="voodoo-rust/assets/icons/steamdeck.png" alt="Voodoo Rust" width="64" />
-  </span>
-  <span align="center">
-    <img src="voodoo-rust/assets/icons/raspberrypi.png" alt="Voodoo Rust" width="64" />
-  </span>
+  <img src="voodoo-rust/assets/icons/linux.webp" alt="Linux" width="64" style="margin-right: 12px;" />
+  <img src="voodoo-rust/assets/icons/windows.png" alt="Windows" width="64" style="margin-right: 12px;" />
+  <img src="voodoo-rust/assets/icons/macos.png" alt="macOS" width="64" style="margin-right: 12px;" />
+  <img src="voodoo-rust/assets/icons/html5.png" alt="HTML5" width="64" style="margin-right: 12px;" />
+  <img src="voodoo-rust/assets/icons/ios.png" alt="iOS" width="64" style="margin-right: 12px;" />
+  <img src="voodoo-rust/assets/icons/steamdeck.png" alt="Steam Deck" width="64" style="margin-right: 12px;" />
+  <img src="voodoo-rust/assets/icons/raspberrypi.png" alt="Raspberry Pi" width="64" />
 </p>
 
 ## Building on Desktop (Linux, macOS, Windows)
