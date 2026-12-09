@@ -39,6 +39,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
+#[cfg(unix)]
 use std::time::Duration;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -220,8 +221,10 @@ fn package_workspace_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 const VOODOO_SIGNALING_PORT: u16 = 9090;
 
+#[cfg(not(target_arch = "wasm32"))]
 fn prepare_signaling_port(workspace: &Path) -> Result<(), String> {
     let executable = workspace.join("target").join("release").join(if cfg!(windows) {
         "voodoo-signaling.exe"
@@ -2769,6 +2772,7 @@ impl VoodooEditorApp {
             Some(Ok(Some(status))) => {
                 self.dedicated_server_status = format!("WebRTC signaling service exited ({status})");
                 self.dedicated_server = None;
+                let _ = prepare_signaling_port(&package_workspace_root());
             }
             Some(Ok(None)) => self.dedicated_server_status = "WebRTC signaling service running · ws://127.0.0.1:9090/ws".into(),
             Some(Err(e)) => self.dedicated_server_status = format!("Server process check failed: {e}"),
