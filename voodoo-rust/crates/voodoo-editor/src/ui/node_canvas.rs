@@ -582,6 +582,7 @@ fn script_node_color(kind: ScriptNodeKind) -> Color32 {
         ScriptNodeCategory::VertexAnimAndPhysics => Color32::from_rgb(70, 225, 125),
         ScriptNodeCategory::RenderAndNet => Color32::from_rgb(65, 210, 220),
         ScriptNodeCategory::Controllers => Color32::from_rgb(100, 190, 255),
+        ScriptNodeCategory::GameUI => Color32::from_rgb(255, 110, 150),
         ScriptNodeCategory::All => Color32::from_rgb(150, 160, 180),
     }
 }

@@ -6,6 +6,7 @@ use crate::project::{
     SavedRenderSettings, SubScriptData,
 };
 use crate::ui::assets_panel::{AssetsPanelAction, AssetsPanelState};
+use crate::ui::game_ui::{UiCanvas, UiElementKind, UiInteractionEvent};
 use crate::ui::gizmo::{GizmoMode, GizmoState};
 use crate::ui::hierarchy::{HierarchyUiState, PendingSpawnKind};
 use crate::ui::node_canvas::{GraphEditorTab, NodeCanvasState};
@@ -727,6 +728,9 @@ struct AppScriptHost<'a> {
     assets: &'a AssetRegistry,
     net: &'a mut NetworkSession,
     controllers: &'a mut ControllerRuntime,
+    ui_canvas: &'a mut UiCanvas,
+    last_ui_event_name: &'a str,
+    last_ui_event_checked: bool,
     pointer_entity_slot: usize,
     pointer_world_position: Vec3,
     pointer_distance: f32,
@@ -1933,6 +1937,92 @@ impl<'a> EngineScriptHost for AppScriptHost<'a> {
         );
     }
 
+    fn get_last_ui_event(&self) -> (String, bool) {
+        (self.last_ui_event_name.to_string(), self.last_ui_event_checked)
+    }
+
+    fn ui_get_text(&self, name: &str) -> String {
+        self.ui_canvas
+            .find_by_name(name)
+            .map(|e| e.text.clone())
+            .unwrap_or_default()
+    }
+
+    fn ui_set_text(&mut self, name: &str, text: &str) {
+        if let Some(elem) = self.ui_canvas.find_by_name_mut(name) {
+            elem.text = text.to_string();
+        }
+    }
+
+    fn ui_get_switch(&self, name: &str) -> bool {
+        self.ui_canvas
+            .find_by_name(name)
+            .map(|e| e.is_on)
+            .unwrap_or(false)
+    }
+
+    fn ui_set_switch(&mut self, name: &str, val: bool) {
+        if let Some(elem) = self.ui_canvas.find_by_name_mut(name) {
+            elem.is_on = val;
+        }
+    }
+
+    fn ui_get_visible(&self, name: &str) -> bool {
+        self.ui_canvas
+            .find_by_name(name)
+            .map(|e| e.visible)
+            .unwrap_or(false)
+    }
+
+    fn ui_set_visible(&mut self, name: &str, visible: bool) {
+        if let Some(elem) = self.ui_canvas.find_by_name_mut(name) {
+            elem.visible = visible;
+        }
+    }
+
+    fn ui_get_position(&self, name: &str) -> (f32, f32, f32, f32) {
+        self.ui_canvas
+            .find_by_name(name)
+            .map(|e| (e.x, e.y, e.w, e.h))
+            .unwrap_or((0.0, 0.0, 100.0, 40.0))
+    }
+
+    fn ui_set_position(&mut self, name: &str, x: f32, y: f32, w: f32, h: f32) {
+        if let Some(elem) = self.ui_canvas.find_by_name_mut(name) {
+            elem.x = x;
+            elem.y = y;
+            elem.w = w.max(8.0);
+            elem.h = h.max(8.0);
+        }
+    }
+
+    fn ui_get_font(&self, name: &str) -> (f32, Vec3) {
+        self.ui_canvas
+            .find_by_name(name)
+            .map(|e| (e.font_size, Vec3::new(e.text_color[0], e.text_color[1], e.text_color[2])))
+            .unwrap_or((14.0, Vec3::ONE))
+    }
+
+    fn ui_set_font(&mut self, name: &str, font_size: f32, color: Vec3) {
+        if let Some(elem) = self.ui_canvas.find_by_name_mut(name) {
+            elem.font_size = font_size.clamp(6.0, 96.0);
+            elem.text_color[0] = color.x.clamp(0.0, 1.0);
+            elem.text_color[1] = color.y.clamp(0.0, 1.0);
+            elem.text_color[2] = color.z.clamp(0.0, 1.0);
+        }
+    }
+
+    fn ui_set_color(&mut self, name: &str, bg_color: Vec3, border_color: Vec3) {
+        if let Some(elem) = self.ui_canvas.find_by_name_mut(name) {
+            elem.bg_color[0] = bg_color.x.clamp(0.0, 1.0);
+            elem.bg_color[1] = bg_color.y.clamp(0.0, 1.0);
+            elem.bg_color[2] = bg_color.z.clamp(0.0, 1.0);
+            elem.border_color[0] = border_color.x.clamp(0.0, 1.0);
+            elem.border_color[1] = border_color.y.clamp(0.0, 1.0);
+            elem.border_color[2] = border_color.z.clamp(0.0, 1.0);
+        }
+    }
+
     fn log_message(&mut self, label: &str, val: &str) {
         log::info!("[VisualScript] {label}: {val}");
     }
@@ -2203,6 +2293,7 @@ pub struct VoodooEditorApp {
     pub script_vm: ScriptVm,
     pub node_canvas: NodeCanvasState,
     pub hierarchy: HierarchyUiState,
+    pub ui_canvas: UiCanvas,
     pub assets_panel: AssetsPanelState,
     pub gizmo: GizmoState,
     pub project: ProjectState,
@@ -2265,6 +2356,9 @@ pub struct VoodooEditorApp {
     script_runtime_probe_baseline: Option<Vec<ProbeId>>,
     pointer_pos: Option<egui::Pos2>,
     last_hovered: Option<(EntityId, usize, Vec3, f32)>,
+    pending_ui_events: Vec<UiInteractionEvent>,
+    last_ui_event_name: String,
+    last_ui_event_checked: bool,
     pub pending_new_project: bool,
     pub pending_save_project: bool,
     pub pending_load_path: Option<String>,
@@ -2325,6 +2419,9 @@ impl VoodooEditorApp {
             assets: &self.assets,
             net: &mut self.net,
             controllers: &mut self.controllers,
+            ui_canvas: &mut self.ui_canvas,
+            last_ui_event_name: &self.last_ui_event_name,
+            last_ui_event_checked: self.last_ui_event_checked,
             pointer_entity_slot: hit.1,
             pointer_world_position: hit.2,
             pointer_distance: hit.3,
@@ -2333,6 +2430,62 @@ impl VoodooEditorApp {
         };
         self.script_vm
             .execute(&self.node_canvas.compiled_script, event, &mut host);
+    }
+
+    fn dispatch_ui_script_event(
+        &mut self,
+        rhi: &mut dyn RhiDevice,
+        dt: f32,
+        name: String,
+        checked: bool,
+    ) {
+        if !self.node_canvas.script_running {
+            return;
+        }
+        self.last_ui_event_name = name;
+        self.last_ui_event_checked = checked;
+        let mut host = AppScriptHost {
+            scene: &mut self.scene,
+            physics: &mut self.physics,
+            renderer: &mut self.renderer,
+            rhi,
+            imported_animations: &mut self.imported_animations,
+            hierarchy_hidden_entities: &mut self.hierarchy_hidden_entities,
+            imported_asset_cache: &mut self.imported_asset_cache,
+            mesh_hull_points: &mut self.mesh_hull_points,
+            mesh_buckets: &mut self.mesh_buckets,
+            assets: &self.assets,
+            net: &mut self.net,
+            controllers: &mut self.controllers,
+            ui_canvas: &mut self.ui_canvas,
+            last_ui_event_name: &self.last_ui_event_name,
+            last_ui_event_checked: self.last_ui_event_checked,
+            pointer_entity_slot: 0,
+            pointer_world_position: Vec3::ZERO,
+            pointer_distance: 0.0,
+            pointer_is_enter: false,
+            dt,
+        };
+        self.script_vm
+            .execute(&self.node_canvas.compiled_script, EventKind::OnUiClick, &mut host);
+
+        self.sub_script_id_scratch.clear();
+        for &eid in self.entity_compiled_sub_scripts.keys() {
+            if host.scene.entities.contains_key(eid) {
+                self.sub_script_id_scratch.push(eid);
+            }
+        }
+        for i in 0..self.sub_script_id_scratch.len() {
+            let eid = self.sub_script_id_scratch[i];
+            let Some(prog) = self.entity_compiled_sub_scripts.get(&eid) else {
+                continue;
+            };
+            let vm = self
+                .entity_sub_script_vms
+                .entry(eid)
+                .or_insert_with(ScriptVm::new);
+            vm.execute(prog, EventKind::OnUiClick, &mut host);
+        }
     }
 
     fn package_icon_id(
@@ -2540,6 +2693,7 @@ impl VoodooEditorApp {
             script_vm: ScriptVm::new(),
             node_canvas: NodeCanvasState::default(),
             hierarchy: HierarchyUiState::default(),
+            ui_canvas: UiCanvas::default(),
             assets_panel: AssetsPanelState::default(),
             gizmo: GizmoState::default(),
             project: ProjectState::default(),
@@ -2602,6 +2756,9 @@ impl VoodooEditorApp {
             script_runtime_probe_baseline: None,
             pointer_pos: None,
             last_hovered: None,
+            pending_ui_events: Vec::new(),
+            last_ui_event_name: String::new(),
+            last_ui_event_checked: false,
             pending_new_project: false,
             pending_save_project: false,
             pending_load_path: None,
@@ -3023,6 +3180,9 @@ impl VoodooEditorApp {
                 assets: &self.assets,
                 net: &mut self.net,
                 controllers: &mut self.controllers,
+                ui_canvas: &mut self.ui_canvas,
+                last_ui_event_name: &self.last_ui_event_name,
+                last_ui_event_checked: self.last_ui_event_checked,
                 pointer_entity_slot: 0,
                 pointer_world_position: Vec3::ZERO,
                 pointer_distance: 0.0,
@@ -3398,6 +3558,52 @@ impl VoodooEditorApp {
                             ui.separator();
                             ui.label("Force fields");
                             ui.add_enabled(false, egui::Button::new("Force Field Area · not yet wired to Jolt"));
+                        });
+                        ui.separator();
+                        ui.menu_button("UI Elements (Game HUD)", |ui| {
+                            let parent_panel = self.hierarchy.selected_ui_element.filter(|&id| {
+                                self.ui_canvas.find_by_id(id).map_or(false, |e| e.kind == UiElementKind::Panel)
+                            });
+                            if ui.button("🖼️ Panel Container").clicked() {
+                                let id = self.ui_canvas.add_panel("Panel", 24.0, 24.0, 260.0, 180.0);
+                                self.hierarchy.selected_ui_element = Some(id);
+                                self.hierarchy.selected_entity = None;
+                                self.project.dirty = true;
+                                self.has_uncommitted_edit = true;
+                                ui.close_menu();
+                            }
+                            if ui.button("🔘 Button").clicked() {
+                                let id = self.ui_canvas.add_button("Button", parent_panel, 20.0, 40.0, 140.0, 40.0, "Click Me");
+                                self.hierarchy.selected_ui_element = Some(id);
+                                self.hierarchy.selected_entity = None;
+                                self.project.dirty = true;
+                                self.has_uncommitted_edit = true;
+                                ui.close_menu();
+                            }
+                            if ui.button("🔲 Toggle Switch").clicked() {
+                                let id = self.ui_canvas.add_switch("Switch", parent_panel, 20.0, 90.0, 150.0, 32.0, "Option", true);
+                                self.hierarchy.selected_ui_element = Some(id);
+                                self.hierarchy.selected_entity = None;
+                                self.project.dirty = true;
+                                self.has_uncommitted_edit = true;
+                                ui.close_menu();
+                            }
+                            if ui.button("🔤 Text Label").clicked() {
+                                let id = self.ui_canvas.add_label("Label", parent_panel, 20.0, 130.0, 160.0, 28.0, "Score: 0", 16.0);
+                                self.hierarchy.selected_ui_element = Some(id);
+                                self.hierarchy.selected_entity = None;
+                                self.project.dirty = true;
+                                self.has_uncommitted_edit = true;
+                                ui.close_menu();
+                            }
+                            if ui.button("🎚️ Slider").clicked() {
+                                let id = self.ui_canvas.add_slider("Slider", parent_panel, 20.0, 170.0, 180.0, 36.0, 0.5, 0.0, 1.0);
+                                self.hierarchy.selected_ui_element = Some(id);
+                                self.hierarchy.selected_entity = None;
+                                self.project.dirty = true;
+                                self.has_uncommitted_edit = true;
+                                ui.close_menu();
+                            }
                         });
                     });
 
@@ -3845,6 +4051,7 @@ impl VoodooEditorApp {
                                 &mut self.net,
                                 &mut self.renderer,
                                 rhi,
+                                &mut self.ui_canvas,
                                 &self.entity_sub_scripts,
                                 &self.hierarchy_hidden_entities,
                                 &self.imported_animations,
@@ -4315,11 +4522,47 @@ impl VoodooEditorApp {
                 self.has_uncommitted_edit = true;
             }
 
+            if !self.subscript_window.is_open && self.ui_canvas.enabled && !self.ui_canvas.elements.is_empty() {
+                egui::Area::new(egui::Id::new("game_ui_overlay_area"))
+                    .order(egui::Order::Middle)
+                    .fixed_pos(viewport_rect.min)
+                    .show(ctx, |ui| {
+                        ui.set_clip_rect(viewport_rect);
+                        let (ui_event, clicked_ui_id) = self.ui_canvas.draw_overlay(
+                            ui,
+                            viewport_rect,
+                            self.node_canvas.script_running,
+                            self.hierarchy.selected_ui_element,
+                        );
+                        if let Some(id) = clicked_ui_id {
+                            self.hierarchy.selected_ui_element = Some(id);
+                            self.hierarchy.selected_entity = None;
+                        }
+                        if let Some(ev) = ui_event {
+                            self.pending_ui_events.push(ev);
+                        }
+                    });
+            }
+
             if let Some(ref mut h) = hud_hook {
                 h(self, ctx);
             }
         });
         self.hud_hook = hud_hook;
+
+        if !self.pending_ui_events.is_empty() {
+            let ui_events = std::mem::take(&mut self.pending_ui_events);
+            for ev in ui_events {
+                match ev {
+                    UiInteractionEvent::Clicked { name, .. } => {
+                        self.dispatch_ui_script_event(rhi, dt, name, true);
+                    }
+                    UiInteractionEvent::Toggled { name, is_on, .. } => {
+                        self.dispatch_ui_script_event(rhi, dt, name, is_on);
+                    }
+                }
+            }
+        }
 
         if self.node_canvas.play_requested {
             self.node_canvas.play_requested = false;
@@ -5237,6 +5480,7 @@ impl VoodooEditorApp {
             probes: self.scene.probes.values().copied().collect(),
             shader_graph: self.node_canvas.shader_graph.clone(),
             script_graph: self.node_canvas.script_graph.clone(),
+            ui_canvas: Some(self.ui_canvas.clone()),
         }
     }
 
@@ -5465,8 +5709,11 @@ impl VoodooEditorApp {
         self.node_canvas.set_shader_graph(doc.shader_graph.clone());
         self.node_canvas.set_script_graph(doc.script_graph.clone());
         self.node_canvas.modified = false;
+        self.ui_canvas = doc.ui_canvas.clone().unwrap_or_default();
+        self.pending_ui_events.clear();
         self.on_start_dispatched = false;
         self.hierarchy.selected_entity = first_entity;
+        self.hierarchy.selected_ui_element = None;
 
         if preserve_project_meta {
             self.project.name = doc.project_name.clone();

@@ -16,6 +16,7 @@ pub enum ScriptNodeCategory {
     VertexAnimAndPhysics,
     RenderAndNet,
     Controllers,
+    GameUI,
 }
 
 impl ScriptNodeCategory {
@@ -31,6 +32,7 @@ impl ScriptNodeCategory {
             Self::VertexAnimAndPhysics => "VertexAnim & Physics",
             Self::RenderAndNet => "Render & Net",
             Self::Controllers => "Controllers",
+            Self::GameUI => "App & Game UI",
         }
     }
 
@@ -46,6 +48,7 @@ impl ScriptNodeCategory {
             Self::VertexAnimAndPhysics,
             Self::RenderAndNet,
             Self::Controllers,
+            Self::GameUI,
         ]
     }
 }
@@ -199,6 +202,19 @@ pub enum ScriptNodeKind {
     NetEmitSpriteAnim,
     NetEmitMaterial,
     PrintLog,
+
+    // App & Game UI Operations
+    UiSetText,
+    UiGetText,
+    UiSetSwitch,
+    UiGetSwitch,
+    UiSetVisible,
+    UiGetVisible,
+    UiSetPosition,
+    UiGetPosition,
+    UiSetFont,
+    UiGetFont,
+    UiSetColor,
 }
 
 pub fn script_node_category(kind: ScriptNodeKind) -> ScriptNodeCategory {
@@ -329,6 +345,18 @@ pub fn script_node_category(kind: ScriptNodeKind) -> ScriptNodeCategory {
         | ScriptNodeKind::NetEmitSpriteAnim
         | ScriptNodeKind::NetEmitMaterial
         | ScriptNodeKind::PrintLog => ScriptNodeCategory::RenderAndNet,
+
+        ScriptNodeKind::UiSetText
+        | ScriptNodeKind::UiGetText
+        | ScriptNodeKind::UiSetSwitch
+        | ScriptNodeKind::UiGetSwitch
+        | ScriptNodeKind::UiSetVisible
+        | ScriptNodeKind::UiGetVisible
+        | ScriptNodeKind::UiSetPosition
+        | ScriptNodeKind::UiGetPosition
+        | ScriptNodeKind::UiSetFont
+        | ScriptNodeKind::UiGetFont
+        | ScriptNodeKind::UiSetColor => ScriptNodeCategory::GameUI,
     }
 }
 
@@ -341,6 +369,7 @@ pub fn script_node_catalog() -> &'static [ScriptNodeKind] {
         ScriptNodeKind::Event(EventKind::OnRayHit),
         ScriptNodeKind::Event(EventKind::OnHover),
         ScriptNodeKind::Event(EventKind::LoadedInScene),
+        ScriptNodeKind::Event(EventKind::OnUiClick),
         ScriptNodeKind::ConstFloat,
         ScriptNodeKind::ConstVec3,
         ScriptNodeKind::ConstBool,
@@ -466,6 +495,18 @@ pub fn script_node_catalog() -> &'static [ScriptNodeKind] {
         ScriptNodeKind::NetEmitMaterial,
         ScriptNodeKind::SendImpulseRpc,
         ScriptNodeKind::PrintLog,
+        // App & Game UI Operations
+        ScriptNodeKind::UiSetText,
+        ScriptNodeKind::UiGetText,
+        ScriptNodeKind::UiSetSwitch,
+        ScriptNodeKind::UiGetSwitch,
+        ScriptNodeKind::UiSetVisible,
+        ScriptNodeKind::UiGetVisible,
+        ScriptNodeKind::UiSetPosition,
+        ScriptNodeKind::UiGetPosition,
+        ScriptNodeKind::UiSetFont,
+        ScriptNodeKind::UiGetFont,
+        ScriptNodeKind::UiSetColor,
     ]
 }
 
@@ -515,6 +556,15 @@ pub fn script_node_spec(kind: ScriptNodeKind) -> (&'static str, Vec<PinDef>, Vec
                 PinDef::output("world_position", PinType::Vec3),
                 PinDef::output("distance", PinType::Float),
                 PinDef::output("is_enter", PinType::Bool),
+            ],
+        ),
+        ScriptNodeKind::Event(EventKind::OnUiClick) => (
+            "Event: On UI Click",
+            vec![],
+            vec![
+                PinDef::output("exec", PinType::Exec),
+                PinDef::output("element_name", PinType::String),
+                PinDef::output("is_checked", PinType::Bool),
             ],
         ),
         ScriptNodeKind::ConstFloat => (
@@ -1579,6 +1629,108 @@ pub fn script_node_spec(kind: ScriptNodeKind) -> (&'static str, Vec<PinDef>, Vec
             ],
             vec![PinDef::output("exec", PinType::Exec)],
         ),
+        ScriptNodeKind::UiSetText => (
+            "UI Set Text",
+            vec![
+                PinDef::input_exec("exec"),
+                PinDef::input("name", PinType::String, PinDefault::String("Button1".into())),
+                PinDef::input("text", PinType::String, PinDefault::String("Click Me".into())),
+            ],
+            vec![PinDef::output("exec", PinType::Exec)],
+        ),
+        ScriptNodeKind::UiGetText => (
+            "UI Get Text",
+            vec![
+                PinDef::input("name", PinType::String, PinDefault::String("Label1".into())),
+            ],
+            vec![PinDef::output("text", PinType::String)],
+        ),
+        ScriptNodeKind::UiSetSwitch => (
+            "UI Set Switch",
+            vec![
+                PinDef::input_exec("exec"),
+                PinDef::input("name", PinType::String, PinDefault::String("Switch1".into())),
+                PinDef::input("checked", PinType::Bool, PinDefault::Bool(true)),
+            ],
+            vec![PinDef::output("exec", PinType::Exec)],
+        ),
+        ScriptNodeKind::UiGetSwitch => (
+            "UI Get Switch",
+            vec![
+                PinDef::input("name", PinType::String, PinDefault::String("Switch1".into())),
+            ],
+            vec![PinDef::output("checked", PinType::Bool)],
+        ),
+        ScriptNodeKind::UiSetVisible => (
+            "UI Set Visible",
+            vec![
+                PinDef::input_exec("exec"),
+                PinDef::input("name", PinType::String, PinDefault::String("Panel1".into())),
+                PinDef::input("visible", PinType::Bool, PinDefault::Bool(true)),
+            ],
+            vec![PinDef::output("exec", PinType::Exec)],
+        ),
+        ScriptNodeKind::UiGetVisible => (
+            "UI Get Visible",
+            vec![
+                PinDef::input("name", PinType::String, PinDefault::String("Panel1".into())),
+            ],
+            vec![PinDef::output("visible", PinType::Bool)],
+        ),
+        ScriptNodeKind::UiSetPosition => (
+            "UI Set Position",
+            vec![
+                PinDef::input_exec("exec"),
+                PinDef::input("name", PinType::String, PinDefault::String("Panel1".into())),
+                PinDef::input("x", PinType::Float, PinDefault::Float(20.0)),
+                PinDef::input("y", PinType::Float, PinDefault::Float(20.0)),
+                PinDef::input("w", PinType::Float, PinDefault::Float(200.0)),
+                PinDef::input("h", PinType::Float, PinDefault::Float(100.0)),
+            ],
+            vec![PinDef::output("exec", PinType::Exec)],
+        ),
+        ScriptNodeKind::UiGetPosition => (
+            "UI Get Position",
+            vec![
+                PinDef::input("name", PinType::String, PinDefault::String("Panel1".into())),
+            ],
+            vec![
+                PinDef::output("x", PinType::Float),
+                PinDef::output("y", PinType::Float),
+                PinDef::output("w", PinType::Float),
+                PinDef::output("h", PinType::Float),
+            ],
+        ),
+        ScriptNodeKind::UiSetFont => (
+            "UI Set Font",
+            vec![
+                PinDef::input_exec("exec"),
+                PinDef::input("name", PinType::String, PinDefault::String("Label1".into())),
+                PinDef::input("size", PinType::Float, PinDefault::Float(16.0)),
+                PinDef::input("color", PinType::Vec3, PinDefault::Vec3([1.0, 1.0, 1.0])),
+            ],
+            vec![PinDef::output("exec", PinType::Exec)],
+        ),
+        ScriptNodeKind::UiGetFont => (
+            "UI Get Font",
+            vec![
+                PinDef::input("name", PinType::String, PinDefault::String("Label1".into())),
+            ],
+            vec![
+                PinDef::output("size", PinType::Float),
+                PinDef::output("color", PinType::Vec3),
+            ],
+        ),
+        ScriptNodeKind::UiSetColor => (
+            "UI Set Color",
+            vec![
+                PinDef::input_exec("exec"),
+                PinDef::input("name", PinType::String, PinDefault::String("Panel1".into())),
+                PinDef::input("bg_color", PinType::Vec3, PinDefault::Vec3([0.15, 0.17, 0.22])),
+                PinDef::input("border_color", PinType::Vec3, PinDefault::Vec3([0.3, 0.35, 0.45])),
+            ],
+            vec![PinDef::output("exec", PinType::Exec)],
+        ),
     }
 }
 
@@ -1737,6 +1889,16 @@ pub fn compile_visual_script(
                 reg_map.insert((*id, 2), dst_position);
                 reg_map.insert((*id, 3), dst_distance);
                 reg_map.insert((*id, 4), dst_is_enter);
+            }
+            ScriptNodeKind::Event(EventKind::OnUiClick) => {
+                let dst_name = alloc_reg(&mut next_reg);
+                let dst_checked = alloc_reg(&mut next_reg);
+                data_ops.push(OpCode::GetLastUiEvent {
+                    dst_name,
+                    dst_checked,
+                });
+                reg_map.insert((*id, 1), dst_name);
+                reg_map.insert((*id, 2), dst_checked);
             }
             ScriptNodeKind::ConstFloat
             | ScriptNodeKind::ConstVec3
@@ -2141,6 +2303,54 @@ pub fn compile_visual_script(
                 data_ops.push(OpCode::Not { dst, src });
                 reg_map.insert((*id, 0), dst);
             }
+            ScriptNodeKind::UiGetText => {
+                let name_reg = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
+                let dst = alloc_reg(&mut next_reg);
+                data_ops.push(OpCode::UiGetText { dst, name_reg });
+                reg_map.insert((*id, 0), dst);
+            }
+            ScriptNodeKind::UiGetSwitch => {
+                let name_reg = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
+                let dst = alloc_reg(&mut next_reg);
+                data_ops.push(OpCode::UiGetSwitch { dst, name_reg });
+                reg_map.insert((*id, 0), dst);
+            }
+            ScriptNodeKind::UiGetVisible => {
+                let name_reg = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
+                let dst = alloc_reg(&mut next_reg);
+                data_ops.push(OpCode::UiGetVisible { dst, name_reg });
+                reg_map.insert((*id, 0), dst);
+            }
+            ScriptNodeKind::UiGetPosition => {
+                let name_reg = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
+                let dst_x = alloc_reg(&mut next_reg);
+                let dst_y = alloc_reg(&mut next_reg);
+                let dst_w = alloc_reg(&mut next_reg);
+                let dst_h = alloc_reg(&mut next_reg);
+                data_ops.push(OpCode::UiGetPosition {
+                    dst_x,
+                    dst_y,
+                    dst_w,
+                    dst_h,
+                    name_reg,
+                });
+                reg_map.insert((*id, 0), dst_x);
+                reg_map.insert((*id, 1), dst_y);
+                reg_map.insert((*id, 2), dst_w);
+                reg_map.insert((*id, 3), dst_h);
+            }
+            ScriptNodeKind::UiGetFont => {
+                let name_reg = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
+                let dst_size = alloc_reg(&mut next_reg);
+                let dst_color = alloc_reg(&mut next_reg);
+                data_ops.push(OpCode::UiGetFont {
+                    dst_size,
+                    dst_color,
+                    name_reg,
+                });
+                reg_map.insert((*id, 0), dst_size);
+                reg_map.insert((*id, 1), dst_color);
+            }
             _ => {}
         }
     }
@@ -2194,6 +2404,8 @@ pub fn compile_visual_script(
     let hover_chain = collect_chain(EventKind::OnHover, &mut resolve_action_input, &reg_map);
     let loaded_in_scene_chain =
         collect_chain(EventKind::LoadedInScene, &mut resolve_action_input, &reg_map);
+    let ui_click_chain =
+        collect_chain(EventKind::OnUiClick, &mut resolve_action_input, &reg_map);
 
     let finalize_chain = |chain: Vec<OpCode>| -> Vec<OpCode> {
         if chain.is_empty() {
@@ -2215,6 +2427,7 @@ pub fn compile_visual_script(
         on_ray_hit: finalize_chain(ray_hit_chain),
         on_hover: finalize_chain(hover_chain),
         loaded_in_scene: finalize_chain(loaded_in_scene_chain),
+        on_ui_click: finalize_chain(ui_click_chain),
         register_count: (next_reg as usize).max(16),
     })
 }
@@ -2798,6 +3011,55 @@ fn emit_exec_node(
             let val_reg = resolve_in(node_id, 2);
             ops.push(OpCode::PrintLog { msg_reg, val_reg });
         }
+        ScriptNodeKind::UiSetText => {
+            let name_reg = resolve_in(node_id, 1);
+            let text_reg = resolve_in(node_id, 2);
+            ops.push(OpCode::UiSetText { name_reg, text_reg });
+        }
+        ScriptNodeKind::UiSetSwitch => {
+            let name_reg = resolve_in(node_id, 1);
+            let val_reg = resolve_in(node_id, 2);
+            ops.push(OpCode::UiSetSwitch { name_reg, val_reg });
+        }
+        ScriptNodeKind::UiSetVisible => {
+            let name_reg = resolve_in(node_id, 1);
+            let val_reg = resolve_in(node_id, 2);
+            ops.push(OpCode::UiSetVisible { name_reg, val_reg });
+        }
+        ScriptNodeKind::UiSetPosition => {
+            let name_reg = resolve_in(node_id, 1);
+            let x_reg = resolve_in(node_id, 2);
+            let y_reg = resolve_in(node_id, 3);
+            let w_reg = resolve_in(node_id, 4);
+            let h_reg = resolve_in(node_id, 5);
+            ops.push(OpCode::UiSetPosition {
+                name_reg,
+                x_reg,
+                y_reg,
+                w_reg,
+                h_reg,
+            });
+        }
+        ScriptNodeKind::UiSetFont => {
+            let name_reg = resolve_in(node_id, 1);
+            let size_reg = resolve_in(node_id, 2);
+            let color_reg = resolve_in(node_id, 3);
+            ops.push(OpCode::UiSetFont {
+                name_reg,
+                size_reg,
+                color_reg,
+            });
+        }
+        ScriptNodeKind::UiSetColor => {
+            let name_reg = resolve_in(node_id, 1);
+            let bg_reg = resolve_in(node_id, 2);
+            let border_reg = resolve_in(node_id, 3);
+            ops.push(OpCode::UiSetColor {
+                name_reg,
+                bg_reg,
+                border_reg,
+            });
+        }
         _ => {}
     }
 
@@ -2867,5 +3129,38 @@ mod tests {
         let mut host = MockHost { sun_intensity: 0.0 };
         vm.execute(&prog, EventKind::OnTick, &mut host);
         assert!((host.sun_intensity - 7.5).abs() < 1e-5);
+    }
+
+    #[test]
+    fn compile_and_execute_ui_script() {
+        struct UiMockHost {
+            last_text: String,
+        }
+        impl EngineScriptHost for UiMockHost {
+            fn time_sec(&self) -> f32 { 0.0 }
+            fn delta_time(&self) -> f32 { 1.0 / 60.0 }
+            fn get_last_ui_event(&self) -> (String, bool) {
+                ("BtnStart".into(), true)
+            }
+            fn ui_set_text(&mut self, _name: &str, text: &str) {
+                self.last_text = text.to_string();
+            }
+        }
+
+        let mut g = NodeGraph::new();
+        let on_ui = add_script_node(&mut g, ScriptNodeKind::Event(EventKind::OnUiClick), [0.0, 0.0]);
+        let set_text = add_script_node(&mut g, ScriptNodeKind::UiSetText, [200.0, 0.0]);
+        if let Some(n) = g.node_mut(set_text) {
+            n.inputs[1].default_value = PinDefault::String("BtnStart".into());
+            n.inputs[2].default_value = PinDefault::String("Game Started!".into());
+        }
+        g.connect(on_ui, 0, set_text, 0).unwrap();
+
+        let prog = compile_visual_script(&g).expect("compile ui script");
+        assert!(!prog.on_ui_click.is_empty());
+        let mut vm = ScriptVm::new();
+        let mut host = UiMockHost { last_text: String::new() };
+        vm.execute(&prog, EventKind::OnUiClick, &mut host);
+        assert_eq!(host.last_text, "Game Started!");
     }
 }

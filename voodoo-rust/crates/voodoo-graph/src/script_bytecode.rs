@@ -10,6 +10,7 @@ pub enum EventKind {
     OnRayHit,
     OnHover,
     LoadedInScene,
+    OnUiClick,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -427,6 +428,20 @@ pub enum OpCode {
     Vec3ToString { dst: u16, src: u16 },
     Vec4ToString { dst: u16, src: u16 },
 
+    // App & Game UI Operations
+    GetLastUiEvent { dst_name: u16, dst_checked: u16 },
+    UiSetText { name_reg: u16, text_reg: u16 },
+    UiGetText { dst: u16, name_reg: u16 },
+    UiSetSwitch { name_reg: u16, val_reg: u16 },
+    UiGetSwitch { dst: u16, name_reg: u16 },
+    UiSetVisible { name_reg: u16, val_reg: u16 },
+    UiGetVisible { dst: u16, name_reg: u16 },
+    UiSetPosition { name_reg: u16, x_reg: u16, y_reg: u16, w_reg: u16, h_reg: u16 },
+    UiGetPosition { dst_x: u16, dst_y: u16, dst_w: u16, dst_h: u16, name_reg: u16 },
+    UiSetFont { name_reg: u16, size_reg: u16, color_reg: u16 },
+    UiGetFont { dst_size: u16, dst_color: u16, name_reg: u16 },
+    UiSetColor { name_reg: u16, bg_reg: u16, border_reg: u16 },
+
     Halt,
 }
 
@@ -439,5 +454,6 @@ pub struct CompiledProgram {
     pub on_ray_hit: Vec<OpCode>,
     pub on_hover: Vec<OpCode>,
     pub loaded_in_scene: Vec<OpCode>,
+    pub on_ui_click: Vec<OpCode>,
     pub register_count: usize,
 }

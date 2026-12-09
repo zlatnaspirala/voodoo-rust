@@ -7,6 +7,7 @@ use voodoo_gltf::{
 };
 use voodoo_net::{NetEmitMask, NetTransport, NetworkSession, ReplicationPacket};
 use voodoo_physics::{MotionType, PhysicsWorld};
+use crate::ui::game_ui::{UiCanvas, UiElementKind, UiTextAlign};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PendingSpawnKind {
@@ -58,6 +59,7 @@ fn draw_material_controls(
 
 pub struct HierarchyUiState {
     pub selected_entity: Option<EntityId>,
+    pub selected_ui_element: Option<u32>,
     pub signal_url: String,
     pub room_name: String,
     pub use_matchmaking: bool,
@@ -82,6 +84,7 @@ impl Default for HierarchyUiState {
     fn default() -> Self {
         Self {
             selected_entity: None,
+            selected_ui_element: None,
             signal_url: "ws://127.0.0.1:9090/ws".into(),
             room_name: "arena-01".into(),
             use_matchmaking: false,
@@ -113,13 +116,14 @@ impl HierarchyUiState {
         net: &mut NetworkSession,
         renderer: &mut VoodooRenderer,
         rhi: &mut dyn RhiDevice,
+        ui_canvas: &mut UiCanvas,
         sub_scripts: &std::collections::HashMap<EntityId, crate::project::SubScriptData>,
         hidden_entities: &std::collections::HashSet<EntityId>,
         imported_animations: &[(voodoo_gltf::AnimationClip, Vec<EntityId>)],
         signaling_status: &str,
         signaling_log: &[String],
     ) {
-        ui.heading("Scene Hierarchy (Flat SoA)");
+        ui.heading("Scene Hierarchy (3D Objects)");
         ui.label(format!(
             "Entities: {} | Meshes: {} | Splats: {}",
             scene.entities.len(),
@@ -128,7 +132,7 @@ impl HierarchyUiState {
         ));
         ui.separator();
 
-        egui::ScrollArea::vertical().max_height(180.0).show(ui, |ui| {
+        egui::ScrollArea::vertical().max_height(160.0).show(ui, |ui| {
             let ids: Vec<(EntityId, String, bool, Option<EntityId>)> = scene
                 .entities
                 .iter()
@@ -166,9 +170,346 @@ impl HierarchyUiState {
                 );
                 if row.clicked() {
                     self.selected_entity = Some(id);
+                    self.selected_ui_element = None;
                 }
             }
         });
+
+        ui.separator();
+        ui.horizontal(|ui| {
+            ui.heading("App & Game UI");
+            ui.checkbox(&mut ui_canvas.enabled, "Active HUD");
+        });
+
+        // Quick add toolbar
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Add UI:");
+            if ui.small_button("➕ Panel").on_hover_text("Add Container Panel").clicked() {
+                let id = ui_canvas.add_panel("Panel", 20.0, 20.0, 260.0, 180.0);
+                self.selected_ui_element = Some(id);
+                self.selected_entity = None;
+                self.scene_modified = true;
+            }
+            if ui.small_button("🔘 Button").on_hover_text("Add Interactive Button").clicked() {
+                let parent = self.selected_ui_element.filter(|&id| ui_canvas.find_by_id(id).map_or(false, |e| e.kind == UiElementKind::Panel));
+                let id = ui_canvas.add_button("Button", parent, 20.0, 20.0, 140.0, 40.0, "Click Me");
+                self.selected_ui_element = Some(id);
+                self.selected_entity = None;
+                self.scene_modified = true;
+            }
+            if ui.small_button("🔲 Switch").on_hover_text("Add Toggle Switch").clicked() {
+                let parent = self.selected_ui_element.filter(|&id| ui_canvas.find_by_id(id).map_or(false, |e| e.kind == UiElementKind::Panel));
+                let id = ui_canvas.add_switch("Switch", parent, 20.0, 20.0, 150.0, 32.0, "Toggle Option", true);
+                self.selected_ui_element = Some(id);
+                self.selected_entity = None;
+                self.scene_modified = true;
+            }
+            if ui.small_button("🔤 Label").on_hover_text("Add Text Label").clicked() {
+                let parent = self.selected_ui_element.filter(|&id| ui_canvas.find_by_id(id).map_or(false, |e| e.kind == UiElementKind::Panel));
+                let id = ui_canvas.add_label("Label", parent, 20.0, 20.0, 160.0, 28.0, "Status Text", 16.0);
+                self.selected_ui_element = Some(id);
+                self.selected_entity = None;
+                self.scene_modified = true;
+            }
+            if ui.small_button("🎚️ Slider").on_hover_text("Add Value Slider").clicked() {
+                let parent = self.selected_ui_element.filter(|&id| ui_canvas.find_by_id(id).map_or(false, |e| e.kind == UiElementKind::Panel));
+                let id = ui_canvas.add_slider("Slider", parent, 20.0, 20.0, 180.0, 36.0, 0.5, 0.0, 1.0);
+                self.selected_ui_element = Some(id);
+                self.selected_entity = None;
+                self.scene_modified = true;
+            }
+        });
+
+        // Dedicated UI Canvas Tree Container
+        egui::ScrollArea::vertical().max_height(140.0).show(ui, |ui| {
+            let canvas_selected = self.selected_ui_element == Some(0);
+            let canvas_row = ui.add_sized(
+                [ui.available_width(), 23.0],
+                egui::SelectableLabel::new(
+                    canvas_selected,
+                    format!("🖥️ UI Canvas (Parent Container - {} elements)", ui_canvas.elements.len()),
+                ),
+            );
+            if canvas_row.clicked() {
+                self.selected_ui_element = Some(0);
+                self.selected_entity = None;
+            }
+
+            let panels: Vec<u32> = ui_canvas
+                .elements
+                .iter()
+                .filter(|e| e.kind == UiElementKind::Panel)
+                .map(|e| e.id)
+                .collect();
+
+            for pid in panels {
+                if let Some(panel) = ui_canvas.find_by_id(pid) {
+                    let sel = self.selected_ui_element == Some(pid);
+                    let label = format!("  🖼️ {} [Panel: {}x{}]", panel.name, panel.w as i32, panel.h as i32);
+                    let row = ui.add_sized(
+                        [ui.available_width(), 22.0],
+                        egui::SelectableLabel::new(sel, label),
+                    );
+                    if row.clicked() {
+                        self.selected_ui_element = Some(pid);
+                        self.selected_entity = None;
+                    }
+
+                    let child_ids: Vec<u32> = ui_canvas
+                        .elements
+                        .iter()
+                        .filter(|e| e.parent_id == Some(pid))
+                        .map(|e| e.id)
+                        .collect();
+
+                    for cid in child_ids {
+                        if let Some(child) = ui_canvas.find_by_id(cid) {
+                            let c_sel = self.selected_ui_element == Some(cid);
+                            let c_label = format!("    ↳ {} {} [{}]", child.kind.icon(), child.name, child.kind.label());
+                            let c_row = ui.add_sized(
+                                [ui.available_width(), 21.0],
+                                egui::SelectableLabel::new(c_sel, c_label),
+                            );
+                            if c_row.clicked() {
+                                self.selected_ui_element = Some(cid);
+                                self.selected_entity = None;
+                            }
+                        }
+                    }
+                }
+            }
+
+            let root_elements: Vec<u32> = ui_canvas
+                .elements
+                .iter()
+                .filter(|e| e.parent_id.is_none() && e.kind != UiElementKind::Panel)
+                .map(|e| e.id)
+                .collect();
+
+            for eid in root_elements {
+                if let Some(elem) = ui_canvas.find_by_id(eid) {
+                    let sel = self.selected_ui_element == Some(eid);
+                    let label = format!("  {} {} [{}]", elem.kind.icon(), elem.name, elem.kind.label());
+                    let row = ui.add_sized(
+                        [ui.available_width(), 22.0],
+                        egui::SelectableLabel::new(sel, label),
+                    );
+                    if row.clicked() {
+                        self.selected_ui_element = Some(eid);
+                        self.selected_entity = None;
+                    }
+                }
+            }
+        });
+
+        // UI Canvas or Element Inspector
+        let mut delete_ui_id = None;
+        let mut duplicate_ui_id = None;
+        if self.selected_ui_element == Some(0) {
+            ui.separator();
+            ui.heading("🖥️ UI Canvas Settings");
+            ui.label(format!("Total UI Elements: {}", ui_canvas.elements.len()));
+            ui.checkbox(&mut ui_canvas.enabled, "Enable UI Canvas (HUD)");
+            ui.horizontal(|ui| {
+                if ui.button("Clear All UI").clicked() {
+                    ui_canvas.elements.clear();
+                    self.selected_ui_element = None;
+                    self.scene_modified = true;
+                }
+                if ui.button("Reset Default HUD").clicked() {
+                    *ui_canvas = UiCanvas::default();
+                    self.scene_modified = true;
+                }
+            });
+        } else if let Some(elem_id) = self.selected_ui_element {
+            if let Some(elem) = ui_canvas.find_by_id_mut(elem_id) {
+                ui.separator();
+                ui.horizontal(|ui| {
+                    ui.heading(format!("{} UI Inspector", elem.kind.icon()));
+                    if ui.small_button("📋 Duplicate").clicked() {
+                        duplicate_ui_id = Some(elem_id);
+                    }
+                    if ui.small_button("🗑️ Delete").clicked() {
+                        delete_ui_id = Some(elem_id);
+                    }
+                });
+
+                ui.group(|ui| {
+                    ui.horizontal(|ui| {
+                        ui.label("Name:");
+                        if ui.text_edit_singleline(&mut elem.name).changed() {
+                            self.scene_modified = true;
+                        }
+                        if ui.checkbox(&mut elem.visible, "Visible").changed() {
+                            self.scene_modified = true;
+                        }
+                    });
+
+                    let panel_options: Vec<(Option<u32>, String)> = std::iter::once((None, "None (Canvas Root)".to_string()))
+                        .chain(
+                            ui_canvas
+                                .elements
+                                .iter()
+                                .filter(|e| e.kind == UiElementKind::Panel && e.id != elem_id)
+                                .map(|e| (Some(e.id), format!("Panel: {}", e.name)))
+                        )
+                        .collect();
+
+                    ui.horizontal(|ui| {
+                        ui.label("Parent Container:");
+                        let current_label = panel_options
+                            .iter()
+                            .find(|(pid, _)| *pid == elem.parent_id)
+                            .map(|(_, l)| l.as_str())
+                            .unwrap_or("None");
+
+                        egui::ComboBox::from_id_salt(format!("ui_parent_{}", elem_id))
+                            .selected_text(current_label)
+                            .show_ui(ui, |ui| {
+                                for (pid, label) in panel_options {
+                                    if ui.selectable_label(elem.parent_id == pid, label).clicked() {
+                                        elem.parent_id = pid;
+                                        self.scene_modified = true;
+                                    }
+                                }
+                            });
+                    });
+                });
+
+                ui.group(|ui| {
+                    ui.label(egui::RichText::new("📐 Geometry & Layout").strong());
+                    ui.horizontal(|ui| {
+                        ui.label("Pos:");
+                        if ui.add(egui::DragValue::new(&mut elem.x).speed(1.0).prefix("X: ")).changed() {
+                            self.scene_modified = true;
+                        }
+                        if ui.add(egui::DragValue::new(&mut elem.y).speed(1.0).prefix("Y: ")).changed() {
+                            self.scene_modified = true;
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label("Size:");
+                        if ui.add(egui::DragValue::new(&mut elem.w).range(10.0..=2000.0).speed(1.0).prefix("W: ")).changed() {
+                            self.scene_modified = true;
+                        }
+                        if ui.add(egui::DragValue::new(&mut elem.h).range(8.0..=2000.0).speed(1.0).prefix("H: ")).changed() {
+                            self.scene_modified = true;
+                        }
+                    });
+                });
+
+                ui.group(|ui| {
+                    ui.label(egui::RichText::new("🔤 Typography & Content").strong());
+                    ui.horizontal(|ui| {
+                        ui.label("Text:");
+                        if ui.text_edit_singleline(&mut elem.text).changed() {
+                            self.scene_modified = true;
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label("Font Size:");
+                        if ui.add(egui::DragValue::new(&mut elem.font_size).range(8.0..=72.0).speed(0.5)).changed() {
+                            self.scene_modified = true;
+                        }
+                        ui.label("Color:");
+                        let mut c = [elem.text_color[0], elem.text_color[1], elem.text_color[2]];
+                        if ui.color_edit_button_rgb(&mut c).changed() {
+                            elem.text_color[0] = c[0];
+                            elem.text_color[1] = c[1];
+                            elem.text_color[2] = c[2];
+                            self.scene_modified = true;
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label("Align:");
+                        if ui.selectable_label(elem.align == UiTextAlign::Left, "Left").clicked() {
+                            elem.align = UiTextAlign::Left;
+                            self.scene_modified = true;
+                        }
+                        if ui.selectable_label(elem.align == UiTextAlign::Center, "Center").clicked() {
+                            elem.align = UiTextAlign::Center;
+                            self.scene_modified = true;
+                        }
+                        if ui.selectable_label(elem.align == UiTextAlign::Right, "Right").clicked() {
+                            elem.align = UiTextAlign::Right;
+                            self.scene_modified = true;
+                        }
+                    });
+                });
+
+                ui.group(|ui| {
+                    ui.label(egui::RichText::new("🎨 Style & Appearance").strong());
+                    ui.horizontal(|ui| {
+                        ui.label("Background:");
+                        let mut bg = [elem.bg_color[0], elem.bg_color[1], elem.bg_color[2]];
+                        if ui.color_edit_button_rgb(&mut bg).changed() {
+                            elem.bg_color[0] = bg[0];
+                            elem.bg_color[1] = bg[1];
+                            elem.bg_color[2] = bg[2];
+                            self.scene_modified = true;
+                        }
+                        ui.label("Border:");
+                        let mut bd = [elem.border_color[0], elem.border_color[1], elem.border_color[2]];
+                        if ui.color_edit_button_rgb(&mut bd).changed() {
+                            elem.border_color[0] = bd[0];
+                            elem.border_color[1] = bd[1];
+                            elem.border_color[2] = bd[2];
+                            self.scene_modified = true;
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label("Border Width:");
+                        if ui.add(egui::DragValue::new(&mut elem.border_width).range(0.0..=12.0).speed(0.2)).changed() {
+                            self.scene_modified = true;
+                        }
+                        ui.label("Radius:");
+                        if ui.add(egui::DragValue::new(&mut elem.corner_radius).range(0.0..=50.0).speed(0.5)).changed() {
+                            self.scene_modified = true;
+                        }
+                    });
+                });
+
+                match elem.kind {
+                    UiElementKind::Switch => {
+                        ui.group(|ui| {
+                            ui.label(egui::RichText::new("⚡ Switch State").strong());
+                            if ui.checkbox(&mut elem.is_on, "Is On / Checked").changed() {
+                                self.scene_modified = true;
+                            }
+                        });
+                    }
+                    UiElementKind::Slider => {
+                        ui.group(|ui| {
+                            ui.label(egui::RichText::new("🎚️ Slider Range & Value").strong());
+                            if ui.add(egui::Slider::new(&mut elem.value, elem.min_val..=elem.max_val).text("Value")).changed() {
+                                self.scene_modified = true;
+                            }
+                            ui.horizontal(|ui| {
+                                if ui.add(egui::DragValue::new(&mut elem.min_val).speed(0.1).prefix("Min: ")).changed() {
+                                    self.scene_modified = true;
+                                }
+                                if ui.add(egui::DragValue::new(&mut elem.max_val).speed(0.1).prefix("Max: ")).changed() {
+                                    self.scene_modified = true;
+                                }
+                            });
+                        });
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        if let Some(id) = duplicate_ui_id {
+            if let Some(new_id) = ui_canvas.duplicate(id) {
+                self.selected_ui_element = Some(new_id);
+                self.scene_modified = true;
+            }
+        }
+        if let Some(id) = delete_ui_id {
+            ui_canvas.remove(id);
+            self.selected_ui_element = None;
+            self.scene_modified = true;
+        }
 
         ui.separator();
         let mut delete_selected = false;

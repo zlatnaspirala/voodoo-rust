@@ -267,6 +267,32 @@ pub trait EngineScriptHost {
     ) {
     }
 
+    // App & Game UI Operations
+    fn get_last_ui_event(&self) -> (String, bool) {
+        (String::new(), false)
+    }
+    fn ui_get_text(&self, _name: &str) -> String {
+        String::new()
+    }
+    fn ui_set_text(&mut self, _name: &str, _text: &str) {}
+    fn ui_get_switch(&self, _name: &str) -> bool {
+        false
+    }
+    fn ui_set_switch(&mut self, _name: &str, _val: bool) {}
+    fn ui_get_visible(&self, _name: &str) -> bool {
+        true
+    }
+    fn ui_set_visible(&mut self, _name: &str, _visible: bool) {}
+    fn ui_get_position(&self, _name: &str) -> (f32, f32, f32, f32) {
+        (0.0, 0.0, 100.0, 40.0)
+    }
+    fn ui_set_position(&mut self, _name: &str, _x: f32, _y: f32, _w: f32, _h: f32) {}
+    fn ui_get_font(&self, _name: &str) -> (f32, Vec3) {
+        (14.0, Vec3::ONE)
+    }
+    fn ui_set_font(&mut self, _name: &str, _font_size: f32, _color: Vec3) {}
+    fn ui_set_color(&mut self, _name: &str, _bg_color: Vec3, _border_color: Vec3) {}
+
     fn log_message(&mut self, _label: &str, _val: &str) {}
 }
 
@@ -301,6 +327,7 @@ impl ScriptVm {
             EventKind::OnRayHit => &program.on_ray_hit,
             EventKind::OnHover => &program.on_hover,
             EventKind::LoadedInScene => &program.loaded_in_scene,
+            EventKind::OnUiClick => &program.on_ui_click,
         };
         if ops.is_empty() {
             return;
@@ -1185,6 +1212,72 @@ impl ScriptVm {
                     let label = self.registers[*msg_reg as usize].as_str();
                     let val = self.registers[*val_reg as usize].as_str();
                     host.log_message(&label, &val);
+                }
+                OpCode::GetLastUiEvent { dst_name, dst_checked } => {
+                    let (name, checked) = host.get_last_ui_event();
+                    self.registers[*dst_name as usize] = Value::Str(name);
+                    self.registers[*dst_checked as usize] = Value::Bool(checked);
+                }
+                OpCode::UiSetText { name_reg, text_reg } => {
+                    let name = self.registers[*name_reg as usize].as_str();
+                    let text = self.registers[*text_reg as usize].as_str();
+                    host.ui_set_text(&name, &text);
+                }
+                OpCode::UiGetText { dst, name_reg } => {
+                    let name = self.registers[*name_reg as usize].as_str();
+                    self.registers[*dst as usize] = Value::Str(host.ui_get_text(&name));
+                }
+                OpCode::UiSetSwitch { name_reg, val_reg } => {
+                    let name = self.registers[*name_reg as usize].as_str();
+                    let val = self.registers[*val_reg as usize].as_bool();
+                    host.ui_set_switch(&name, val);
+                }
+                OpCode::UiGetSwitch { dst, name_reg } => {
+                    let name = self.registers[*name_reg as usize].as_str();
+                    self.registers[*dst as usize] = Value::Bool(host.ui_get_switch(&name));
+                }
+                OpCode::UiSetVisible { name_reg, val_reg } => {
+                    let name = self.registers[*name_reg as usize].as_str();
+                    let val = self.registers[*val_reg as usize].as_bool();
+                    host.ui_set_visible(&name, val);
+                }
+                OpCode::UiGetVisible { dst, name_reg } => {
+                    let name = self.registers[*name_reg as usize].as_str();
+                    self.registers[*dst as usize] = Value::Bool(host.ui_get_visible(&name));
+                }
+                OpCode::UiSetPosition { name_reg, x_reg, y_reg, w_reg, h_reg } => {
+                    let name = self.registers[*name_reg as usize].as_str();
+                    let x = self.registers[*x_reg as usize].as_f32();
+                    let y = self.registers[*y_reg as usize].as_f32();
+                    let w = self.registers[*w_reg as usize].as_f32();
+                    let h = self.registers[*h_reg as usize].as_f32();
+                    host.ui_set_position(&name, x, y, w, h);
+                }
+                OpCode::UiGetPosition { dst_x, dst_y, dst_w, dst_h, name_reg } => {
+                    let name = self.registers[*name_reg as usize].as_str();
+                    let (x, y, w, h) = host.ui_get_position(&name);
+                    self.registers[*dst_x as usize] = Value::Float(x);
+                    self.registers[*dst_y as usize] = Value::Float(y);
+                    self.registers[*dst_w as usize] = Value::Float(w);
+                    self.registers[*dst_h as usize] = Value::Float(h);
+                }
+                OpCode::UiSetFont { name_reg, size_reg, color_reg } => {
+                    let name = self.registers[*name_reg as usize].as_str();
+                    let size = self.registers[*size_reg as usize].as_f32();
+                    let color = self.registers[*color_reg as usize].as_vec3();
+                    host.ui_set_font(&name, size, color);
+                }
+                OpCode::UiGetFont { dst_size, dst_color, name_reg } => {
+                    let name = self.registers[*name_reg as usize].as_str();
+                    let (size, color) = host.ui_get_font(&name);
+                    self.registers[*dst_size as usize] = Value::Float(size);
+                    self.registers[*dst_color as usize] = Value::Vec3(color);
+                }
+                OpCode::UiSetColor { name_reg, bg_reg, border_reg } => {
+                    let name = self.registers[*name_reg as usize].as_str();
+                    let bg = self.registers[*bg_reg as usize].as_vec3();
+                    let border = self.registers[*border_reg as usize].as_vec3();
+                    host.ui_set_color(&name, bg, border);
                 }
                 OpCode::Halt => break,
             }

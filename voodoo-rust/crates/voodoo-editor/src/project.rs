@@ -126,6 +126,8 @@ pub struct SavedProjectFile {
     pub probes: Vec<ReflectionProbeData>,
     pub shader_graph: NodeGraph<ShaderNodeKind>,
     pub script_graph: NodeGraph<ScriptNodeKind>,
+    #[serde(default)]
+    pub ui_canvas: Option<crate::ui::game_ui::UiCanvas>,
 }
 
 #[derive(Debug, Clone)]
