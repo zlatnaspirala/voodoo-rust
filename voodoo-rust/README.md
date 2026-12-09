@@ -30,17 +30,17 @@ Voodoo Rust is an actively evolving project. Platform support, rendering feature
 
 | Crate | Responsibility |
 | --- | --- |
-| `voodoo-core` | Generational IDs, flat SoA `TransformPool`, bounding volumes, frustums, `KinematicCustomSystem` (`kinematicCustomSystem` cheap AABB solver), `Scene` |
+| `voodoo-core` | Generational IDs (`EntityId`, `SplatId`), flat SoA `TransformPool`, `GaussianSplat` / `SplatInstanceData`, bounding volumes, frustums, `KinematicCustomSystem` (`kinematicCustomSystem` cheap AABB solver), `Scene` |
 | `voodoo-rhi` | Backend-agnostic GPU handles, `DeviceCaps` (subgroups / MDI), command & pass traits |
 | `voodoo-rhi-wgpu` | Native Vulkan / DX12 / Metal implementation via `wgpu` |
-| `voodoo-rhi-emdawn` | Emscripten `webgpu.h` C-ABI FFI backend (`--use-port=emdawnwebgpu`) |
-| `voodoo-gltf` | `.glb`/`.gltf` + animations importer, procedural mesh factory (`TorusKnot`, `Icosphere`, `Capsule`, `Terrain`), `morphTo`, `LOD0..3` & `Meshlet64` |
-| `voodoo-render` | RenderGraph DAG, SDSM/CSM+PCSS+Contact Shadows, Hi-Z SSR, Clustered Forward+, Planar Water, GPU Vertex Anim Sets (`Wave`/`Tornado`/`Pulse`/`Flag`/`Morph`) |
+| `voodoo-rhi-emdawn` | Emscripten `webgpu.h` C-ABI FFI backend (`--use-port=emdawnwebgpu` + WebGL2/GLES3 fallback) |
+| `voodoo-gltf` | `.glb`/`.gltf` + BVH/GLTF animations, `.obj`, `.ply` (**ASCII / Binary LE & BE** meshes, point clouds & **INRIA 3D Gaussian Splats**), `blocking-volumes-v1` terrain JSON, procedural mesh factory, `morphTo`, `LOD0..3` & `Meshlet64` |
+| `voodoo-render` | RenderGraph DAG, SDSM/CSM+PCSS+Contact Shadows, Hi-Z SSR, Clustered Forward+, Planar Water, GPU Vertex Anim Sets (`Wave`/`Tornado`/`Pulse`/`Flag`/`Morph`), **3D Gaussian Splat renderer** (`SplatPool` zero-alloc radix sort + `SplatPass` / Tier-3 WebGL2 `CompatSplatPass`) |
 | `voodoo-physics` | Jolt Physics C++ `extern "C"` bridge (`build.rs` + deterministic Rust fallback) |
-| `voodoo-graph` | Shader Node Graph (`naga` WGSL) + Visual Script VM with editable per-pin default values & branching |
+| `voodoo-graph` | Shader Node Graph (`naga` WGSL) + Visual Script VM (editable per-pin defaults, asset dropdown pickers, branching, 3DGS splat nodes, per-entity Sub-Scripts) |
 | `voodoo-net` | Shared multiplayer protocol & WebRTC DataChannel transport |
 | `voodoo-signaling` | Standalone `axum` WebSocket WebRTC signaling server |
-| `voodoo-editor` | Pure-Rust `egui` canvas viewport, interactive node graph with inline pin default editors, and render debugger |
+| `voodoo-editor` | Pure-Rust `egui` canvas viewport, folder-filtered Assets Panel with extension icons, Standalone Sub-Scene & Script Studio, Visual Script/Shader Graph canvas, and Render Debugger |
 
 ---
 
@@ -57,6 +57,28 @@ cargo run -p voodoo-editor --example 06_visual_script_multiplayer
 cargo run -p voodoo-editor --example 10_kinematic_custom_aabb
 ```
 See [`examples/README.md`](examples/README.md) for descriptions and Emscripten build commands.
+
+---
+
+## Stanford PLY & 3D Gaussian Splats (`3DGS`)
+
+`voodoo-gltf`, `voodoo-render`, `voodoo-graph`, and `voodoo-editor` provide full end-to-end support for `.ply` files:
+
+- **Decoder (`voodoo_gltf::ply`):** Parses **ASCII**, **binary little-endian**, and **binary big-endian** `.ply` headers & payloads, supporting polygon fan triangulation, custom extra vertex attributes, point clouds, and **INRIA 3D Gaussian Splats (`f_dc_0..2`, `opacity`, `scale_0..2`, `rot_0..3`)** alongside real-time header metadata inspection (`inspect_ply_summary`).
+- **Dual-Tier Splat Renderer (`voodoo_render::splat_pool` & `passes::splats`):** Uses zero-allocation frame scratch buffers and a 2-pass 11+11-bit LSB CPU radix sort (`22`-bit depth key) for back-to-front alpha compositing:
+  - **Tier 1 & Tier 2 (GPU-Driven):** `SplatPass` (`gaussian_splat.wgsl`) projects 3D covariance matrices via EWA splatting directly from GPU storage buffers (`6` vertices × `visible_count` instances) before `PostFxBloomAgX`.
+  - **Tier 3 Compat (WebGL2 / GLES3):** `CompatSplatPass` (`compat_splat.wgsl`) expands quads with inline AgX tonemapping (capped safely at `COMPAT_MAX_SPLATS = 65_536`) without requiring vertex-stage storage buffers.
+- **Visual Script & Editor Workflow:**
+  - Spawn or inspect `.ply` meshes, point clouds, and `3DGS` captures directly from the **Assets Panel** (`assets/README.md`).
+  - Use **`Add PLY / Splat (assets/)`**, **`Const PLY Asset`**, or **`Set Splat Scale`** nodes in the Visual Script VM (or pass `.ply` paths directly into **`Add GLB`** / **`Add Mesh`**).
+  - Click splat clouds in the 3D viewport to select them, adjust **`Splat Scale`** and **`Opacity`** live in the Hierarchy Inspector, and monitor active splat draws in the **Render Debugger**.
+
+---
+
+## Editor Tooling Highlights
+
+- **Assets Panel & Node Picker:** Filter assets by folder and extension (`.png`, `.glb`, `.obj`, `.ply`, `.bvh`, `.json`) with distinct file icons, live metadata previews, and context-filtered asset dropdowns right inside Visual Script string pins.
+- **Standalone Sub-Scene & Script Studio:** Edit per-entity child hierarchies, toggle per-object physics collision shapes (**Cube/Box**, **Cylinder**, **Sphere**), and author isolated **Sub-Scripts** (defaulting to `Loaded In Scene`, with `On Tick`, `On Collision`, and the full Visual Script node catalog).
 
 ---
 
