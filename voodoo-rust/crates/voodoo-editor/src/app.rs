@@ -3337,18 +3337,67 @@ impl VoodooEditorApp {
                             if !self.hierarchy.terrain_status.is_empty(){ui.small(&self.hierarchy.terrain_status);}
                         });
                         ui.menu_button("Physics", |ui| {
-                            if ui.button("Add Cube Collider (no render)").clicked() {
-                                let index=self.scene.entities.len();
-                                let transform=Transform::from_position(Vec3::new(0.0,1.5,0.0));
-                                let eid=self.scene.spawn_entity(format!("PhysicsCollider_{index}"),transform,None);
-                                let desc=BodyDesc{shape:BodyShape::Box{half_extents:Vec3::splat(0.75)},
-                                    motion:MotionType::Static,mass:1.0,restitution:0.1};
-                                self.physics.add_body(eid,transform,desc.clone());
-                                self.entity_physics_desc.insert(eid,desc);
-                                self.hierarchy.selected_entity=Some(eid);
-                                self.project.dirty=true;self.has_uncommitted_edit=true;ui.close_menu();
-                            }
-                            ui.add_enabled(false,egui::Button::new("Field Force Area · pending physics field support"));
+                            ui.label("Jolt collider presets");
+                            let mut add_collider = |ui: &mut egui::Ui, name: &str, shape: BodyShape| {
+                                if ui.button(name).clicked() {
+                                    let index = self.scene.entities.len();
+                                    let transform = Transform::from_position(Vec3::new(0.0, 1.5, 0.0));
+                                    let eid = self.scene.spawn_entity(
+                                        format!("Physics_{name}_{index}"), transform, None,
+                                    );
+                                    let desc = BodyDesc {
+                                        shape,
+                                        motion: MotionType::Static,
+                                        mass: 1.0,
+                                        restitution: 0.15,
+                                    };
+                                    self.physics.add_body(eid, transform, desc.clone());
+                                    self.entity_physics_desc.insert(eid, desc);
+                                    self.hierarchy.selected_entity = Some(eid);
+                                    self.project.dirty = true;
+                                    self.has_uncommitted_edit = true;
+                                    ui.close_menu();
+                                }
+                            };
+                            add_collider(ui, "Box", BodyShape::Box {
+                                half_extents: Vec3::splat(0.75),
+                            });
+                            add_collider(ui, "Sphere", BodyShape::Sphere { radius: 0.75 });
+                            add_collider(ui, "Pyramid (convex)", BodyShape::ConvexHull {
+                                points: vec![
+                                    [-0.75, -0.5, -0.75], [0.75, -0.5, -0.75],
+                                    [0.75, -0.5, 0.75], [-0.75, -0.5, 0.75],
+                                    [0.0, 0.85, 0.0],
+                                ],
+                                max_convex_radius: 0.04,
+                            });
+                            add_collider(ui, "Wedge (convex)", BodyShape::ConvexHull {
+                                points: vec![
+                                    [-1.0, -0.5, -0.8], [1.0, -0.5, -0.8],
+                                    [1.0, -0.5, 0.8], [-1.0, -0.5, 0.8],
+                                    [-1.0, 0.5, -0.8], [1.0, 0.5, -0.8],
+                                ],
+                                max_convex_radius: 0.04,
+                            });
+                            add_collider(ui, "Race Jumper Ramp (mesh)", BodyShape::TriangleMesh {
+                                vertices: vec![
+                                    [-2.5, -0.5, -1.5], [2.5, -0.5, -1.5],
+                                    [2.5, -0.5, 1.5], [-2.5, -0.5, 1.5],
+                                    [-2.5, 0.9, 1.5], [2.5, 0.9, 1.5],
+                                ],
+                                indices: vec![
+                                    0, 2, 1, 0, 3, 2,
+                                    0, 1, 5, 0, 5, 4,
+                                    0, 4, 3, 1, 2, 5,
+                                    3, 4, 5, 3, 5, 2,
+                                ],
+                            });
+                            ui.separator();
+                            ui.label("Softbody / cloth");
+                            ui.weak("XPBD cloth and softbody simulation are available through SoftBodyMesh examples; editor authoring controls are still being integrated.");
+                            ui.separator();
+                            ui.label("Force fields");
+                            ui.add_enabled(false, egui::Button::new("Force Field Area · not yet wired to Jolt"));
                         });
                     });
 
