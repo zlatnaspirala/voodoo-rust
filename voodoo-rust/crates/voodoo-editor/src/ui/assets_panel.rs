@@ -70,6 +70,7 @@ pub fn kind_color(kind: AssetKind) -> Color32 {
         AssetKind::ModelPly => Color32::from_rgb(192, 132, 252),  // Purple
         AssetKind::TerrainJson => Color32::from_rgb(45, 212, 191), // Mint Teal
         AssetKind::Texture => Color32::from_rgb(244, 63, 94),     // Rose Pink
+        AssetKind::Material => Color32::from_rgb(250, 204, 21),
         AssetKind::AnimBvh => Color32::from_rgb(34, 197, 94),     // Emerald Green
         AssetKind::Font => Color32::from_rgb(129, 140, 248),      // Indigo
         AssetKind::Other => Color32::from_rgb(148, 163, 184),     // Slate Gray
@@ -125,6 +126,11 @@ pub fn paint_asset_icon(painter: &egui::Painter, rect: Rect, kind: AssetKind, _e
             painter.line_segment([center, bottom], edge_stroke);
             painter.line_segment([left_bot, bottom], edge_stroke);
             painter.line_segment([right_bot, bottom], edge_stroke);
+        }
+        AssetKind::Material => {
+            let center = rect.center();
+            painter.circle_filled(center, 5.5 * scale, Color32::from_rgb(250, 204, 21));
+            painter.circle_stroke(center, 7.0 * scale, Stroke::new(1.0 * scale, Color32::WHITE));
         }
         AssetKind::ModelObj => {
             // 3D Faceted Diamond / Polyhedron
@@ -305,6 +311,27 @@ impl AssetsPanelState {
         ui.horizontal(|ui| {
             ui.heading("Assets Browser");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.small_button("Import PBR folder").on_hover_text("Detect maps in the current subfolder and save reusable .material assets").clicked() {
+                    let folder = self.subfolder_filter.trim().trim_matches('/').to_string();
+                    let documents = crate::assets::detect_pbr_texture_sets(&assets.entries, &folder);
+                    if let Some(root) = assets.root_dir.as_ref() {
+                        let dir = root.join("materials");
+                        let result = std::fs::create_dir_all(&dir).and_then(|_| {
+                            for doc in &documents {
+                                let safe_name: String = doc.name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
+                                let path = dir.join(format!("{safe_name}.material"));
+                                let bytes = serde_json::to_vec_pretty(doc).map_err(std::io::Error::other)?;
+                                std::fs::write(path, bytes)?;
+                            }
+                            Ok(())
+                        });
+                        if let Err(error) = result {
+                            log::warn!("PBR texture folder import failed: {error}");
+                        } else {
+                            assets.rescan();
+                        }
+                    }
+                }
                 if ui.small_button("Rescan").clicked() {
                     assets.rescan();
                     self.cached = None;
@@ -943,6 +970,11 @@ fn build_preview(assets: &AssetRegistry, rel_path: &str) -> CachedAssetPreview {
                 error: None,
             }
         }
+        AssetKind::Material => CachedAssetPreview {
+            rel_path: rel_path.to_string(), kind: entry_kind, byte_len,
+            summary_lines: vec!["Reusable PBR material texture set".into(), "glTF metallic-roughness channel convention".into()],
+            materials: Vec::new(), error: None,
+        },
         AssetKind::AnimBvh => {
             let mut summary_lines = vec!["Motion Capture Skeletal Animation (BVH)".to_string()];
             if let Ok(txt) = std::str::from_utf8(&bytes) {

@@ -52,6 +52,43 @@ pub struct PbrMaterialAsset {
     pub transmission: f32,
 }
 
+/// Texture references and sampling conventions shared by editor-authored and glTF materials.
+/// Paths are relative to the project's assets directory. Packed ORM follows glTF channel order:
+/// R = occlusion, G = roughness, B = metallic.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, Default)]
+pub struct PbrMaterialTextureSet {
+    #[serde(default)] pub base_color: Option<String>,
+    #[serde(default)] pub normal: Option<String>,
+    #[serde(default)] pub roughness: Option<String>,
+    #[serde(default)] pub metallic: Option<String>,
+    #[serde(default)] pub ao: Option<String>,
+    #[serde(default)] pub orm: Option<String>,
+    #[serde(default)] pub displacement: Option<String>,
+    #[serde(default)] pub normal_map_type: NormalMapType,
+    #[serde(default)] pub uv_scale: [f32; 2],
+    #[serde(default)] pub uv_offset: [f32; 2],
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, Default)]
+pub enum NormalMapType { DirectX, #[default] OpenGL }
+
+impl PbrMaterialTextureSet {
+    /// Resolve an individually configured map, falling back to packed ORM when applicable.
+    pub fn map_path(&self, channel: PbrMapChannel) -> Option<&str> {
+        match channel {
+            PbrMapChannel::Roughness => self.orm.as_deref().or(self.roughness.as_deref()),
+            PbrMapChannel::Metallic => self.orm.as_deref().or(self.metallic.as_deref()),
+            PbrMapChannel::Ao => self.orm.as_deref().or(self.ao.as_deref()),
+            PbrMapChannel::BaseColor => self.base_color.as_deref(),
+            PbrMapChannel::Normal => self.normal.as_deref(),
+            PbrMapChannel::Displacement => self.displacement.as_deref(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PbrMapChannel { BaseColor, Normal, Roughness, Metallic, Ao, Displacement }
+
 impl Default for PbrMaterialAsset {
     fn default() -> Self {
         Self {

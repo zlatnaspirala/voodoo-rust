@@ -8,6 +8,7 @@ pub enum AssetKind {
     ModelPly,
     TerrainJson,
     Texture,
+    Material,
     AnimBvh,
     Font,
     Other,
@@ -21,6 +22,7 @@ impl AssetKind {
             Self::ModelPly => "PLY",
             Self::TerrainJson => "JSON",
             Self::Texture => "TEX",
+            Self::Material => "MAT",
             Self::AnimBvh => "BVH",
             Self::Font => "FONT",
             Self::Other => "FILE",
@@ -33,6 +35,51 @@ pub struct AssetEntry {
     pub rel_path: String,
     pub kind: AssetKind,
     pub byte_len: usize,
+}
+
+/// Editor sidecar format. Runtime factors remain `voodoo_gltf::PbrMaterialAsset`; this file
+/// supplies texture references until the renderer's material texture bindings are available.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct PbrMaterialDocument {
+    pub type_name: String,
+    pub name: String,
+    #[serde(default)] pub textures: voodoo_gltf::PbrMaterialTextureSet,
+    #[serde(default = "default_factor")] pub metallic_factor: f32,
+    #[serde(default = "default_factor")] pub roughness_factor: f32,
+    #[serde(default = "default_color")] pub base_color_factor: [f32; 4],
+}
+
+fn default_factor() -> f32 { 1.0 }
+fn default_color() -> [f32; 4] { [1.0; 4] }
+
+/// Infer common PBR filename suffixes from assets in one folder, grouping by shared stem.
+pub fn detect_pbr_texture_sets(entries: &[AssetEntry], folder: &str) -> Vec<PbrMaterialDocument> {
+    let mut groups: BTreeMap<String, PbrMaterialDocument> = BTreeMap::new();
+    for entry in entries.iter().filter(|e| e.kind == AssetKind::Texture && e.folder() == folder) {
+        let stem = Path::new(entry.file_name()).file_stem().and_then(|s| s.to_str()).unwrap_or("");
+        let lower = stem.to_ascii_lowercase();
+        let Some((base, role)) = [
+            ("_basecolor", "base"), ("_base_color", "base"), ("_albedo", "base"), ("_diffuse", "base"),
+            ("_normaldx", "normal_dx"), ("_normal_gl", "normal_gl"), ("_normal", "normal"), ("_nrm", "normal"),
+            ("_metallicroughness", "orm"), ("_metallic_roughness", "orm"), ("_orm", "orm"),
+            ("_roughness", "rough"), ("_rough", "rough"), ("_metallic", "metal"), ("_metalness", "metal"),
+            ("_ao", "ao"), ("_occlusion", "ao"), ("_height", "height"), ("_displacement", "height"),
+        ].iter().find_map(|(suffix, role)| lower.strip_suffix(suffix).map(|base| (base.to_string(), *role))) else { continue };
+        let doc = groups.entry(base.clone()).or_insert_with(|| PbrMaterialDocument {
+            type_name: "PBR".into(), name: base, textures: Default::default(), metallic_factor: 1.0,
+            roughness_factor: 1.0, base_color_factor: [1.0; 4],
+        });
+        let path = entry.rel_path.clone();
+        match role {
+            "base" => doc.textures.base_color = Some(path),
+            "normal" | "normal_gl" => { doc.textures.normal = Some(path); doc.textures.normal_map_type = voodoo_gltf::NormalMapType::OpenGL; },
+            "normal_dx" => { doc.textures.normal = Some(path); doc.textures.normal_map_type = voodoo_gltf::NormalMapType::DirectX; },
+            "orm" => doc.textures.orm = Some(path), "rough" => doc.textures.roughness = Some(path),
+            "metal" => doc.textures.metallic = Some(path), "ao" => doc.textures.ao = Some(path),
+            "height" => doc.textures.displacement = Some(path), _ => {}
+        }
+    }
+    groups.into_values().collect()
 }
 
 impl AssetEntry {
@@ -190,6 +237,7 @@ fn classify_extension(path: &Path) -> AssetKind {
         Some("obj") => AssetKind::ModelObj,
         Some("ply") => AssetKind::ModelPly,
         Some("json") => AssetKind::TerrainJson,
+        Some("material") => AssetKind::Material,
         Some("png") | Some("jpg") | Some("jpeg") | Some("webp") | Some("tga") | Some("bmp") => {
             AssetKind::Texture
         }

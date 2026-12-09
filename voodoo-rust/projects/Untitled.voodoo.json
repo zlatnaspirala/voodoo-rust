@@ -8,9 +8,9 @@
     "interpolation": "CatmullRom",
     "loop_mode": "Once"
   },
-  "camera_yaw": 0.45,
-  "camera_pitch": -0.28,
-  "camera_dist": 13.5,
+  "camera_yaw": 2.4850023,
+  "camera_pitch": -0.64000034,
+  "camera_dist": 13.500003,
   "camera_target": [
     0.0,
     1.5,
@@ -22,9 +22,13 @@
     "enable_ssr": true,
     "enable_contact_shadows": true,
     "enable_planar_water": true,
+    "enable_postfx": true,
     "enable_bloom": true,
+    "enable_fxaa": true,
+    "enable_motion_blur": true,
     "pcss_softness": 1.5,
     "bloom_strength": 0.45,
+    "motion_blur_strength": 0.5,
     "exposure": 1.15,
     "cull_meshlet64": false
   },
@@ -451,6 +455,54 @@
       "sub_script": null
     },
     {
+      "name": "PlanarWater",
+      "active": true,
+      "transform": {
+        "translation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "primitive": "PlanarWater",
+      "water": {
+        "height": 0.0,
+        "size": 120.0,
+        "wave_scale": 0.28,
+        "wave_speed": 1.25,
+        "distortion": 0.045,
+        "shallow_color": [
+          0.07,
+          0.34,
+          0.38
+        ],
+        "deep_color": [
+          0.01,
+          0.08,
+          0.14
+        ],
+        "enabled": true
+      },
+      "light": null,
+      "material": null,
+      "physics": null,
+      "vertex_anim": null,
+      "sprite": null,
+      "parent_name": null,
+      "sub_script": null
+    },
+    {
       "name": "SunLight",
       "active": true,
       "transform": {
@@ -761,7 +813,7 @@
     ]
   },
   "script_graph": {
-    "next_id": 13,
+    "next_id": 15,
     "nodes": [
       {
         "id": 1,
@@ -770,8 +822,8 @@
           "Event": "OnStart"
         },
         "pos": [
-          -7.0,
-          18.0
+          20.0,
+          20.0
         ],
         "inputs": [],
         "outputs": [
@@ -788,8 +840,8 @@
         "title": "Add GLB (assets/)",
         "kind": "AddGlb",
         "pos": [
-          304.0,
-          24.0
+          280.0,
+          20.0
         ],
         "inputs": [
           {
@@ -871,8 +923,8 @@
         "title": "Add Mesh / Asset",
         "kind": "AddMesh",
         "pos": [
-          599.0,
-          23.0
+          580.0,
+          20.0
         ],
         "inputs": [
           {
@@ -1277,6 +1329,79 @@
             "default_value": "None"
           }
         ]
+      },
+      {
+        "id": 13,
+        "title": "Event: On UI Click",
+        "kind": {
+          "Event": "OnUiClick"
+        },
+        "pos": [
+          1033.0,
+          52.0
+        ],
+        "inputs": [],
+        "outputs": [
+          {
+            "name": "exec",
+            "dir": "Output",
+            "ty": "Exec",
+            "default_value": "None"
+          },
+          {
+            "name": "element_name",
+            "dir": "Output",
+            "ty": "String",
+            "default_value": "None"
+          },
+          {
+            "name": "is_checked",
+            "dir": "Output",
+            "ty": "Bool",
+            "default_value": "None"
+          }
+        ]
+      },
+      {
+        "id": 14,
+        "title": "Print Log",
+        "kind": "PrintLog",
+        "pos": [
+          1528.0,
+          51.0
+        ],
+        "inputs": [
+          {
+            "name": "exec",
+            "dir": "Input",
+            "ty": "Exec",
+            "default_value": "None"
+          },
+          {
+            "name": "label",
+            "dir": "Input",
+            "ty": "String",
+            "default_value": {
+              "String": "Tick"
+            }
+          },
+          {
+            "name": "value",
+            "dir": "Input",
+            "ty": "Float",
+            "default_value": {
+              "Float": 0.0
+            }
+          }
+        ],
+        "outputs": [
+          {
+            "name": "exec",
+            "dir": "Output",
+            "ty": "Exec",
+            "default_value": "None"
+          }
+        ]
       }
     ],
     "edges": [
@@ -1357,6 +1482,176 @@
         "from_pin": 0,
         "to_node": 12,
         "to_pin": 2
+      },
+      {
+        "from_node": 13,
+        "from_pin": 0,
+        "to_node": 14,
+        "to_pin": 0
+      },
+      {
+        "from_node": 13,
+        "from_pin": 1,
+        "to_node": 14,
+        "to_pin": 1
+      }
+    ]
+  },
+  "ui_canvas": {
+    "enabled": true,
+    "next_id": 5,
+    "elements": [
+      {
+        "id": 1,
+        "name": "HUD_Panel",
+        "kind": "Panel",
+        "parent_id": null,
+        "visible": true,
+        "x": 24.0,
+        "y": 24.0,
+        "w": 240.0,
+        "h": 180.0,
+        "text": "🎮 In-Game HUD",
+        "font_size": 16.0,
+        "text_color": [
+          0.95,
+          0.97,
+          1.0,
+          1.0
+        ],
+        "align": "Left",
+        "bg_color": [
+          0.07,
+          0.1,
+          0.16,
+          0.85
+        ],
+        "border_color": [
+          0.24,
+          0.35,
+          0.52,
+          0.95
+        ],
+        "border_width": 1.5,
+        "corner_radius": 8.0,
+        "is_on": true,
+        "value": 0.75,
+        "min_val": 0.0,
+        "max_val": 1.0
+      },
+      {
+        "id": 2,
+        "name": "ScoreLabel",
+        "kind": "Label",
+        "parent_id": 1,
+        "visible": true,
+        "x": 16.0,
+        "y": 40.0,
+        "w": 200.0,
+        "h": 26.0,
+        "text": "Score: 0000",
+        "font_size": 16.0,
+        "text_color": [
+          0.98,
+          0.85,
+          0.25,
+          1.0
+        ],
+        "align": "Left",
+        "bg_color": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "border_color": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "border_width": 0.0,
+        "corner_radius": 0.0,
+        "is_on": true,
+        "value": 0.75,
+        "min_val": 0.0,
+        "max_val": 1.0
+      },
+      {
+        "id": 3,
+        "name": "ActionButton",
+        "kind": "Button",
+        "parent_id": 1,
+        "visible": true,
+        "x": 16.0,
+        "y": 76.0,
+        "w": 208.0,
+        "h": 38.0,
+        "text": "⚡ Fire Pulse",
+        "font_size": 15.0,
+        "text_color": [
+          0.95,
+          0.97,
+          1.0,
+          1.0
+        ],
+        "align": "Center",
+        "bg_color": [
+          0.18,
+          0.38,
+          0.68,
+          0.95
+        ],
+        "border_color": [
+          0.35,
+          0.6,
+          0.95,
+          1.0
+        ],
+        "border_width": 1.5,
+        "corner_radius": 6.0,
+        "is_on": true,
+        "value": 0.75,
+        "min_val": 0.0,
+        "max_val": 1.0
+      },
+      {
+        "id": 4,
+        "name": "SoundSwitch",
+        "kind": "Switch",
+        "parent_id": 1,
+        "visible": true,
+        "x": 16.0,
+        "y": 126.0,
+        "w": 208.0,
+        "h": 30.0,
+        "text": "Audio FX",
+        "font_size": 14.0,
+        "text_color": [
+          0.95,
+          0.97,
+          1.0,
+          1.0
+        ],
+        "align": "Left",
+        "bg_color": [
+          0.14,
+          0.18,
+          0.25,
+          0.9
+        ],
+        "border_color": [
+          0.28,
+          0.38,
+          0.55,
+          0.9
+        ],
+        "border_width": 1.5,
+        "corner_radius": 16.0,
+        "is_on": true,
+        "value": 0.75,
+        "min_val": 0.0,
+        "max_val": 1.0
       }
     ]
   }
