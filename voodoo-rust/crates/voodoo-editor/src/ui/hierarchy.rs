@@ -1,5 +1,7 @@
 use glam::{EulerRot, Quat, Vec3};
-use voodoo_core::{EntityId, LightKind, Scene, VertexAnimMode};
+use voodoo_core::{EntityId, LightKind, MaterialId, Scene, VertexAnimMode};
+use voodoo_render::VoodooRenderer;
+use voodoo_rhi::RhiDevice;
 use voodoo_gltf::{
     BlockingVolumesDocument, TerrainPreset,
 };
@@ -11,6 +13,47 @@ pub enum PendingSpawnKind {
     Cube,
     Sphere,
     PlanarWater,
+}
+
+fn draw_material_controls(
+    ui: &mut egui::Ui,
+    renderer: &mut VoodooRenderer,
+    rhi: &mut dyn RhiDevice,
+    material_id: MaterialId,
+) -> bool {
+    let Some((mut base_color, mut metallic, mut roughness, mut emissive)) =
+        renderer.material_snapshot(material_id)
+    else {
+        ui.colored_label(egui::Color32::YELLOW, "Material slot is unavailable.");
+        return false;
+    };
+
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        ui.label("Base Color");
+        let mut rgb = [base_color[0], base_color[1], base_color[2]];
+        if ui.color_edit_button_rgb(&mut rgb).changed() {
+            base_color[..3].copy_from_slice(&rgb);
+            changed = true;
+        }
+    });
+    changed |= ui
+        .add(egui::Slider::new(&mut metallic, 0.0..=1.0).text("Metallic"))
+        .changed();
+    changed |= ui
+        .add(egui::Slider::new(&mut roughness, 0.04..=1.0).text("Roughness"))
+        .changed();
+    ui.horizontal(|ui| {
+        ui.label("Emissive");
+        if ui.color_edit_button_rgb(&mut emissive).changed() {
+            changed = true;
+        }
+    });
+
+    if changed {
+        renderer.update_material(rhi, material_id, base_color, metallic, roughness, emissive);
+    }
+    changed
 }
 
 pub struct HierarchyUiState {
@@ -60,6 +103,8 @@ impl HierarchyUiState {
         scene: &mut Scene,
         physics: &mut PhysicsWorld,
         net: &mut NetworkSession,
+        renderer: &mut VoodooRenderer,
+        rhi: &mut dyn RhiDevice,
         sub_scripts: &std::collections::HashMap<EntityId, crate::project::SubScriptData>,
         hidden_entities: &std::collections::HashSet<EntityId>,
         imported_animations: &[(voodoo_gltf::AnimationClip, Vec<EntityId>)],
@@ -274,6 +319,39 @@ impl HierarchyUiState {
                         }
                     }
                 }
+            }
+
+            let material_ids: Vec<MaterialId> = scene
+                .instances
+                .iter()
+                .filter(|instance| instance.entity == eid)
+                .map(|instance| instance.material)
+                .collect();
+            ui.separator();
+            let mut material_changed = false;
+            egui::CollapsingHeader::new("Material")
+                .default_open(true)
+                .show(ui, |ui| {
+                    if material_ids.is_empty() {
+                        ui.weak("No mesh is attached to this object.");
+                    } else {
+                        if material_ids.len() > 1 {
+                            ui.small("Materials are assigned per mesh.");
+                        }
+                        for (index, material_id) in material_ids.iter().copied().enumerate() {
+                            if material_ids.len() > 1 {
+                                ui.label(format!("Mesh {} Material", index + 1));
+                            }
+                            material_changed |=
+                                draw_material_controls(ui, renderer, rhi, material_id);
+                            if material_ids.len() > 1 && index + 1 < material_ids.len() {
+                                ui.separator();
+                            }
+                        }
+                    }
+                });
+            if material_changed {
+                self.scene_modified = true;
             }
 
             if scene.water_entity == Some(eid) {
