@@ -451,7 +451,11 @@ fn spawn_native_socket(
                         let Some(Ok(frame)) = incoming else { break; };
                         let text = match frame {
                             Message::Text(text) => text,
-                            Message::Ping(_) | Message::Pong(_) | Message::Binary(_) | Message::Frame(_) => continue,
+                            Message::Ping(payload) => {
+                                if writer.send(Message::Pong(payload)).await.is_err() { break; }
+                                continue;
+                            }
+                            Message::Pong(_) | Message::Binary(_) | Message::Frame(_) => continue,
                             Message::Close(_) => break,
                         };
                         let Ok(message) = serde_json::from_str::<crate::protocol::SignalMessage>(&text) else { continue; };
