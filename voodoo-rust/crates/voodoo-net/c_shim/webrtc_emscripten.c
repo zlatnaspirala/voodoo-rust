@@ -61,6 +61,7 @@ EM_JS(void, voodoo_js_rtc_connect, (const char* url_ptr, const char* room_ptr), 
         const msg = JSON.parse(ev.data);
         if (msg.Welcome) {
             myId = msg.Welcome.peer_id;
+            if (window.__voodooRtc) window.__voodooRtc.myId = myId;
             for (const id of (msg.Welcome.peers || [])) peerIds.add(id);
         }
         else if (msg.MatchFound) {
