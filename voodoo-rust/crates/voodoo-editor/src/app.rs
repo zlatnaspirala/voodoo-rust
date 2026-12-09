@@ -39,6 +39,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
+use std::time::Duration;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -217,6 +218,103 @@ pub fn desktop_start_fullscreen() -> bool {
 
 fn package_workspace_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+const VOODOO_SIGNALING_PORT: u16 = 9090;
+
+fn prepare_signaling_port(workspace: &Path) -> Result<(), String> {
+    let executable = workspace.join("target").join("release").join(if cfg!(windows) {
+        "voodoo-signaling.exe"
+    } else {
+        "voodoo-signaling"
+    });
+    let target = std::fs::canonicalize(&executable).unwrap_or(executable);
+    let target = target.to_string_lossy().into_owned();
+
+    #[cfg(windows)]
+    {
+        let target = target.replace('\'', "''");
+        let script = format!(
+            "$target = '{target}'; \
+             $connections = @(Get-NetTCPConnection -LocalPort {VOODOO_SIGNALING_PORT} -State Listen -ErrorAction SilentlyContinue); \
+             $pids = @($connections | Select-Object -ExpandProperty OwningProcess -Unique); \
+             if ($pids.Count -eq 0) {{ exit 0 }}; \
+             $procs = @(); \
+             foreach ($processId in $pids) {{ \
+                 $proc = Get-CimInstance Win32_Process -Filter \"ProcessId=$processId\"; \
+                 if (!$proc -or $proc.Name -ne 'voodoo-signaling.exe' -or !$proc.ExecutablePath -or \
+                     !$proc.ExecutablePath.Equals($target, [StringComparison]::OrdinalIgnoreCase)) {{ \
+                     [Console]::Error.WriteLine(\"Port {VOODOO_SIGNALING_PORT} is occupied by another or unverifiable process (PID $processId); leaving it untouched.\"); \
+                     exit 2 \
+                 }}; \
+                 $procs += $proc \
+             }}; \
+             foreach ($proc in $procs) {{ Stop-Process -Id $proc.ProcessId -Force -ErrorAction Stop }}; \
+             foreach ($proc in $procs) {{ Wait-Process -Id $proc.ProcessId -Timeout 10 -ErrorAction SilentlyContinue }}; \
+             Start-Sleep -Milliseconds 250; \
+             if (Get-NetTCPConnection -LocalPort {VOODOO_SIGNALING_PORT} -State Listen -ErrorAction SilentlyContinue) {{ \
+                 [Console]::Error.WriteLine(\"Port {VOODOO_SIGNALING_PORT} is still occupied after stopping the previous Voodoo server.\"); exit 3 \
+             }}"
+        );
+        let output = Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .output()
+            .map_err(|error| format!("could not inspect signaling port {VOODOO_SIGNALING_PORT}: {error}"))?;
+        if !output.status.success() {
+            let detail = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            return Err(if detail.is_empty() {
+                format!("could not prepare signaling port {VOODOO_SIGNALING_PORT} ({})", output.status)
+            } else {
+                detail
+            });
+        }
+    }
+
+    #[cfg(unix)]
+    {
+        let listeners = Command::new("lsof")
+            .args(["-nP", "-t", &format!("-iTCP:{VOODOO_SIGNALING_PORT}"), "-sTCP:LISTEN"])
+            .output()
+            .map_err(|error| format!("could not inspect signaling port {VOODOO_SIGNALING_PORT} (install lsof): {error}"))?;
+        for pid in String::from_utf8_lossy(&listeners.stdout).lines().filter(|pid| !pid.trim().is_empty()) {
+            let executable_info = Command::new("lsof")
+                .args(["-a", "-p", pid, "-d", "txt", "-Fn"])
+                .output()
+                .map_err(|error| format!("could not verify process {pid}: {error}"))?;
+            let owns_expected_binary = String::from_utf8_lossy(&executable_info.stdout)
+                .lines()
+                .filter_map(|line| line.strip_prefix('n'))
+                .any(|path| path == target);
+            if !owns_expected_binary {
+                return Err(format!(
+                    "Port {VOODOO_SIGNALING_PORT} is occupied by another or unverifiable process (PID {pid}); leaving it untouched."
+                ));
+            }
+            let status = Command::new("kill")
+                .args(["-TERM", pid])
+                .status()
+                .map_err(|error| format!("could not stop previous signaling server (PID {pid}): {error}"))?;
+            if !status.success() {
+                return Err(format!("could not stop previous signaling server (PID {pid})"));
+            }
+        }
+        for _ in 0..20 {
+            let check = Command::new("lsof")
+                .args(["-nP", "-t", &format!("-iTCP:{VOODOO_SIGNALING_PORT}"), "-sTCP:LISTEN"])
+                .output()
+                .map_err(|error| format!("could not recheck signaling port {VOODOO_SIGNALING_PORT}: {error}"))?;
+            if String::from_utf8_lossy(&check.stdout).trim().is_empty() {
+                return Ok(());
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        return Err(format!("signaling port {VOODOO_SIGNALING_PORT} is still occupied"));
+    }
+
+    #[cfg(windows)]
+    Ok(())
 }
 
 fn package_path_status(path: &str) -> Result<(), String> {
@@ -2593,9 +2691,19 @@ impl VoodooEditorApp {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let workspace = package_workspace_root();
-            match Command::new("cargo").args(["run", "-p", "voodoo-signaling", "--release"])
-                .current_dir(&workspace).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()
+            if let Err(error) = prepare_signaling_port(&workspace) {
+                self.dedicated_server_status = format!("Could not start dedicated server: {error}");
+                return;
+            }
+            let mut command = Command::new("cargo");
+            command.args(["run", "-p", "voodoo-signaling", "--release"])
+                .current_dir(&workspace).stdout(Stdio::piped()).stderr(Stdio::piped());
+            #[cfg(unix)]
             {
+                use std::os::unix::process::CommandExt;
+                command.process_group(0);
+            }
+            match command.spawn() {
                 Ok(mut child) => {
                     let (tx, rx) = mpsc::channel();
                     if let Some(stdout) = child.stdout.take() {
@@ -2612,7 +2720,7 @@ impl VoodooEditorApp {
                     self.signaling_log.clear();
                     self.signaling_log_rx = Some(rx);
                     self.dedicated_server = Some(child);
-                    self.dedicated_server_status = "Starting WebRTC signaling service on port 9090…".into();
+                    self.dedicated_server_status = format!("Starting WebRTC signaling service on port {VOODOO_SIGNALING_PORT}…");
                 }
                 Err(e) => self.dedicated_server_status = format!("Could not start dedicated server: {e}"),
             }
@@ -2621,11 +2729,29 @@ impl VoodooEditorApp {
 
     fn stop_dedicated_server(&mut self) {
         if let Some(mut child) = self.dedicated_server.take() {
+            #[cfg(windows)]
+            {
+                let _ = Command::new("taskkill")
+                    .args(["/PID", &child.id().to_string(), "/T", "/F"])
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status();
+            }
+            #[cfg(unix)]
+            {
+                let group = format!("-{}", child.id());
+                let _ = Command::new("kill")
+                    .args(["-TERM", "--", &group])
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status();
+            }
             let _ = child.kill();
             let _ = child.wait();
-            self.dedicated_server_status = "WebRTC signaling service stopped".into();
-            self.signaling_log_rx = None;
+            let _ = prepare_signaling_port(&package_workspace_root());
         }
+        self.dedicated_server_status = "WebRTC signaling service stopped".into();
+        self.signaling_log_rx = None;
     }
 
     fn poll_dedicated_server(&mut self) {
