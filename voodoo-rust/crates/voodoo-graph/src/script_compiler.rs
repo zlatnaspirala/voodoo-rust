@@ -60,6 +60,9 @@ pub enum ScriptNodeKind {
     ConstVec3,
     ConstBool,
     ConstString,
+    ConstTextureAsset,
+    ConstGlbAsset,
+    ConstBvhAsset,
     Time,
     DeltaTime,
 
@@ -161,6 +164,8 @@ pub enum ScriptNodeKind {
     SetCameraMode,
     SwitchController,
     SetSpriteAnim,
+    SetTexture,
+    LoadBvhAnim,
 
     // Render Passes, Lighting, Shadows, Water & PostFX
     AddHZB,
@@ -209,9 +214,14 @@ pub fn script_node_category(kind: ScriptNodeKind) -> ScriptNodeCategory {
         | ScriptNodeKind::GetRotation
         | ScriptNodeKind::GetScale
         | ScriptNodeKind::GetSunIntensity
+        | ScriptNodeKind::ConstTextureAsset
+        | ScriptNodeKind::ConstGlbAsset
+        | ScriptNodeKind::ConstBvhAsset
         | ScriptNodeKind::AddMesh
         | ScriptNodeKind::AddGlb
         | ScriptNodeKind::AddJsonTerrain
+        | ScriptNodeKind::SetTexture
+        | ScriptNodeKind::LoadBvhAnim
         | ScriptNodeKind::DespawnEntity
         | ScriptNodeKind::AddVolumetricLight
         | ScriptNodeKind::AddReflectionProbe => ScriptNodeCategory::SceneAndAssets,
@@ -339,9 +349,14 @@ pub fn script_node_catalog() -> &'static [ScriptNodeKind] {
         ScriptNodeKind::GetScale,
         ScriptNodeKind::GetCameraPosition,
         ScriptNodeKind::GetSunIntensity,
+        ScriptNodeKind::ConstTextureAsset,
+        ScriptNodeKind::ConstGlbAsset,
+        ScriptNodeKind::ConstBvhAsset,
         ScriptNodeKind::AddMesh,
         ScriptNodeKind::AddGlb,
         ScriptNodeKind::AddJsonTerrain,
+        ScriptNodeKind::SetTexture,
+        ScriptNodeKind::LoadBvhAnim,
         ScriptNodeKind::DespawnEntity,
         ScriptNodeKind::AddVolumetricLight,
         ScriptNodeKind::AddReflectionProbe,
@@ -520,6 +535,33 @@ pub fn script_node_spec(kind: ScriptNodeKind) -> (&'static str, Vec<PinDef>, Vec
                 PinDefault::String("models/obj/pyramid.glb".into()),
             )],
             vec![PinDef::output("str", PinType::String)],
+        ),
+        ScriptNodeKind::ConstTextureAsset => (
+            "Texture Asset (assets/)",
+            vec![PinDef::input(
+                "texture_path",
+                PinType::String,
+                PinDefault::String("textures/monster-tex/mutant.png".into()),
+            )],
+            vec![PinDef::output("path", PinType::String)],
+        ),
+        ScriptNodeKind::ConstGlbAsset => (
+            "GLB Model Asset (assets/)",
+            vec![PinDef::input(
+                "glb_path",
+                PinType::String,
+                PinDefault::String("models/obj/pyramid.glb".into()),
+            )],
+            vec![PinDef::output("path", PinType::String)],
+        ),
+        ScriptNodeKind::ConstBvhAsset => (
+            "BVH Anim Asset (assets/)",
+            vec![PinDef::input(
+                "bvh_path",
+                PinType::String,
+                PinDefault::String("bvh/example.bvh".into()),
+            )],
+            vec![PinDef::output("path", PinType::String)],
         ),
         ScriptNodeKind::Time => ("Time", vec![], vec![PinDef::output("t", PinType::Float)]),
         ScriptNodeKind::DeltaTime => (
@@ -1312,6 +1354,39 @@ pub fn script_node_spec(kind: ScriptNodeKind) -> (&'static str, Vec<PinDef>, Vec
             ],
             vec![PinDef::output("exec", PinType::Exec)],
         ),
+        ScriptNodeKind::SetTexture => (
+            "Set Texture (assets/)",
+            vec![
+                PinDef::input_exec("exec"),
+                PinDef::input("slot", PinType::Float, PinDefault::Float(0.0)),
+                PinDef::input(
+                    "texture_path",
+                    PinType::String,
+                    PinDefault::String("textures/monster-tex/mutant.png".into()),
+                ),
+                PinDef::input("cols", PinType::Float, PinDefault::Float(1.0)),
+                PinDef::input("rows", PinType::Float, PinDefault::Float(1.0)),
+            ],
+            vec![PinDef::output("exec", PinType::Exec)],
+        ),
+        ScriptNodeKind::LoadBvhAnim => (
+            "Play BVH Anim (assets/)",
+            vec![
+                PinDef::input_exec("exec"),
+                PinDef::input("slot", PinType::Float, PinDefault::Float(0.0)),
+                PinDef::input(
+                    "bvh_path",
+                    PinType::String,
+                    PinDefault::String("bvh/example.bvh".into()),
+                ),
+                PinDef::input("speed", PinType::Float, PinDefault::Float(1.0)),
+                PinDef::input("looping", PinType::Bool, PinDefault::Bool(true)),
+            ],
+            vec![
+                PinDef::output("exec", PinType::Exec),
+                PinDef::output("duration", PinType::Float),
+            ],
+        ),
         ScriptNodeKind::SendImpulseRpc => (
             "Net Send Impulse",
             vec![
@@ -1618,7 +1693,10 @@ pub fn compile_visual_script(
             ScriptNodeKind::ConstFloat
             | ScriptNodeKind::ConstVec3
             | ScriptNodeKind::ConstBool
-            | ScriptNodeKind::ConstString => {
+            | ScriptNodeKind::ConstString
+            | ScriptNodeKind::ConstTextureAsset
+            | ScriptNodeKind::ConstGlbAsset
+            | ScriptNodeKind::ConstBvhAsset => {
                 let src = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
                 reg_map.insert((*id, 0), src);
             }
@@ -1686,7 +1764,8 @@ pub fn compile_visual_script(
             // Pre-allocate spawn output slot registers so downstream or cross-event nodes can reference them
             ScriptNodeKind::AddMesh
             | ScriptNodeKind::AddGlb
-            | ScriptNodeKind::AddJsonTerrain => {
+            | ScriptNodeKind::AddJsonTerrain
+            | ScriptNodeKind::LoadBvhAnim => {
                 let dst_slot = alloc_reg(&mut next_reg);
                 reg_map.insert((*id, 1), dst_slot);
             }
@@ -2494,6 +2573,32 @@ fn emit_exec_node(
                 fps_reg,
                 flip_x_reg,
                 billboard_y_reg,
+            });
+        }
+        ScriptNodeKind::SetTexture => {
+            let slot_reg = resolve_in(node_id, 1);
+            let path_reg = resolve_in(node_id, 2);
+            let cols_reg = resolve_in(node_id, 3);
+            let rows_reg = resolve_in(node_id, 4);
+            ops.push(OpCode::SetTexture {
+                slot_reg,
+                path_reg,
+                cols_reg,
+                rows_reg,
+            });
+        }
+        ScriptNodeKind::LoadBvhAnim => {
+            let dst_duration = reg_map.get(&(node_id, 1)).copied().unwrap_or(0);
+            let slot_reg = resolve_in(node_id, 1);
+            let path_reg = resolve_in(node_id, 2);
+            let speed_reg = resolve_in(node_id, 3);
+            let looping_reg = resolve_in(node_id, 4);
+            ops.push(OpCode::LoadBvhAnim {
+                dst_duration,
+                slot_reg,
+                path_reg,
+                speed_reg,
+                looping_reg,
             });
         }
         ScriptNodeKind::NetConnect => {

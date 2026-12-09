@@ -173,6 +173,16 @@ pub trait EngineScriptHost {
         _billboard_y: bool,
     ) {
     }
+    fn set_texture(&mut self, _slot: usize, _asset_path: &str, _cols: u32, _rows: u32) {}
+    fn load_bvh_anim(
+        &mut self,
+        _slot: usize,
+        _asset_path: &str,
+        _speed: f32,
+        _looping: bool,
+    ) -> f32 {
+        0.0
+    }
 
     // Render Features, Lighting, Water & Camera
     fn set_hiz_enabled(&mut self, _enabled: bool) {}
@@ -849,6 +859,32 @@ impl ScriptVm {
                         flip_x,
                         billboard_y,
                     );
+                }
+                OpCode::SetTexture {
+                    slot_reg,
+                    path_reg,
+                    cols_reg,
+                    rows_reg,
+                } => {
+                    let slot = self.registers[*slot_reg as usize].as_usize();
+                    let asset_path = self.registers[*path_reg as usize].as_str();
+                    let cols = self.registers[*cols_reg as usize].as_usize() as u32;
+                    let rows = self.registers[*rows_reg as usize].as_usize() as u32;
+                    host.set_texture(slot, &asset_path, cols, rows);
+                }
+                OpCode::LoadBvhAnim {
+                    dst_duration,
+                    slot_reg,
+                    path_reg,
+                    speed_reg,
+                    looping_reg,
+                } => {
+                    let slot = self.registers[*slot_reg as usize].as_usize();
+                    let asset_path = self.registers[*path_reg as usize].as_str();
+                    let speed = self.registers[*speed_reg as usize].as_f32();
+                    let looping = self.registers[*looping_reg as usize].as_bool();
+                    let dur = host.load_bvh_anim(slot, &asset_path, speed, looping);
+                    self.registers[*dst_duration as usize] = Value::Float(dur);
                 }
                 OpCode::AddHZB { enabled_reg } => {
                     host.set_hiz_enabled(self.registers[*enabled_reg as usize].as_bool());

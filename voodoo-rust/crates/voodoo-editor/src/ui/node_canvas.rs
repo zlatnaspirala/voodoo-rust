@@ -1,4 +1,4 @@
-use crate::assets::{AssetKind, AssetRegistry};
+use crate::assets::{AssetEntry, AssetKind, AssetRegistry};
 use egui::{Color32, Pos2, Rect, Stroke, Vec2};
 use voodoo_graph::{
     CompiledProgram, NodeGraph, NodeId, PinDefault, PinType, ScriptNodeCategory, ScriptNodeKind,
@@ -11,12 +11,15 @@ use voodoo_graph::{
 const NODE_W: f32 = 210.0;
 
 fn node_width(title: &str) -> f32 {
-    let title = title.to_ascii_lowercase();
-    if title.starts_with("event on ") || title == "event" {
+    let lower = title.to_ascii_lowercase();
+    if lower.starts_with("event on ") || lower == "event" {
         return 138.0;
     }
+    if lower.contains("assets/") || lower.contains("asset") || lower.contains("terrain json") {
+        return 256.0;
+    }
     if matches!(
-        title.as_str(),
+        lower.as_str(),
         "add" | "subtract" | "sub" | "multiply" | "mul" | "divide" | "div"
             | "sin" | "cos" | "abs" | "min" | "max" | "clamp" | "lerp"
             | "dot" | "cross" | "normalize" | "length" | "distance"
@@ -190,13 +193,18 @@ impl NodeCanvasState {
         }
 
         ui.separator();
-        let spawnable: Vec<&crate::assets::AssetEntry> = assets
+        let spawnable: Vec<&AssetEntry> = assets
             .entries
             .iter()
             .filter(|e| {
                 matches!(
                     e.kind,
-                    AssetKind::ModelGlb | AssetKind::ModelObj | AssetKind::TerrainJson
+                    AssetKind::ModelGlb
+                        | AssetKind::ModelObj
+                        | AssetKind::ModelPly
+                        | AssetKind::TerrainJson
+                        | AssetKind::Texture
+                        | AssetKind::AnimBvh
                 )
             })
             .collect();
@@ -221,13 +229,17 @@ impl NodeCanvasState {
                 let entry = spawnable[self.selected_asset_idx];
                 let offset = self.script_graph.nodes.len() as f32 * 26.0;
                 let pos = [240.0 + (offset % 300.0), 80.0 + (offset % 160.0)];
-                let kind = match entry.kind {
-                    AssetKind::TerrainJson => ScriptNodeKind::AddJsonTerrain,
-                    _ => ScriptNodeKind::AddGlb,
+                let (kind, path_pin_idx) = match entry.kind {
+                    AssetKind::TerrainJson => (ScriptNodeKind::AddJsonTerrain, 1usize),
+                    AssetKind::Texture => (ScriptNodeKind::SetTexture, 2usize),
+                    AssetKind::AnimBvh => (ScriptNodeKind::LoadBvhAnim, 2usize),
+                    _ => (ScriptNodeKind::AddGlb, 1usize),
                 };
                 let nid = add_script_node(&mut self.script_graph, kind, pos);
                 if let Some(n) = self.script_graph.node_mut(nid) {
-                    n.inputs[1].default_value = PinDefault::String(entry.rel_path.clone());
+                    if let Some(pin) = n.inputs.get_mut(path_pin_idx) {
+                        pin.default_value = PinDefault::String(entry.rel_path.clone());
+                    }
                 }
                 self.recompile_script();
                 self.modified = true;
@@ -321,7 +333,7 @@ impl NodeCanvasState {
                     &mut self.shader_graph,
                     &mut self.pending_output_pin,
                     &mut self.selected_node,
-                    None,
+                    assets,
                     |kind| shader_node_color(*kind),
                 );
                 if dirty {
@@ -486,18 +498,43 @@ impl NodeCanvasState {
 fn asset_filter_for_pin(
     node_title: &str,
     pin_name: &str,
-) -> Option<fn(AssetKind) -> bool> {
-    let key = format!("{node_title} {pin_name}").to_ascii_lowercase();
-    if key.contains("texture") || key.contains("image") {
-        Some(|kind| kind == AssetKind::Texture)
-    } else if key.contains("bvh") || key.contains("animation") {
-        Some(|kind| kind == AssetKind::AnimBvh)
-    } else if key.contains("terrain") {
-        Some(|kind| kind == AssetKind::TerrainJson)
-    } else if key.contains("glb") || key.contains("model") {
-        Some(|kind| matches!(kind, AssetKind::ModelGlb | AssetKind::ModelObj | AssetKind::ModelPly))
-    } else if key.contains("asset") || key.contains("path") {
-        Some(|kind| kind != AssetKind::Other)
+) -> Option<fn(&AssetEntry) -> bool> {
+    let pin = pin_name.to_ascii_lowercase();
+    let title = node_title.to_ascii_lowercase();
+
+    // Non-asset free-form text pins never show an asset dropdown
+    if matches!(
+        pin.as_str(),
+        "name" | "url" | "room" | "label" | "controller" | "target_shape"
+    ) {
+        return None;
+    }
+
+    if pin.contains("texture") || pin.contains("image") || pin == "tex" {
+        Some(|e| e.kind == AssetKind::Texture)
+    } else if pin.contains("bvh") || pin.contains("anim") {
+        Some(|e| e.kind == AssetKind::AnimBvh)
+    } else if title.contains("terrain") && pin.contains("path") {
+        Some(|e| e.kind == AssetKind::TerrainJson)
+    } else if pin.contains("glb") || (title.contains("glb") && pin.contains("path")) {
+        Some(|e| {
+            matches!(
+                e.kind,
+                AssetKind::ModelGlb | AssetKind::ModelObj | AssetKind::ModelPly
+            )
+        })
+    } else if pin == "source" && title.contains("mesh") {
+        Some(|e| {
+            matches!(
+                e.kind,
+                AssetKind::ModelGlb
+                    | AssetKind::ModelObj
+                    | AssetKind::ModelPly
+                    | AssetKind::TerrainJson
+            )
+        })
+    } else if pin.contains("asset") || pin.contains("path") || (title.contains("asset") && pin == "text") {
+        Some(|e| e.kind != AssetKind::Other)
     } else {
         None
     }
@@ -764,21 +801,62 @@ fn draw_graph_nodes<K>(
                         let asset_filter = asset_filter_for_pin(&node.title, &pin.name);
                         if let (Some(registry), Some(filter)) = (assets, asset_filter) {
                             child.horizontal(|ui| {
-                                let text_width = (node_w - 122.0).max(32.0);
+                                let text_width = (node_w - 118.0).max(32.0);
                                 if ui
                                     .add(egui::TextEdit::singleline(s).desired_width(text_width))
+                                    .on_hover_text(format!(
+                                        "Asset path: assets/{}\nUse dropdown (▾) to pick from assets/",
+                                        s
+                                    ))
                                     .changed()
                                 {
                                     graph_dirty = true;
                                 }
                                 egui::ComboBox::from_id_salt(("asset_path", node.id, i))
-                                    .width(30.0)
-                                    .selected_text("…")
+                                    .width(28.0)
+                                    .selected_text("▾")
                                     .show_ui(ui, |ui| {
-                                        for entry in registry.entries.iter().filter(|entry| filter(entry.kind)) {
-                                            let label = format!("[{}] {}", entry.kind.label(), entry.rel_path);
-                                            if ui.selectable_value(s, entry.rel_path.clone(), label).changed() {
-                                                graph_dirty = true;
+                                        let matching: Vec<&AssetEntry> = registry
+                                            .entries
+                                            .iter()
+                                            .filter(|entry| filter(entry))
+                                            .collect();
+                                        if matching.is_empty() {
+                                            ui.weak("No matching assets in assets/");
+                                        } else {
+                                            let mut last_folder: Option<&str> = None;
+                                            for entry in matching {
+                                                let folder = entry.folder();
+                                                if last_folder != Some(folder) {
+                                                    if last_folder.is_some() {
+                                                        ui.separator();
+                                                    }
+                                                    let folder_label = if folder.is_empty() {
+                                                        "📁 assets/".to_string()
+                                                    } else {
+                                                        format!("📁 assets/{folder}/")
+                                                    };
+                                                    ui.small(
+                                                        egui::RichText::new(folder_label)
+                                                            .color(Color32::from_rgb(135, 165, 210)),
+                                                    );
+                                                    last_folder = Some(folder);
+                                                }
+                                                let label = format!(
+                                                    "[{}] {}",
+                                                    entry.kind.label(),
+                                                    entry.rel_path
+                                                );
+                                                if ui
+                                                    .selectable_value(
+                                                        s,
+                                                        entry.rel_path.clone(),
+                                                        label,
+                                                    )
+                                                    .changed()
+                                                {
+                                                    graph_dirty = true;
+                                                }
                                             }
                                         }
                                     });

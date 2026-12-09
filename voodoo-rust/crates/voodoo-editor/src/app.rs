@@ -24,7 +24,7 @@ use voodoo_gltf::{
     build_morph_to_target, create_box, create_capsule, create_cone, create_cylinder,
     create_icosphere, create_pbr_sphere, create_plane, create_sprite_quad, create_terrain_grid,
     create_torus, create_torus_knot, create_named_geometry, export_blocking_volumes_json, import_blocking_volumes_json,
-    load_glb_bytes, load_obj_bytes, terrain_entry_to_geometry,
+    load_glb_bytes, load_obj_bytes, parse_bvh_animation, terrain_entry_to_geometry,
 };
 use voodoo_graph::{EngineScriptHost, EventKind, ScriptVm};
 use voodoo_net::{NetEmitMask, NetTransport, NetworkSession, ReplicationPacket};
@@ -1553,6 +1553,81 @@ impl<'a> EngineScriptHost for AppScriptHost<'a> {
                 inst.sprite.billboard_y = billboard_y;
             }
         }
+    }
+
+    fn set_texture(&mut self, slot: usize, asset_path: &str, cols: u32, rows: u32) {
+        let Some(bytes) = self.assets.read_bytes(asset_path) else {
+            log::warn!("[VisualScript] Texture not found in assets/: {asset_path}");
+            return;
+        };
+        let Ok(decoded) = image::load_from_memory(&bytes) else {
+            log::warn!(
+                "[VisualScript] Failed decoding texture assets/{asset_path} (supported: PNG/WebP)"
+            );
+            return;
+        };
+        let rgba = decoded.to_rgba8();
+        self.renderer
+            .upload_sprite_atlas(self.rhi, rgba.width(), rgba.height(), rgba.as_raw());
+        if slot < self.scene.transforms.len() {
+            let eid = self.scene.transforms.entity_at_slot(slot);
+            for inst in &mut self.scene.instances {
+                if inst.entity == eid {
+                    inst.sprite.enabled = true;
+                    inst.sprite.cols = cols.max(1);
+                    inst.sprite.rows = rows.max(1);
+                }
+            }
+        }
+    }
+
+    fn load_bvh_anim(
+        &mut self,
+        slot: usize,
+        asset_path: &str,
+        speed: f32,
+        _looping: bool,
+    ) -> f32 {
+        let Some(bvh_text) = self.assets.read_text(asset_path) else {
+            log::warn!("[VisualScript] BVH asset not found in assets/: {asset_path}");
+            return 0.0;
+        };
+        let Some((joint_names, clip)) = parse_bvh_animation(asset_path, &bvh_text, speed) else {
+            log::warn!("[VisualScript] Failed decoding BVH animation: {asset_path}");
+            return 0.0;
+        };
+        let duration = clip.duration_sec;
+        if slot >= self.scene.transforms.len() {
+            return duration;
+        }
+        let root_eid = self.scene.transforms.entity_at_slot(slot);
+        let mut subtree = vec![root_eid];
+        let mut cursor = 0;
+        while cursor < subtree.len() {
+            let parent = subtree[cursor];
+            subtree.extend(self.scene.children_of(parent));
+            cursor += 1;
+        }
+        let resolved_entities: Vec<EntityId> = joint_names
+            .iter()
+            .enumerate()
+            .map(|(idx, jname)| {
+                let lower = jname.to_ascii_lowercase();
+                subtree
+                    .iter()
+                    .copied()
+                    .find(|eid| {
+                        self.scene
+                            .entities
+                            .get(*eid)
+                            .map(|meta| meta.name.eq_ignore_ascii_case(&lower))
+                            .unwrap_or(false)
+                    })
+                    .unwrap_or_else(|| if idx == 0 { root_eid } else { EntityId::default() })
+            })
+            .collect();
+        self.imported_animations.push((clip, resolved_entities));
+        duration
     }
 
     fn set_hiz_enabled(&mut self, enabled: bool) {
@@ -4274,18 +4349,21 @@ impl VoodooEditorApp {
             AssetsPanelAction::AddScriptNode(rel_path, kind) => {
                 let offset = self.node_canvas.script_graph.nodes.len() as f32 * 26.0;
                 let pos = [240.0 + (offset % 300.0), 80.0 + (offset % 160.0)];
-                let sk = match kind {
-                    AssetKind::TerrainJson => voodoo_graph::ScriptNodeKind::AddJsonTerrain,
-                    _ => voodoo_graph::ScriptNodeKind::AddGlb,
+                let (sk, path_pin_idx) = match kind {
+                    AssetKind::TerrainJson => (voodoo_graph::ScriptNodeKind::AddJsonTerrain, 1usize),
+                    AssetKind::Texture => (voodoo_graph::ScriptNodeKind::SetTexture, 2usize),
+                    AssetKind::AnimBvh => (voodoo_graph::ScriptNodeKind::LoadBvhAnim, 2usize),
+                    _ => (voodoo_graph::ScriptNodeKind::AddGlb, 1usize),
                 };
                 let nid = voodoo_graph::add_script_node(&mut self.node_canvas.script_graph, sk, pos);
                 if let Some(n) = self.node_canvas.script_graph.node_mut(nid) {
-                    if n.inputs.len() > 1 {
-                        n.inputs[1].default_value = voodoo_graph::PinDefault::String(rel_path);
+                    if let Some(pin) = n.inputs.get_mut(path_pin_idx) {
+                        pin.default_value = voodoo_graph::PinDefault::String(rel_path);
                     }
                 }
                 self.node_canvas.active_tab = GraphEditorTab::VisualScript;
                 self.node_canvas.recompile_script();
+                self.node_canvas.modified = true;
                 self.show_panels = true;
                 self.show_node_canvas = true;
                 self.project.dirty = true;

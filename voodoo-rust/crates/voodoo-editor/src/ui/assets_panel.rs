@@ -700,8 +700,10 @@ impl AssetsPanelState {
                             preview.kind,
                             AssetKind::ModelGlb
                                 | AssetKind::ModelObj
+                                | AssetKind::ModelPly
                                 | AssetKind::TerrainJson
                                 | AssetKind::AnimBvh
+                                | AssetKind::Texture
                         );
 
                         if can_spawn || can_node {

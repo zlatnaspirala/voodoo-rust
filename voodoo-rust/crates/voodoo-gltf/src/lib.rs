@@ -6,7 +6,7 @@ pub mod morph;
 pub mod procedural;
 pub mod terrain_json;
 
-pub use animation::{AnimationChannel, AnimationClip, AnimationValues};
+pub use animation::{AnimationChannel, AnimationClip, AnimationValues, parse_bvh_animation};
 pub use geometry::{GeometryBucket, LodRange, Meshlet64, PackedVertex, PbrMaterialAsset};
 pub use loader::{ImportedMesh, ImportedNode, SceneImport, load_glb_bytes, load_obj_bytes};
 pub use lod_builder::{build_lod_chain, build_lod_chain_with_optimization, build_meshlets};

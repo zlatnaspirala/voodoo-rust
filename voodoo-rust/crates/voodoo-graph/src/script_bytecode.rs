@@ -313,6 +313,19 @@ pub enum OpCode {
         flip_x_reg: u16,
         billboard_y_reg: u16,
     },
+    SetTexture {
+        slot_reg: u16,
+        path_reg: u16,
+        cols_reg: u16,
+        rows_reg: u16,
+    },
+    LoadBvhAnim {
+        dst_duration: u16,
+        slot_reg: u16,
+        path_reg: u16,
+        speed_reg: u16,
+        looping_reg: u16,
+    },
 
     // Render Feature Passes, Lighting, Shadows, Water & PostFX
     AddHZB { enabled_reg: u16 },

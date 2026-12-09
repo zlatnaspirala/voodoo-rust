@@ -88,3 +88,170 @@ fn find_keyframe_pair(timestamps: &[f32], t: f32) -> (usize, usize, f32) {
     }
     (0, 0, 0.0)
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BvhChannel {
+    Xpos,
+    Ypos,
+    Zpos,
+    Xrot,
+    Yrot,
+    Zrot,
+}
+
+/// Parses an ASCII BVH motion capture file into joint names and an [`AnimationClip`].
+pub fn parse_bvh_animation(
+    name: &str,
+    bvh_text: &str,
+    speed: f32,
+) -> Option<(Vec<String>, AnimationClip)> {
+    let mut joint_names: Vec<String> = Vec::new();
+    let mut joint_channels: Vec<(usize, Vec<BvhChannel>)> = Vec::new();
+    let mut lines = bvh_text.lines();
+
+    let mut frame_count: usize = 0;
+    let mut frame_time: f32 = 1.0 / 30.0;
+    let mut in_motion = false;
+    let mut frame_samples: Vec<Vec<f32>> = Vec::new();
+
+    for raw_line in &mut lines {
+        let line = raw_line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        if !in_motion {
+            if line == "MOTION" {
+                in_motion = true;
+                continue;
+            }
+            if let Some(rest) = line.strip_prefix("ROOT").or_else(|| line.strip_prefix("JOINT")) {
+                let jname = rest.trim().to_string();
+                if !jname.is_empty() {
+                    joint_names.push(jname);
+                }
+            } else if line.starts_with("CHANNELS") && !joint_names.is_empty() {
+                let mut parts = line.split_whitespace();
+                let _kw = parts.next();
+                let _count = parts.next();
+                let mut chs = Vec::new();
+                for tok in parts {
+                    let ch = match tok {
+                        "Xposition" => Some(BvhChannel::Xpos),
+                        "Yposition" => Some(BvhChannel::Ypos),
+                        "Zposition" => Some(BvhChannel::Zpos),
+                        "Xrotation" => Some(BvhChannel::Xrot),
+                        "Yrotation" => Some(BvhChannel::Yrot),
+                        "Zrotation" => Some(BvhChannel::Zrot),
+                        _ => None,
+                    };
+                    if let Some(c) = ch {
+                        chs.push(c);
+                    }
+                }
+                if !chs.is_empty() {
+                    joint_channels.push((joint_names.len() - 1, chs));
+                }
+            }
+        } else if let Some(rest) = line.strip_prefix("Frames:") {
+            frame_count = rest.trim().parse::<usize>().unwrap_or(0);
+        } else if let Some(rest) = line.strip_prefix("Frame Time:") {
+            frame_time = rest.trim().parse::<f32>().unwrap_or(1.0 / 30.0).max(1e-4);
+        } else {
+            let nums: Vec<f32> = line
+                .split_whitespace()
+                .filter_map(|t| t.parse::<f32>().ok())
+                .collect();
+            if !nums.is_empty() {
+                frame_samples.push(nums);
+            }
+        }
+    }
+
+    if joint_channels.is_empty() || frame_samples.is_empty() {
+        return None;
+    }
+
+    let total_frames = if frame_count > 0 {
+        frame_samples.len().min(frame_count)
+    } else {
+        frame_samples.len()
+    };
+    let effective_dt = frame_time / speed.abs().max(0.05);
+    let timestamps: Vec<f32> = (0..total_frames)
+        .map(|i| i as f32 * effective_dt)
+        .collect();
+    let duration_sec = (total_frames.saturating_sub(1) as f32 * effective_dt).max(effective_dt);
+
+    let mut channels = Vec::new();
+    let mut offset = 0usize;
+
+    for (joint_idx, ch_list) in &joint_channels {
+        let ch_len = ch_list.len();
+        let has_pos = ch_list.iter().any(|c| {
+            matches!(c, BvhChannel::Xpos | BvhChannel::Ypos | BvhChannel::Zpos)
+        });
+        let has_rot = ch_list.iter().any(|c| {
+            matches!(c, BvhChannel::Xrot | BvhChannel::Yrot | BvhChannel::Zrot)
+        });
+
+        let mut positions = if has_pos {
+            Vec::with_capacity(total_frames)
+        } else {
+            Vec::new()
+        };
+        let mut rotations = if has_rot {
+            Vec::with_capacity(total_frames)
+        } else {
+            Vec::new()
+        };
+
+        for frame in &frame_samples[..total_frames] {
+            let mut pos = Vec3::ZERO;
+            let mut rot = Quat::IDENTITY;
+            for (ci, ch) in ch_list.iter().enumerate() {
+                let val = frame.get(offset + ci).copied().unwrap_or(0.0);
+                match ch {
+                    BvhChannel::Xpos => pos.x = val,
+                    BvhChannel::Ypos => pos.y = val,
+                    BvhChannel::Zpos => pos.z = val,
+                    BvhChannel::Xrot => rot *= Quat::from_rotation_x(val.to_radians()),
+                    BvhChannel::Yrot => rot *= Quat::from_rotation_y(val.to_radians()),
+                    BvhChannel::Zrot => rot *= Quat::from_rotation_z(val.to_radians()),
+                }
+            }
+            if has_pos {
+                positions.push(pos);
+            }
+            if has_rot {
+                rotations.push(rot.normalize());
+            }
+        }
+
+        if has_pos {
+            channels.push(AnimationChannel {
+                node_index: *joint_idx,
+                timestamps: timestamps.clone(),
+                values: AnimationValues::Translations(positions),
+            });
+        }
+        if has_rot {
+            channels.push(AnimationChannel {
+                node_index: *joint_idx,
+                timestamps: timestamps.clone(),
+                values: AnimationValues::Rotations(rotations),
+            });
+        }
+
+        offset += ch_len;
+    }
+
+    Some((
+        joint_names,
+        AnimationClip {
+            name: name.to_string(),
+            duration_sec,
+            channels,
+        },
+    ))
+}
+
