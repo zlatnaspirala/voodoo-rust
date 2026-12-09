@@ -595,8 +595,11 @@ impl NetTransport for NetworkSession {
         }
         #[cfg(not(target_os = "emscripten"))]
         {
-            let Ok(mut queue) = self.native_inbox.lock() else { return Vec::new(); };
-            queue.drain(..).collect()
+            let mut packets = std::mem::take(&mut self.inbox);
+            if let Ok(mut queue) = self.native_inbox.lock() {
+                packets.extend(queue.drain(..));
+            }
+            packets
         }
     }
 
