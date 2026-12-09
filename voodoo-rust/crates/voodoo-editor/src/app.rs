@@ -3720,6 +3720,8 @@ impl VoodooEditorApp {
                                 &mut self.scene,
                                 &mut self.physics,
                                 &mut self.net,
+                                &mut self.renderer,
+                                rhi,
                                 &self.entity_sub_scripts,
                                 &self.hierarchy_hidden_entities,
                                 &self.imported_animations,

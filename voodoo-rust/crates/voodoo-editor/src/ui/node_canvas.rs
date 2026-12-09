@@ -496,6 +496,17 @@ impl NodeCanvasState {
 }
 
 
+fn is_asset_path_pin(pin_name: &str) -> bool {
+    let pin = pin_name.to_ascii_lowercase();
+    pin.contains("path")
+        || pin.contains("texture")
+        || pin.contains("image")
+        || pin.contains("bvh")
+        || pin.contains("anim")
+        || pin.contains("asset")
+        || pin == "tex"
+}
+
 fn asset_filter_for_pin(
     node_title: &str,
     pin_name: &str,
@@ -802,68 +813,86 @@ fn draw_graph_nodes<K>(
                     }
                     PinDefault::String(s) => {
                         let asset_filter = asset_filter_for_pin(&node.title, &pin.name);
-                        if let (Some(registry), Some(filter)) = (assets, asset_filter) {
-                            child.horizontal(|ui| {
-                                let text_width = (node_w - 118.0).max(32.0);
-                                if ui
-                                    .add(egui::TextEdit::singleline(s).desired_width(text_width))
-                                    .on_hover_text(format!(
-                                        "Asset path: assets/{}\nUse dropdown (▾) to pick from assets/",
-                                        s
-                                    ))
-                                    .changed()
-                                {
-                                    graph_dirty = true;
-                                }
-                                egui::ComboBox::from_id_salt(("asset_path", node.id, i))
-                                    .width(28.0)
-                                    .selected_text("▾")
-                                    .show_ui(ui, |ui| {
-                                        let matching: Vec<&AssetEntry> = registry
-                                            .entries
-                                            .iter()
-                                            .filter(|entry| filter(entry))
-                                            .collect();
-                                        if matching.is_empty() {
-                                            ui.weak("No matching assets in assets/");
+                        let is_asset_path = is_asset_path_pin(&pin.name);
+                        if let Some(filter) = asset_filter {
+                            if let Some(registry) = assets {
+                                child.horizontal(|ui| {
+                                    if !is_asset_path {
+                                        let text_width = (node_w - 118.0).max(32.0);
+                                        if ui
+                                            .add(egui::TextEdit::singleline(s).desired_width(text_width))
+                                            .on_hover_text("Use the dropdown to select an asset")
+                                            .changed()
+                                        {
+                                            graph_dirty = true;
+                                        }
+                                    }
+                                    let combo_width = if is_asset_path {
+                                        (node_w - 86.0).max(48.0)
+                                    } else {
+                                        28.0
+                                    };
+                                    egui::ComboBox::from_id_salt(("asset_path", node.id, i))
+                                        .width(combo_width)
+                                        .selected_text(if is_asset_path {
+                                            if s.is_empty() { "Select asset…" } else { s.as_str() }
                                         } else {
-                                            let mut last_folder: Option<&str> = None;
-                                            for entry in matching {
-                                                let folder = entry.folder();
-                                                if last_folder != Some(folder) {
-                                                    if last_folder.is_some() {
-                                                        ui.separator();
+                                            "▾"
+                                        })
+                                        .show_ui(ui, |ui| {
+                                            let matching: Vec<&AssetEntry> = registry
+                                                .entries
+                                                .iter()
+                                                .filter(|entry| filter(entry))
+                                                .collect();
+                                            if matching.is_empty() {
+                                                ui.weak("No matching assets in assets/");
+                                            } else {
+                                                let mut last_folder: Option<&str> = None;
+                                                for entry in matching {
+                                                    let folder = entry.folder();
+                                                    if last_folder != Some(folder) {
+                                                        if last_folder.is_some() {
+                                                            ui.separator();
+                                                        }
+                                                        let folder_label = if folder.is_empty() {
+                                                            "📁 assets/".to_string()
+                                                        } else {
+                                                            format!("📁 assets/{folder}/")
+                                                        };
+                                                        ui.small(
+                                                            egui::RichText::new(folder_label)
+                                                                .color(Color32::from_rgb(135, 165, 210)),
+                                                        );
+                                                        last_folder = Some(folder);
                                                     }
-                                                    let folder_label = if folder.is_empty() {
-                                                        "📁 assets/".to_string()
-                                                    } else {
-                                                        format!("📁 assets/{folder}/")
-                                                    };
-                                                    ui.small(
-                                                        egui::RichText::new(folder_label)
-                                                            .color(Color32::from_rgb(135, 165, 210)),
+                                                    let label = format!(
+                                                        "[{}] {}",
+                                                        entry.kind.label(),
+                                                        entry.rel_path
                                                     );
-                                                    last_folder = Some(folder);
-                                                }
-                                                let label = format!(
-                                                    "[{}] {}",
-                                                    entry.kind.label(),
-                                                    entry.rel_path
-                                                );
-                                                if ui
-                                                    .selectable_value(
-                                                        s,
-                                                        entry.rel_path.clone(),
-                                                        label,
-                                                    )
-                                                    .changed()
-                                                {
-                                                    graph_dirty = true;
+                                                    if ui
+                                                        .selectable_value(
+                                                            s,
+                                                            entry.rel_path.clone(),
+                                                            label,
+                                                        )
+                                                        .changed()
+                                                    {
+                                                        graph_dirty = true;
+                                                    }
                                                 }
                                             }
-                                        }
-                                    });
-                            });
+                                        });
+                                });
+                            } else if is_asset_path {
+                                child.weak("Asset list unavailable");
+                            } else if child
+                                .add(egui::TextEdit::singleline(s).desired_width((node_w - 86.0).max(48.0)))
+                                .changed()
+                            {
+                                graph_dirty = true;
+                            }
                         } else if child
                             .add(egui::TextEdit::singleline(s).desired_width((node_w - 86.0).max(48.0)))
                             .changed()
