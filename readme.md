@@ -87,17 +87,17 @@ See [`voodoo-rust/examples/README.md`](voodoo-rust/examples/README.md) for descr
 
 <p align="center">
   <img src="voodoo-rust/assets/icons/linux.webp" alt="Linux" width="64" style="margin-right: 22px;" />
-  <span> </span>
+  <span>&nbsp;&nbsp;</span>
   <img src="voodoo-rust/assets/icons/windows.png" alt="Windows" width="64" style="margin-right: 22px;" />
-  <span> </span>
+  <span>&nbsp;&nbsp;</span>
   <img src="voodoo-rust/assets/icons/macos.png" alt="macOS" width="64" style="margin-right: 22px;" />
-  <span> </span>
+  <span>&nbsp;&nbsp;</span>
   <img src="voodoo-rust/assets/icons/html5.png" alt="HTML5" width="64" style="margin-right: 22px;" />
-  <span> </span>
+  <span>&nbsp;&nbsp;</span>
   <img src="voodoo-rust/assets/icons/ios.png" alt="iOS" width="64" style="margin-right: 22px;" />
-  <span> </span>
+  <span>&nbsp;&nbsp;</span>
   <img src="voodoo-rust/assets/icons/steamdeck.png" alt="Steam Deck" width="64" style="margin-right: 22px;" />
-  <span> </span>
+  <span>&nbsp;&nbsp;</span>
   <img src="voodoo-rust/assets/icons/raspberrypi.png" alt="Raspberry Pi" width="64" />
 </p>
 
