@@ -4049,6 +4049,8 @@ impl VoodooEditorApp {
                                 .scroll_source(egui::scroll_area::ScrollSource::SCROLL_BAR)
                                 .auto_shrink([false, false])
                                 .show(ui, |ui| {
+                                    // Keep nested panel scrollbars clear of the outer panel scrollbar.
+                                    ui.set_width((ui.available_width() - 30.0).max(0.0));
                                     self.hierarchy.draw(
                                         ui,
                                         &mut self.scene,
