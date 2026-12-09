@@ -185,7 +185,7 @@ async fn remove_from_queues(state: &Arc<RwLock<RwLockState>>, peer_id: &str) {
 async fn leave_room(state: &Arc<RwLock<RwLockState>>, peer_id: &str) {
     let mut guard = state.write().await;
     let Some(room) = guard.peer_rooms.remove(peer_id) else { return; };
-    if let Some(peers) = guard.rooms.get_mut(&room) {
+    let room_empty = if let Some(peers) = guard.rooms.get_mut(&room) {
         peers.remove(peer_id);
         for peer_tx in peers.values() {
             let _ = peer_tx.send(Message::Text(
@@ -193,8 +193,11 @@ async fn leave_room(state: &Arc<RwLock<RwLockState>>, peer_id: &str) {
                     .unwrap_or_default().into()
             ));
         }
-        if peers.is_empty() { guard.rooms.remove(&room); }
-    }
+        peers.is_empty()
+    } else {
+        false
+    };
+    if room_empty { guard.rooms.remove(&room); }
 }
 
 async fn relay_packet(
