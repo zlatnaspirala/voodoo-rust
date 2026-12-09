@@ -110,4 +110,5 @@ pub struct GpuWaterUniforms {
 pub struct GpuPostFxUniforms {
     pub screen_bloom_exposure_gamma: [f32; 4],
     pub flags: [u32; 4],
+    pub motion_params: [f32; 4],
 }

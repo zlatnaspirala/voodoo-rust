@@ -359,6 +359,16 @@ pub enum OpCode {
     SetWaterWaveSpeed { speed_reg: u16 },
     SetBloomStrength { strength_reg: u16 },
     SetExposure { exposure_reg: u16 },
+    SetPostProcessing { enabled_reg: u16 },
+    AddFXAA { enabled_reg: u16 },
+    AddMotionBlur { enabled_reg: u16, strength_reg: u16 },
+    SetMotionBlurStrength { strength_reg: u16 },
+    ConfigurePostProcessing {
+        enabled_reg: u16,
+        bloom_reg: u16,
+        fxaa_reg: u16,
+        motion_blur_reg: u16,
+    },
 
     // Camera, Granular Multiplayer WebRTC Sync/Emit & Debug
     SetCameraFov { fov_deg_reg: u16 },

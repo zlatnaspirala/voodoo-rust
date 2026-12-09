@@ -15,9 +15,13 @@ pub struct RenderSettings {
     pub enable_ssr: bool,
     pub enable_contact_shadows: bool,
     pub enable_planar_water: bool,
+    pub enable_postfx: bool,
     pub enable_bloom: bool,
+    pub enable_fxaa: bool,
+    pub enable_motion_blur: bool,
     pub pcss_softness: f32,
     pub bloom_strength: f32,
+    pub motion_blur_strength: f32,
     pub exposure: f32,
     pub cull_mode: CullModeKind,
 }
@@ -29,9 +33,13 @@ impl Default for RenderSettings {
             enable_ssr: true,
             enable_contact_shadows: true,
             enable_planar_water: true,
+            enable_postfx: true,
             enable_bloom: true,
+            enable_fxaa: true,
+            enable_motion_blur: true,
             pcss_softness: 1.5,
             bloom_strength: 0.45,
+            motion_blur_strength: 0.5,
             exposure: 1.15,
             cull_mode: CullModeKind::LodBuckets,
         }
@@ -68,6 +76,8 @@ struct FrameTargets {
     ssr_view: TextureViewHandle,
     ssr_hist_tex: TextureHandle,
     ssr_hist_view: TextureViewHandle,
+    post_ldr_tex: TextureHandle,
+    post_ldr_view: TextureViewHandle,
 }
 
 impl FrameTargets {
@@ -200,6 +210,27 @@ impl FrameTargets {
         let (ssr_tex, ssr_view) = make_hdr(rhi, "SceneSSR");
         let (ssr_hist_tex, ssr_hist_view) = make_hdr(rhi, "SceneSSRHistory");
 
+        let surface_fmt = rhi.caps().surface_format;
+        let post_ldr_tex = rhi.create_texture(&TextureDescriptor {
+            label: "PostFxLDR",
+            width: w,
+            height: h,
+            depth_or_layers: 1,
+            mip_levels: 1,
+            format: surface_fmt,
+            usage: TextureUsage::RENDER_TARGET | TextureUsage::SAMPLED,
+            dimension: TextureDimension::D2,
+        });
+        let post_ldr_view = rhi.create_texture_view(&TextureViewDescriptor {
+            label: "PostFxLDRView",
+            texture: post_ldr_tex,
+            base_mip_level: 0,
+            mip_level_count: 1,
+            base_array_layer: 0,
+            array_layer_count: 1,
+            dimension: TextureDimension::D2,
+        });
+
         Self {
             width: w,
             height: h,
@@ -218,6 +249,8 @@ impl FrameTargets {
             ssr_view,
             ssr_hist_tex,
             ssr_hist_view,
+            post_ldr_tex,
+            post_ldr_view,
         }
     }
 
@@ -239,6 +272,8 @@ impl FrameTargets {
         rhi.destroy_texture(self.ssr_tex);
         rhi.destroy_texture_view(self.ssr_hist_view);
         rhi.destroy_texture(self.ssr_hist_tex);
+        rhi.destroy_texture_view(self.post_ldr_view);
+        rhi.destroy_texture(self.post_ldr_tex);
     }
 }
 
@@ -984,17 +1019,23 @@ impl VoodooRenderer {
                     });
                 }
 
-                self.graph.record("PostFxBloomAgX", encoder, |enc| {
+                self.graph.record("PostFxPipeline", encoder, |enc| {
                     gpu.postfx_pass.execute(
                         rhi,
                         enc,
                         final_hdr_view,
+                        targets.motion_view,
+                        targets.post_ldr_view,
                         surface_view,
                         targets.width,
                         targets.height,
                         self.settings.bloom_strength,
                         self.settings.exposure,
+                        self.settings.motion_blur_strength,
+                        self.settings.enable_postfx,
                         self.settings.enable_bloom,
+                        self.settings.enable_fxaa,
+                        self.settings.enable_motion_blur,
                     );
                 });
 

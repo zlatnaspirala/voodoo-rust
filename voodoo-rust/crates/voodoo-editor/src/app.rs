@@ -1805,6 +1805,31 @@ impl<'a> EngineScriptHost for AppScriptHost<'a> {
     fn set_exposure(&mut self, exposure: f32) {
         self.renderer.settings.exposure = exposure.clamp(0.1, 4.0);
     }
+    fn set_post_processing_enabled(&mut self, enabled: bool) {
+        self.renderer.settings.enable_postfx = enabled;
+    }
+    fn set_fxaa_enabled(&mut self, enabled: bool) {
+        self.renderer.settings.enable_fxaa = enabled;
+    }
+    fn set_motion_blur_enabled(&mut self, enabled: bool, strength: f32) {
+        self.renderer.settings.enable_motion_blur = enabled;
+        self.renderer.settings.motion_blur_strength = strength.clamp(0.0, 2.0);
+    }
+    fn set_motion_blur_strength(&mut self, strength: f32) {
+        self.renderer.settings.motion_blur_strength = strength.clamp(0.0, 2.0);
+    }
+    fn configure_post_processing(
+        &mut self,
+        enabled: bool,
+        bloom: bool,
+        fxaa: bool,
+        motion_blur: bool,
+    ) {
+        self.renderer.settings.enable_postfx = enabled;
+        self.renderer.settings.enable_bloom = bloom;
+        self.renderer.settings.enable_fxaa = fxaa;
+        self.renderer.settings.enable_motion_blur = motion_blur;
+    }
     fn set_camera_fov(&mut self, fov_deg: f32) {
         self.scene.camera.fov_y_rad = fov_deg.clamp(25.0, 115.0).to_radians();
     }
@@ -4073,9 +4098,13 @@ impl VoodooEditorApp {
                                             self.renderer.settings.enable_hiz_occlusion,
                                             self.renderer.settings.enable_ssr,
                                             self.renderer.settings.enable_contact_shadows,
+                                            self.renderer.settings.enable_postfx,
                                             self.renderer.settings.enable_bloom,
+                                            self.renderer.settings.enable_fxaa,
+                                            self.renderer.settings.enable_motion_blur,
                                             self.renderer.settings.pcss_softness.to_bits(),
                                             self.renderer.settings.bloom_strength.to_bits(),
+                                            self.renderer.settings.motion_blur_strength.to_bits(),
                                             self.renderer.settings.exposure.to_bits(),
                                             self.renderer.settings.cull_mode,
                                         );
@@ -4088,9 +4117,13 @@ impl VoodooEditorApp {
                                             self.renderer.settings.enable_hiz_occlusion,
                                             self.renderer.settings.enable_ssr,
                                             self.renderer.settings.enable_contact_shadows,
+                                            self.renderer.settings.enable_postfx,
                                             self.renderer.settings.enable_bloom,
+                                            self.renderer.settings.enable_fxaa,
+                                            self.renderer.settings.enable_motion_blur,
                                             self.renderer.settings.pcss_softness.to_bits(),
                                             self.renderer.settings.bloom_strength.to_bits(),
+                                            self.renderer.settings.motion_blur_strength.to_bits(),
                                             self.renderer.settings.exposure.to_bits(),
                                             self.renderer.settings.cull_mode,
                                         );
@@ -5469,9 +5502,13 @@ impl VoodooEditorApp {
                 enable_ssr: self.renderer.settings.enable_ssr,
                 enable_contact_shadows: self.renderer.settings.enable_contact_shadows,
                 enable_planar_water: self.renderer.settings.enable_planar_water,
+                enable_postfx: self.renderer.settings.enable_postfx,
                 enable_bloom: self.renderer.settings.enable_bloom,
+                enable_fxaa: self.renderer.settings.enable_fxaa,
+                enable_motion_blur: self.renderer.settings.enable_motion_blur,
                 pcss_softness: self.renderer.settings.pcss_softness,
                 bloom_strength: self.renderer.settings.bloom_strength,
+                motion_blur_strength: self.renderer.settings.motion_blur_strength,
                 exposure: self.renderer.settings.exposure,
                 cull_meshlet64: self.renderer.settings.cull_mode == CullModeKind::Meshlet64,
             },
@@ -5696,9 +5733,13 @@ impl VoodooEditorApp {
         self.renderer.settings.enable_ssr = doc.render.enable_ssr;
         self.renderer.settings.enable_contact_shadows = doc.render.enable_contact_shadows;
         self.renderer.settings.enable_planar_water = doc.render.enable_planar_water;
+        self.renderer.settings.enable_postfx = doc.render.enable_postfx;
         self.renderer.settings.enable_bloom = doc.render.enable_bloom;
+        self.renderer.settings.enable_fxaa = doc.render.enable_fxaa;
+        self.renderer.settings.enable_motion_blur = doc.render.enable_motion_blur;
         self.renderer.settings.pcss_softness = doc.render.pcss_softness;
         self.renderer.settings.bloom_strength = doc.render.bloom_strength;
+        self.renderer.settings.motion_blur_strength = doc.render.motion_blur_strength;
         self.renderer.settings.exposure = doc.render.exposure;
         self.renderer.settings.cull_mode = if doc.render.cull_meshlet64 {
             CullModeKind::Meshlet64

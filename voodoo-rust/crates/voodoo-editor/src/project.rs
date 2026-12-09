@@ -95,15 +95,31 @@ pub struct SavedEntity {
     pub sub_script: Option<SubScriptData>,
 }
 
+fn default_true() -> bool {
+    true
+}
+
+fn default_motion_blur_strength() -> f32 {
+    0.5
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SavedRenderSettings {
     pub enable_hiz_occlusion: bool,
     pub enable_ssr: bool,
     pub enable_contact_shadows: bool,
     pub enable_planar_water: bool,
+    #[serde(default = "default_true")]
+    pub enable_postfx: bool,
     pub enable_bloom: bool,
+    #[serde(default = "default_true")]
+    pub enable_fxaa: bool,
+    #[serde(default = "default_true")]
+    pub enable_motion_blur: bool,
     pub pcss_softness: f32,
     pub bloom_strength: f32,
+    #[serde(default = "default_motion_blur_strength")]
+    pub motion_blur_strength: f32,
     pub exposure: f32,
     pub cull_meshlet64: bool,
 }
