@@ -1,0 +1,106 @@
+name: VOODOO RUST - Performance Baseline
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "voodoo-rust/**"
+      - ".github/workflows/performance-baseline.yml"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux-release-baseline:
+    name: Linux release size, timings and dependency features
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential pkg-config cmake \
+            libvulkan-dev libx11-dev libxcursor-dev \
+            libxrandr-dev libxi-dev libxkbcommon-dev \
+            libwayland-dev libasound2-dev
+
+      - name: Capture dependency feature trees
+        working-directory: voodoo-rust
+        shell: bash
+        run: |
+          mkdir -p ../performance-baseline/dependency-trees
+          targets=(
+            x86_64-unknown-linux-gnu
+            x86_64-pc-windows-msvc
+            aarch64-apple-darwin
+            aarch64-linux-android
+            x86_64-linux-android
+            aarch64-unknown-linux-gnu
+            armv7-unknown-linux-gnueabihf
+            wasm32-unknown-emscripten
+          )
+          for target in "${targets[@]}"; do
+            echo "Capturing voodoo-editor feature tree for $target"
+            if cargo tree -e features -p voodoo-editor --target "$target" \
+              > "../performance-baseline/dependency-trees/voodoo-editor-$target.txt" 2>&1; then
+              echo "OK: $target"
+            else
+              echo "FAILED: $target (details are in its report file)"
+            fi
+          done
+          cargo tree -e features -p voodoo-signaling --target x86_64-unknown-linux-gnu \
+            > ../performance-baseline/dependency-trees/voodoo-signaling-x86_64-unknown-linux-gnu.txt
+
+      - name: Build Linux release with compiler timings
+        working-directory: voodoo-rust
+        run: |
+          cargo build -p voodoo-editor --release --timings
+          cargo build -p voodoo-signaling --release --timings
+
+      - name: Write baseline report
+        working-directory: voodoo-rust
+        shell: bash
+        run: |
+          mkdir -p ../performance-baseline
+          {
+            echo "# VOODOO RUST performance baseline"
+            echo
+            echo "- Commit: $GITHUB_SHA"
+            echo "- Runner: $RUNNER_OS / Ubuntu 24.04"
+            echo "- Rust: $(rustc --version)"
+            echo "- Cargo: $(cargo --version)"
+            echo
+            echo "## Release executable sizes"
+            echo
+            for binary in target/release/voodoo-editor target/release/voodoo-signaling; do
+              if [ -f "$binary" ]; then
+                printf -- "- %s: %s bytes\n" "$binary" "$(stat -c '%s' "$binary")"
+              else
+                printf -- "- %s: not found\n" "$binary"
+              fi
+            done
+            echo
+            echo "## Release output files"
+            echo
+            find target/release -maxdepth 1 -type f -executable -printf '%f %s bytes\n' | sort
+            echo
+            echo "## Cargo.lock package count"
+            echo
+            grep -c '^\[\[package\]\]' Cargo.lock
+          } > ../performance-baseline/report.md
+          cp -r target/cargo-timings ../performance-baseline/cargo-timings 2>/dev/null || true
+
+      - name: Upload performance baseline
+        uses: actions/upload-artifact@v4
+        with:
+          name: voodoo-rust-performance-baseline-${{ github.sha }}
+          path: performance-baseline/
+          if-no-files-found: error
+          retention-days: 30
