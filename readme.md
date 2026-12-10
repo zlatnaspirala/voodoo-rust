@@ -5,7 +5,7 @@
 >
 > Web app is only for docs page, nothing relation with core.
 > Web app docs is duplicated for now because google ai studio not tolarate 
-> emprty rood folder. On first release root will be cleaned.
+> empty rood folder. On first release root will be cleaned.
 > Before release in main focus is functionality of multiplatform build pass,
 > dedicated server scale and editor GUI. Render improvment of graphics inself 
 > comes after. We only need build passed - render not in focus.
