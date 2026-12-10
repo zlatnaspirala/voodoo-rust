@@ -214,10 +214,64 @@ fn package_command_available(cmd: &str) -> bool {
         .is_ok()
 }
 
+fn linux_package_toolchain_status() -> Result<(), String> {
+    // A native Linux host already has the correct linker ABI for this target.
+    if cfg!(target_os = "linux") {
+        return Ok(());
+    }
+
+    const LINUX_LINKER: &str = "x86_64-linux-gnu-gcc";
+    const LINUX_RUST_TARGET: &str = "x86_64-unknown-linux-gnu";
+
+    if !package_command_available(LINUX_LINKER) {
+        return Err(format!(
+            "Missing Linux cross-linker: {LINUX_LINKER}. Install an x86_64 Linux GNU cross-toolchain and add its bin directory to PATH."
+        ));
+    }
+
+    let linker_target = Command::new(LINUX_LINKER)
+        .arg("-dumpmachine")
+        .output()
+        .map_err(|error| format!("Could not run {LINUX_LINKER}: {error}"))?;
+    if !linker_target.status.success() {
+        return Err(format!(
+            "{LINUX_LINKER} could not report its target architecture. Check the cross-toolchain installation."
+        ));
+    }
+    let linker_triple = String::from_utf8_lossy(&linker_target.stdout)
+        .trim()
+        .to_owned();
+    if !linker_triple.starts_with("x86_64-linux-gnu") {
+        return Err(format!(
+            "Wrong Linux linker target: {LINUX_LINKER} reports '{linker_triple}', expected x86_64-linux-gnu."
+        ));
+    }
+
+    let installed_targets = Command::new("rustup")
+        .args(["target", "list", "--installed"])
+        .output()
+        .map_err(|error| format!(
+            "Could not run rustup to check the Rust target: {error}. Install rustup and run: rustup target add {LINUX_RUST_TARGET}"
+        ))?;
+    if !installed_targets.status.success() {
+        return Err(format!(
+            "rustup target check failed. Run: rustup target add {LINUX_RUST_TARGET}"
+        ));
+    }
+    let targets = String::from_utf8_lossy(&installed_targets.stdout);
+    if !targets.lines().any(|target| target.trim() == LINUX_RUST_TARGET) {
+        return Err(format!(
+            "Missing Rust target: {LINUX_RUST_TARGET}. Install it with: rustup target add {LINUX_RUST_TARGET}"
+        ));
+    }
+
+    Ok(())
+}
+
 impl PackageTarget {
     fn is_supported_on_host(self) -> bool {
         match self {
-            Self::Linux => cfg!(target_os = "linux") || package_command_available("x86_64-linux-gnu-gcc"),
+            Self::Linux => linux_package_toolchain_status().is_ok(),
             Self::MacOS => cfg!(target_os = "macos"),
             _ => true,
         }
@@ -793,8 +847,8 @@ fn run_platform_package_build(
             format!("Web build completed: shell.html, voodoo-editor.js, voodoo_editor.data and voodoo_editor.wasm copied to {}", output_dir.display())
         }
         PackageTarget::Linux => {
-            if !PackageTarget::Linux.is_supported_on_host() {
-                return "Linux packaging requires a Linux host or x86_64-linux-gnu-gcc + rustup target x86_64-unknown-linux-gnu.".into();
+            if let Err(error) = linux_package_toolchain_status() {
+                return format!("Linux packaging toolchain validation failed: {error}");
             }
             command.args(["build", "-p", "voodoo-editor", "--release"]);
             if !cfg!(target_os = "linux") {
@@ -2854,6 +2908,7 @@ pub struct VoodooEditorApp {
     package_android_tv_output: String,
     package_raspberry_pi_output: String,
     can_build_linux: bool,
+    linux_toolchain_status: String,
     can_build_macos: bool,
     package_icon_textures: HashMap<&'static str, egui::TextureHandle>,
     package_use_jolt: bool,
@@ -3341,6 +3396,9 @@ impl VoodooEditorApp {
             package_android_tv_output: "packages/android-tv".into(),
             package_raspberry_pi_output: "packages/raspberry-pi".into(),
             can_build_linux: PackageTarget::Linux.is_supported_on_host(),
+            linux_toolchain_status: linux_package_toolchain_status()
+                .map(|()| "Linux packaging toolchain ready.".to_owned())
+                .unwrap_or_else(|error| error),
             can_build_macos: PackageTarget::MacOS.is_supported_on_host(),
             package_icon_textures: HashMap::new(),
             package_use_jolt: false,
@@ -4507,14 +4565,12 @@ impl VoodooEditorApp {
                             if let Some(icon) = linux_icon {
                                 ui.add(egui::Image::new((icon, egui::vec2(22.0, 22.0))));
                             }
-                            let resp = ui
-                                .add_enabled(self.can_build_linux, egui::Button::new("Build Linux…"))
-                                .on_disabled_hover_text(
-                                    "Linux builds require a Linux host or x86_64-linux-gnu-gcc in PATH.",
-                                );
-                            if resp.clicked() {
+                            if ui.button("Build Linux…").clicked() {
                                 self.package_target_popup = Some(PackageTarget::Linux);
                                 ui.close_menu();
+                            }
+                            if !self.can_build_linux {
+                                ui.small("Toolchain missing — open to inspect and validate.");
                             }
                         });
                         let macos_icon = self.package_icon_id(
@@ -5138,9 +5194,31 @@ impl VoodooEditorApp {
                             PackageTarget::Linux => {
                                 ui.label("Linux x86_64 · Cargo release profile");
                                 ui.checkbox(&mut self.package_use_jolt, "Compile with Jolt Physics (jolt-cpp)");
-                                if !self.can_build_linux {
-                                    ui.colored_label(egui::Color32::YELLOW, "Requires a Linux host or x86_64-linux-gnu-gcc in PATH.");
+                                ui.horizontal(|ui| {
+                                    if ui.button("Validate toolchain").clicked() {
+                                        match linux_package_toolchain_status() {
+                                            Ok(()) => {
+                                                self.can_build_linux = true;
+                                                self.linux_toolchain_status = "Linux packaging toolchain ready.".into();
+                                            }
+                                            Err(error) => {
+                                                self.can_build_linux = false;
+                                                self.linux_toolchain_status = error;
+                                            }
+                                        }
+                                    }
+                                    if self.can_build_linux {
+                                        ui.colored_label(egui::Color32::LIGHT_GREEN, "Ready");
+                                    } else {
+                                        ui.colored_label(egui::Color32::YELLOW, "Not ready");
+                                    }
+                                });
+                                if self.can_build_linux {
+                                    ui.label(self.linux_toolchain_status.as_str());
+                                } else {
+                                    ui.colored_label(egui::Color32::YELLOW, self.linux_toolchain_status.as_str());
                                 }
+                                ui.small("Windows cross-build requires x86_64-linux-gnu-gcc and the Rust x86_64-unknown-linux-gnu target.");
                                 ui.small("Builds a standalone Linux binary and copies assets/ into the package folder.");
                             }
                             PackageTarget::MacOS => {
