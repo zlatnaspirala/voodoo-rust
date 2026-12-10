@@ -79,7 +79,7 @@ jobs:
             echo
             echo "## Release executable sizes"
             echo
-            for binary in target/release/voodoo-editor target/release/voodoo-signaling; do
+            for binary in target/release/voodoo-editor-app target/release/voodoo-signaling; do
               if [ -f "$binary" ]; then
                 printf -- "- %s: %s bytes\n" "$binary" "$(stat -c '%s' "$binary")"
               else
