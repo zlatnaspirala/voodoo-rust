@@ -8,7 +8,7 @@ fn main() {
     run_example("01 — Draw Spinning PBR Cube", |rhi| {
         let mut app = VoodooEditorApp::new_blank(rhi);
         app.node_canvas.script_running = false;
-        app.camera_dist = 8.0;
+        app.controllers.orbit.distance = 8.0;
 
         let cube_bucket = create_box(Vec3::splat(1.0));
         let floor_bucket = create_plane(18.0, 8);

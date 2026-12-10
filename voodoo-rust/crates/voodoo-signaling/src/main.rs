@@ -127,6 +127,10 @@ async fn join_room(
 ) {
     let mut guard = state.write().await;
     if guard.peer_rooms.contains_key(peer_id) { return; }
+    guard.queues.retain(|_, waiting| {
+        waiting.retain(|peer| peer.peer_id != peer_id);
+        !waiting.is_empty()
+    });
     let peers = guard.rooms.entry(room.to_string()).or_default();
     let existing: Vec<String> = peers.keys().cloned().collect();
     for peer_tx in peers.values() {
@@ -327,5 +331,29 @@ mod tests {
             }
         }).await.expect("matched players should share gameplay packets");
         assert!(matches!(received.first(), Some(ReplicationPacket::PositionSync { entity_slot: 3, .. })));
+    }
+
+    #[tokio::test]
+    async fn joining_room_removes_peer_from_matchmaking_queue() {
+        let state = Arc::new(RwLock::new(SignalingState::default()));
+        let (queued_tx, _queued_rx) = mpsc::channel(16);
+        let (joining_tx, _joining_rx) = mpsc::channel(16);
+        let (other_tx, _other_rx) = mpsc::channel(16);
+
+        enqueue_match(&state, "peer-1", "deathmatch", "local", 2, &queued_tx).await;
+        join_room(&state, "peer-1", "private-room", &joining_tx).await;
+        enqueue_match(&state, "peer-2", "deathmatch", "local", 2, &other_tx).await;
+
+        let guard = state.read().await;
+        assert_eq!(guard.peer_rooms.get("peer-1").map(String::as_str), Some("private-room"));
+        assert_eq!(
+            guard.rooms.get("private-room").map(|peers| peers.len()),
+            Some(1)
+        );
+        assert_eq!(
+            guard.queues.get("deathmatch|local|2").map(VecDeque::len),
+            Some(1)
+        );
+        assert!(guard.peer_rooms.get("peer-2").is_none());
     }
 }

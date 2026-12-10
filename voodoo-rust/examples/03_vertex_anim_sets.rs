@@ -8,7 +8,7 @@ fn main() {
     run_example("03 — GPU Vertex Animation Sets & Planar Reflections", |rhi| {
         let mut app = VoodooEditorApp::new_blank(rhi);
         app.node_canvas.script_running = false;
-        app.camera_dist = 16.5;
+        app.controllers.orbit.distance = 16.5;
 
         let sphere_b = create_pbr_sphere(1.25, 32, 48);
         let cyl_b = create_cylinder(0.85, 0.85, 3.2, 32);

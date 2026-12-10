@@ -9,7 +9,7 @@ fn main() {
     run_example("05 — Jolt Multi-Body Ragdoll Physics", |rhi| {
         let mut app = VoodooEditorApp::new_blank(rhi);
         app.node_canvas.script_running = false;
-        app.camera_dist = 14.0;
+        app.controllers.orbit.distance = 14.0;
 
         let floor_b = create_plane(26.0, 8);
         let limb_b = create_capsule(0.22, 0.55, 8, 16);
