@@ -53,6 +53,7 @@ name = "10_kinematic_custom_aabb"
 path = "../../examples/10_kinematic_custom_aabb.rs"
 
 [dependencies]
+voodoo-ui = { path = "../voodoo-ui" }
 voodoo-core = { path = "../voodoo-core" }
 voodoo-rhi = { path = "../voodoo-rhi" }
 voodoo-gltf = { path = "../voodoo-gltf" }

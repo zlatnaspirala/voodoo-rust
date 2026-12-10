@@ -6,7 +6,7 @@ use crate::project::{
     SavedRenderSettings, SubScriptData,
 };
 use crate::ui::assets_panel::{AssetsPanelAction, AssetsPanelState};
-use crate::ui::game_ui::{UiCanvas, UiElementKind, UiInteractionEvent};
+use crate::ui::game_ui::{UiCanvas, UiCanvasEditorExt, UiElementKind, UiInteractionEvent};
 use crate::ui::gizmo::{GizmoMode, GizmoState};
 use crate::ui::hierarchy::{HierarchyUiState, PendingSpawnKind};
 use crate::ui::node_canvas::{GraphEditorTab, NodeCanvasState};
@@ -39,6 +39,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
+#[cfg(unix)]
+use std::time::Duration;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -219,34 +221,103 @@ fn package_workspace_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// Stops a previous instance that has the exact release binary open, then removes that
-/// binary so Cargo does not try to overwrite a still-running executable on Windows.
-fn prepare_dedicated_server_binary(executable: &Path) -> Result<(), String> {
-    if !executable.exists() {
-        return Ok(());
-    }
+#[cfg(not(target_arch = "wasm32"))]
+const VOODOO_SIGNALING_PORT: u16 = 9090;
+
+#[cfg(not(target_arch = "wasm32"))]
+fn prepare_signaling_port(workspace: &Path) -> Result<(), String> {
+    let executable = workspace.join("target").join("release").join(if cfg!(windows) {
+        "voodoo-signaling.exe"
+    } else {
+        "voodoo-signaling"
+    });
+    let target = std::fs::canonicalize(&executable).unwrap_or(executable);
+    let target = target.to_string_lossy().into_owned();
 
     #[cfg(windows)]
     {
-        let target = std::fs::canonicalize(executable)
-            .map_err(|error| format!("could not resolve {}: {error}", executable.display()))?;
-        let target = target.to_string_lossy().replace('\'', "''");
+        let target = target.replace('\'', "''");
         let script = format!(
-            "$target = '{target}'; $procs = Get-CimInstance Win32_Process -Filter \"Name='voodoo-signaling.exe'\" | Where-Object {{ $_.ExecutablePath -and $_.ExecutablePath.Equals($target, [StringComparison]::OrdinalIgnoreCase) }}; foreach ($proc in $procs) {{ Stop-Process -Id $proc.ProcessId -Force -ErrorAction Stop; Wait-Process -Id $proc.ProcessId -Timeout 10 -ErrorAction SilentlyContinue }}"
+            "$target = [IO.Path]::GetFullPath('{target}'); \
+             $connections = @(Get-NetTCPConnection -LocalPort {VOODOO_SIGNALING_PORT} -State Listen -ErrorAction SilentlyContinue); \
+             $pids = @($connections | Select-Object -ExpandProperty OwningProcess -Unique); \
+             if ($pids.Count -eq 0) {{ exit 0 }}; \
+             $procs = @(); \
+             foreach ($processId in $pids) {{ \
+                 $proc = Get-CimInstance Win32_Process -Filter \"ProcessId=$processId\"; \
+                 if (!$proc -or $proc.Name -ne 'voodoo-signaling.exe' -or !$proc.ExecutablePath -or \
+                     !([IO.Path]::GetFullPath($proc.ExecutablePath)).Equals($target, [StringComparison]::OrdinalIgnoreCase)) {{ \
+                     [Console]::Error.WriteLine(\"Port {VOODOO_SIGNALING_PORT} is occupied by another or unverifiable process (PID $processId); leaving it untouched.\"); \
+                     exit 2 \
+                 }}; \
+                 $procs += $proc \
+             }}; \
+             foreach ($proc in $procs) {{ Stop-Process -Id $proc.ProcessId -Force -ErrorAction Stop }}; \
+             foreach ($proc in $procs) {{ Wait-Process -Id $proc.ProcessId -Timeout 10 -ErrorAction SilentlyContinue }}; \
+             Start-Sleep -Milliseconds 250; \
+             if (Get-NetTCPConnection -LocalPort {VOODOO_SIGNALING_PORT} -State Listen -ErrorAction SilentlyContinue) {{ \
+                 [Console]::Error.WriteLine(\"Port {VOODOO_SIGNALING_PORT} is still occupied after stopping the previous Voodoo server.\"); exit 3 \
+             }}"
         );
-        let status = Command::new("powershell")
+        let output = Command::new("powershell")
             .args(["-NoProfile", "-NonInteractive", "-Command", &script])
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
-            .status()
-            .map_err(|error| format!("could not stop a previous signaling server: {error}"))?;
-        if !status.success() {
-            return Err("Windows could not stop the previous signaling server".into());
+            .output()
+            .map_err(|error| format!("could not inspect signaling port {VOODOO_SIGNALING_PORT}: {error}"))?;
+        if !output.status.success() {
+            let detail = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            return Err(if detail.is_empty() {
+                format!("could not prepare signaling port {VOODOO_SIGNALING_PORT} ({})", output.status)
+            } else {
+                detail
+            });
         }
     }
 
-    std::fs::remove_file(executable)
-        .map_err(|error| format!("could not remove old executable {}: {error}", executable.display()))
+    #[cfg(unix)]
+    {
+        let listeners = Command::new("lsof")
+            .args(["-nP", "-t", &format!("-iTCP:{VOODOO_SIGNALING_PORT}"), "-sTCP:LISTEN"])
+            .output()
+            .map_err(|error| format!("could not inspect signaling port {VOODOO_SIGNALING_PORT} (install lsof): {error}"))?;
+        for pid in String::from_utf8_lossy(&listeners.stdout).lines().filter(|pid| !pid.trim().is_empty()) {
+            let executable_info = Command::new("lsof")
+                .args(["-a", "-p", pid, "-d", "txt", "-Fn"])
+                .output()
+                .map_err(|error| format!("could not verify process {pid}: {error}"))?;
+            let owns_expected_binary = String::from_utf8_lossy(&executable_info.stdout)
+                .lines()
+                .filter_map(|line| line.strip_prefix('n'))
+                .any(|path| path == target);
+            if !owns_expected_binary {
+                return Err(format!(
+                    "Port {VOODOO_SIGNALING_PORT} is occupied by another or unverifiable process (PID {pid}); leaving it untouched."
+                ));
+            }
+            let status = Command::new("kill")
+                .args(["-TERM", pid])
+                .status()
+                .map_err(|error| format!("could not stop previous signaling server (PID {pid}): {error}"))?;
+            if !status.success() {
+                return Err(format!("could not stop previous signaling server (PID {pid})"));
+            }
+        }
+        for _ in 0..20 {
+            let check = Command::new("lsof")
+                .args(["-nP", "-t", &format!("-iTCP:{VOODOO_SIGNALING_PORT}"), "-sTCP:LISTEN"])
+                .output()
+                .map_err(|error| format!("could not recheck signaling port {VOODOO_SIGNALING_PORT}: {error}"))?;
+            if String::from_utf8_lossy(&check.stdout).trim().is_empty() {
+                return Ok(());
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        return Err(format!("signaling port {VOODOO_SIGNALING_PORT} is still occupied"));
+    }
+
+    #[cfg(windows)]
+    Ok(())
 }
 
 fn package_path_status(path: &str) -> Result<(), String> {
@@ -2648,13 +2719,8 @@ impl VoodooEditorApp {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let workspace = package_workspace_root();
-            let server_exe = workspace.join(if cfg!(windows) {
-                "target/release/voodoo-signaling.exe"
-            } else {
-                "target/release/voodoo-signaling"
-            });
-            if let Err(error) = prepare_dedicated_server_binary(&server_exe) {
-                self.dedicated_server_status = format!("Could not prepare dedicated server: {error}");
+            if let Err(error) = prepare_signaling_port(&workspace) {
+                self.dedicated_server_status = format!("Could not start dedicated server: {error}");
                 return;
             }
             let mut command = Command::new("cargo");
@@ -2688,7 +2754,7 @@ impl VoodooEditorApp {
                     self.signaling_log.clear();
                     self.signaling_log_rx = Some(rx);
                     self.dedicated_server = Some(child);
-                    self.dedicated_server_status = "Starting WebRTC signaling service on port 9090…".into();
+                    self.dedicated_server_status = format!("Starting WebRTC signaling service on port {VOODOO_SIGNALING_PORT}…");
                 }
                 Err(e) => self.dedicated_server_status = format!("Could not start dedicated server: {e}"),
             }
@@ -2699,24 +2765,28 @@ impl VoodooEditorApp {
         if let Some(mut child) = self.dedicated_server.take() {
             #[cfg(windows)]
             {
-                // `cargo run` owns a separate signaling-server child. Terminate its process
-                // tree so the actual listener cannot outlive the editor process.
                 let _ = Command::new("taskkill")
                     .args(["/PID", &child.id().to_string(), "/T", "/F"])
-                    .stdout(Stdio::null()).stderr(Stdio::null()).status();
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status();
             }
             #[cfg(unix)]
             {
-                // The process group was created specifically for this server launch.
                 let group = format!("-{}", child.id());
-                let _ = Command::new("kill").args(["-TERM", "--", &group])
-                    .stdout(Stdio::null()).stderr(Stdio::null()).status();
+                let _ = Command::new("kill")
+                    .args(["-TERM", "--", &group])
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status();
             }
             let _ = child.kill();
             let _ = child.wait();
-            self.dedicated_server_status = "WebRTC signaling service stopped".into();
-            self.signaling_log_rx = None;
+            #[cfg(not(target_arch = "wasm32"))]
+            let _ = prepare_signaling_port(&package_workspace_root());
         }
+        self.dedicated_server_status = "WebRTC signaling service stopped".into();
+        self.signaling_log_rx = None;
     }
 
     fn poll_dedicated_server(&mut self) {
@@ -2734,6 +2804,8 @@ impl VoodooEditorApp {
             Some(Ok(Some(status))) => {
                 self.dedicated_server_status = format!("WebRTC signaling service exited ({status})");
                 self.dedicated_server = None;
+                #[cfg(not(target_arch = "wasm32"))]
+                let _ = prepare_signaling_port(&package_workspace_root());
             }
             Some(Ok(None)) => self.dedicated_server_status = "WebRTC signaling service running · ws://127.0.0.1:9090/ws".into(),
             Some(Err(e)) => self.dedicated_server_status = format!("Server process check failed: {e}"),
