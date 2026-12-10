@@ -38,6 +38,7 @@ use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, Mutex};
 use std::thread;
 #[cfg(unix)]
 use std::time::Duration;
@@ -966,6 +967,7 @@ struct AppScriptHost<'a> {
     mesh_buckets: &'a mut HashMap<MeshId, GeometryBucket>,
     assets: &'a AssetRegistry,
     net: &'a mut NetworkSession,
+    http_response: Arc<Mutex<HttpResponseState>>,
     controllers: &'a mut ControllerRuntime,
     ui_canvas: &'a mut UiCanvas,
     last_ui_event_name: &'a str,
@@ -977,6 +979,14 @@ struct AppScriptHost<'a> {
     pointer_distance: f32,
     pointer_is_enter: bool,
     dt: f32,
+}
+
+#[derive(Default)]
+struct HttpResponseState {
+    status: u16,
+    body: String,
+    success: bool,
+    completed: bool,
 }
 
 impl<'a> AppScriptHost<'a> {
@@ -2085,6 +2095,81 @@ impl<'a> EngineScriptHost for AppScriptHost<'a> {
         self.net.connect(url, room);
     }
 
+    fn fetch_url(&mut self, method: &str, url: &str, body: &str, content_type: &str) {
+        let method_name = method.trim().to_ascii_uppercase();
+        let method = match ehttp::Method::parse(&method_name) {
+            Ok(method) => method,
+            Err(error) => {
+                if let Ok(mut response) = self.http_response.lock() {
+                    response.status = 0;
+                    response.body = format!("Invalid HTTP method: {error}");
+                    response.success = false;
+                    response.completed = true;
+                }
+                return;
+            }
+        };
+        if url.trim().is_empty() {
+            if let Ok(mut response) = self.http_response.lock() {
+                response.status = 0;
+                response.body = "URL cannot be empty".into();
+                response.success = false;
+                response.completed = true;
+            }
+            return;
+        }
+        if let Ok(mut response) = self.http_response.lock() {
+            response.status = 0;
+            response.body.clear();
+            response.success = false;
+            response.completed = false;
+        }
+
+        let response_state = Arc::clone(&self.http_response);
+        let include_body = method.contains_body();
+        let mut request = ehttp::Request::new(method, url, ehttp::Headers::default())
+            .with_timeout(Some(std::time::Duration::from_secs(15)));
+        if include_body {
+            request = request
+                .with_body(body.as_bytes().to_vec())
+                .with_header("Content-Type", content_type);
+        }
+        ehttp::fetch(request, move |result| {
+            if let Ok(mut response) = response_state.lock() {
+                match result {
+                    Ok(result) => {
+                        response.status = result.status;
+                        response.body = result
+                            .text()
+                            .map(str::to_owned)
+                            .unwrap_or_else(|| String::from_utf8_lossy(&result.bytes).into_owned());
+                        response.success = result.ok;
+                    }
+                    Err(error) => {
+                        response.status = 0;
+                        response.body = error.to_string();
+                        response.success = false;
+                    }
+                }
+                response.completed = true;
+            }
+        });
+    }
+
+    fn get_http_response(&self) -> (u16, String, bool, bool) {
+        self.http_response
+            .lock()
+            .map(|response| {
+                (
+                    response.status,
+                    response.body.clone(),
+                    response.success,
+                    response.completed,
+                )
+            })
+            .unwrap_or_default()
+    }
+
     fn net_get_peers(&self) -> (usize, bool) {
         (self.net.connected_peers(), self.net.is_connected())
     }
@@ -2579,6 +2664,7 @@ pub struct VoodooEditorApp {
     pub egui_ctx: egui::Context,
     pub egui_renderer: EguiRhiRenderer,
     pub script_vm: ScriptVm,
+    http_response: Arc<Mutex<HttpResponseState>>,
     pub node_canvas: NodeCanvasState,
     pub hierarchy: HierarchyUiState,
     pub ui_canvas: UiCanvas,
@@ -2711,6 +2797,7 @@ impl VoodooEditorApp {
             mesh_buckets: &mut self.mesh_buckets,
             assets: &self.assets,
             net: &mut self.net,
+            http_response: Arc::clone(&self.http_response),
             controllers: &mut self.controllers,
             ui_canvas: &mut self.ui_canvas,
             last_ui_event_name: &self.last_ui_event_name,
@@ -2755,6 +2842,7 @@ impl VoodooEditorApp {
             mesh_buckets: &mut self.mesh_buckets,
             assets: &self.assets,
             net: &mut self.net,
+            http_response: Arc::clone(&self.http_response),
             controllers: &mut self.controllers,
             ui_canvas: &mut self.ui_canvas,
             last_ui_event_name: &self.last_ui_event_name,
@@ -3031,6 +3119,7 @@ impl VoodooEditorApp {
             egui_ctx,
             egui_renderer: EguiRhiRenderer::new(rhi),
             script_vm: ScriptVm::new(),
+            http_response: Arc::new(Mutex::new(HttpResponseState::default())),
             node_canvas: NodeCanvasState::default(),
             hierarchy: HierarchyUiState::default(),
             ui_canvas: UiCanvas::default(),
@@ -3524,6 +3613,7 @@ impl VoodooEditorApp {
                 mesh_buckets: &mut self.mesh_buckets,
                 assets: &self.assets,
                 net: &mut self.net,
+                http_response: Arc::clone(&self.http_response),
                 controllers: &mut self.controllers,
                 ui_canvas: &mut self.ui_canvas,
                 last_ui_event_name: &self.last_ui_event_name,

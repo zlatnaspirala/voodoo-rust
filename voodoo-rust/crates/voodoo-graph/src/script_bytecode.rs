@@ -374,6 +374,18 @@ pub enum OpCode {
     SetCameraFov { fov_deg_reg: u16 },
     SendImpulseRpc { slot_reg: u16, impulse_reg: u16 },
     NetConnect { url_reg: u16, room_reg: u16 },
+    FetchUrl {
+        method_reg: u16,
+        url_reg: u16,
+        body_reg: u16,
+        content_type_reg: u16,
+    },
+    GetHttpResponse {
+        dst_status: u16,
+        dst_body: u16,
+        dst_success: u16,
+        dst_completed: u16,
+    },
     NetGetPeers { dst_peers: u16, dst_connected: u16 },
     NetActivateFullPosRot {
         slot_reg: u16,

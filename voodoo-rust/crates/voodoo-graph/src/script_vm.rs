@@ -226,6 +226,10 @@ pub trait EngineScriptHost {
     // Multiplayer Granular Replication & RPCs
     fn send_impulse_rpc(&mut self, _slot: usize, _impulse: Vec3) {}
     fn net_connect(&mut self, _url: &str, _room: &str) {}
+    fn fetch_url(&mut self, _method: &str, _url: &str, _body: &str, _content_type: &str) {}
+    fn get_http_response(&self) -> (u16, String, bool, bool) {
+        (0, String::new(), false, false)
+    }
     fn net_get_peers(&self) -> (usize, bool) {
         (0, false)
     }
@@ -1075,6 +1079,30 @@ impl ScriptVm {
                     let url = self.registers[*url_reg as usize].as_str();
                     let room = self.registers[*room_reg as usize].as_str();
                     host.net_connect(&url, &room);
+                }
+                OpCode::FetchUrl {
+                    method_reg,
+                    url_reg,
+                    body_reg,
+                    content_type_reg,
+                } => {
+                    let method = self.registers[*method_reg as usize].as_str();
+                    let url = self.registers[*url_reg as usize].as_str();
+                    let body = self.registers[*body_reg as usize].as_str();
+                    let content_type = self.registers[*content_type_reg as usize].as_str();
+                    host.fetch_url(&method, &url, &body, &content_type);
+                }
+                OpCode::GetHttpResponse {
+                    dst_status,
+                    dst_body,
+                    dst_success,
+                    dst_completed,
+                } => {
+                    let (status, body, success, completed) = host.get_http_response();
+                    self.registers[*dst_status as usize] = Value::Float(status as f32);
+                    self.registers[*dst_body as usize] = Value::Str(body);
+                    self.registers[*dst_success as usize] = Value::Bool(success);
+                    self.registers[*dst_completed as usize] = Value::Bool(completed);
                 }
                 OpCode::NetGetPeers {
                     dst_peers,

@@ -207,6 +207,8 @@ pub enum ScriptNodeKind {
     NetEmitSpriteAnim,
     NetEmitMaterial,
     PrintLog,
+    FetchUrl,
+    GetHttpResponse,
 
     // App & Game UI Operations
     UiOnClickElement,
@@ -367,7 +369,9 @@ pub fn script_node_category(kind: ScriptNodeKind) -> ScriptNodeCategory {
         | ScriptNodeKind::NetEmitVertexAnim
         | ScriptNodeKind::NetEmitSpriteAnim
         | ScriptNodeKind::NetEmitMaterial
-        | ScriptNodeKind::PrintLog => ScriptNodeCategory::RenderAndNet,
+        | ScriptNodeKind::PrintLog
+        | ScriptNodeKind::FetchUrl
+        | ScriptNodeKind::GetHttpResponse => ScriptNodeCategory::RenderAndNet,
 
         ScriptNodeKind::Event(EventKind::OnUiClick)
         | ScriptNodeKind::UiOnClickElement
@@ -528,6 +532,8 @@ pub fn script_node_catalog() -> &'static [ScriptNodeKind] {
         ScriptNodeKind::NetEmitMaterial,
         ScriptNodeKind::SendImpulseRpc,
         ScriptNodeKind::PrintLog,
+        ScriptNodeKind::FetchUrl,
+        ScriptNodeKind::GetHttpResponse,
         // App & Game UI Operations
         ScriptNodeKind::Event(EventKind::OnUiClick),
         ScriptNodeKind::UiOnClickElement,
@@ -1634,6 +1640,35 @@ pub fn script_node_spec(kind: ScriptNodeKind) -> (&'static str, Vec<PinDef>, Vec
             ],
             vec![PinDef::output("exec", PinType::Exec)],
         ),
+        ScriptNodeKind::FetchUrl => (
+            "Fetch URL",
+            vec![
+                PinDef::input_exec("exec"),
+                PinDef::input("method", PinType::String, PinDefault::String("GET".into())),
+                PinDef::input(
+                    "url",
+                    PinType::String,
+                    PinDefault::String("https://example.com/".into()),
+                ),
+                PinDef::input("body", PinType::String, PinDefault::String(String::new())),
+                PinDef::input(
+                    "content_type",
+                    PinType::String,
+                    PinDefault::String("application/json".into()),
+                ),
+            ],
+            vec![PinDef::output("exec", PinType::Exec)],
+        ),
+        ScriptNodeKind::GetHttpResponse => (
+            "Get HTTP Response",
+            vec![],
+            vec![
+                PinDef::output("status", PinType::Float),
+                PinDef::output("response", PinType::String),
+                PinDef::output("success", PinType::Bool),
+                PinDef::output("completed", PinType::Bool),
+            ],
+        ),
         ScriptNodeKind::NetGetPeers => (
             "Net Get Peers",
             vec![],
@@ -2210,6 +2245,22 @@ pub fn compile_visual_script(
                 });
                 reg_map.insert((*id, 0), dst_peers);
                 reg_map.insert((*id, 1), dst_connected);
+            }
+            ScriptNodeKind::GetHttpResponse => {
+                let dst_status = alloc_reg(&mut next_reg);
+                let dst_body = alloc_reg(&mut next_reg);
+                let dst_success = alloc_reg(&mut next_reg);
+                let dst_completed = alloc_reg(&mut next_reg);
+                data_ops.push(OpCode::GetHttpResponse {
+                    dst_status,
+                    dst_body,
+                    dst_success,
+                    dst_completed,
+                });
+                reg_map.insert((*id, 0), dst_status);
+                reg_map.insert((*id, 1), dst_body);
+                reg_map.insert((*id, 2), dst_success);
+                reg_map.insert((*id, 3), dst_completed);
             }
             ScriptNodeKind::Add => {
                 let a = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
@@ -3151,6 +3202,18 @@ fn emit_exec_node(
             let url_reg = resolve_in(node_id, 1);
             let room_reg = resolve_in(node_id, 2);
             ops.push(OpCode::NetConnect { url_reg, room_reg });
+        }
+        ScriptNodeKind::FetchUrl => {
+            let method_reg = resolve_in(node_id, 1);
+            let url_reg = resolve_in(node_id, 2);
+            let body_reg = resolve_in(node_id, 3);
+            let content_type_reg = resolve_in(node_id, 4);
+            ops.push(OpCode::FetchUrl {
+                method_reg,
+                url_reg,
+                body_reg,
+                content_type_reg,
+            });
         }
         ScriptNodeKind::NetActivateFullPosRot => {
             let slot_reg = resolve_in(node_id, 1);

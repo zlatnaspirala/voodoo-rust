@@ -70,6 +70,7 @@ image = { version = "0.25.10", default-features = false, features = ["png", "web
 log = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+ehttp = { version = "0.8", default-features = false, features = ["rustls-ring"] }
 
 [target.'cfg(not(target_os = "emscripten"))'.dependencies]
 voodoo-rhi-wgpu = { path = "../voodoo-rhi-wgpu" }
