@@ -1,6 +1,12 @@
 # Voodoo Rust
 
-> version 0.2 beta wip
+> version 0.2 beta wip/underconstruction
+
+>
+> Web app is only for docs page, nothing relation with core.
+> Web app docs is duplicated for now because google ai studio not tolarate 
+> emprty rood folder. On first release root will be cleaned.
+>
 
 <p align="center">
   <img src="voodoo-rust/assets/Voodoo Rust Skull Emblem.png" alt="Voodoo Rust logo" width="612" />
@@ -309,3 +315,9 @@ See [`targets/alternative-os/README.md`](targets/alternative-os/README.md) for p
   - Click splat clouds in the 3D viewport to select them, adjust **`Splat Scale`** and **`Opacity`** live in the Hierarchy Inspector, and monitor active splat draws in the **Render Debugger**.
 
 ---
+
+## License and Asset Credits
+
+- **Voodoo Rust source code:** Apache-2.0, as declared in the workspace package metadata.
+- **Mixamo rigged characters and animations:** Character rigs and animation clips sourced from [Adobe Mixamo](https://www.mixamo.com/) are credited to Mixamo. Their use is subject to Adobe's [Mixamo FAQ](https://helpx.adobe.com/creative-cloud/faq/mixamo-faq.html) and [Mixamo Additional Terms](https://wwwimages2.adobe.com/content/dam/cc/en/legal/servicetou/Mixamo-Addl-Terms-en_US-20210623.pdf). Do not redistribute raw Mixamo assets as standalone stock assets.
+- **The Met Gaussian splat PLY dataset:** 3D splat assets are credited to [cfahlgren1's `met-splats-ply` dataset](https://huggingface.co/datasets/cfahlgren1/met-splats-ply), released under **CC0-1.0**. The source page notes that The Metropolitan Museum of Art's images and metadata come from its Open Access program and that the project is not affiliated with or endorsed by The Met.

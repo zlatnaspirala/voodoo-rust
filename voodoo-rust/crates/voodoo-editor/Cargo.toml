@@ -10,7 +10,7 @@ name = "voodoo_editor"
 crate-type = ["rlib", "cdylib", "staticlib"]
 
 [[bin]]
-name = "voodoo-editor"
+name = "voodoo-editor-app"
 path = "src/main.rs"
 
 [[example]]

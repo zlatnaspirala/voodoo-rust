@@ -1,0 +1,30 @@
+{
+  "type_name": "PBR",
+  "name": "NewPBR1",
+  "textures": {
+    "base_color": null,
+    "normal": null,
+    "roughness": null,
+    "metallic": null,
+    "ao": null,
+    "orm": null,
+    "displacement": null,
+    "normal_map_type": "OpenGL",
+    "uv_scale": [
+      0.0,
+      0.0
+    ],
+    "uv_offset": [
+      0.0,
+      0.0
+    ]
+  },
+  "metallic_factor": 1.0,
+  "roughness_factor": 1.0,
+  "base_color_factor": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+  ]
+}

@@ -42,4 +42,4 @@ else
 fi
 
 echo "==> Done! On the Raspberry Pi run with Vulkan V3DV or GLES3 fallback:"
-echo "    MESA_VK_WSI_PRESENT_MODE=fifo ./voodoo-editor"
+echo "    MESA_VK_WSI_PRESENT_MODE=fifo ./voodoo-editor-app"

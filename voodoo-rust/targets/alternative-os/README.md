@@ -14,7 +14,7 @@ cargo build -p voodoo-editor --release
 Runs Vulkan (`RADV`) in Tier-1 Subgroups + MDI or fullscreen microcompositor HDR via Valve Gamescope with Gamepad/D-Pad arrow navigation.
 ```sh
 cargo build -p voodoo-editor --release
-gamescope -W 1280 -H 800 -f -r 60 -- ./target/release/voodoo-editor
+gamescope -W 1280 -H 800 -f -r 60 -- ./target/release/voodoo-editor-app
 ```
 
 ## 3. OpenBSD 7.6+ (`x86_64-unknown-openbsd` — Xenocara X11 + Mesa)

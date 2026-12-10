@@ -482,9 +482,9 @@ fn run_platform_package_build(
                 return e;
             }
             let exe = target_dir.join("release").join(if cfg!(windows) {
-                "voodoo-editor.exe"
+                "voodoo-editor-app.exe"
             } else {
-                "voodoo-editor"
+                "voodoo-editor-app"
             });
             if !exe.is_file() {
                 return format!("Build succeeded, but executable was not found: {}", exe.display());
@@ -771,10 +771,10 @@ fn run_platform_package_build(
             }
             let exe = target_dir
                 .join(if cfg!(target_os = "linux") { "release" } else { "x86_64-unknown-linux-gnu/release" })
-                .join("voodoo-editor");
+                .join("voodoo-editor-app");
             let exe = if exe.is_file() {
                 exe
-            } else if let Some(found) = find_package_artifact(&target_dir, "voodoo-editor") {
+            } else if let Some(found) = find_package_artifact(&target_dir, "voodoo-editor-app") {
                 found
             } else {
                 return format!("Build completed, but Linux executable was not found under {}", target_dir.display());
@@ -802,10 +802,10 @@ fn run_platform_package_build(
             if let Err(e) = run_package_command(&mut command, "macOS release build") {
                 return e;
             }
-            let exe = target_dir.join("release").join("voodoo-editor");
+            let exe = target_dir.join("release").join("voodoo-editor-app");
             let exe = if exe.is_file() {
                 exe
-            } else if let Some(found) = find_package_artifact(&target_dir, "voodoo-editor") {
+            } else if let Some(found) = find_package_artifact(&target_dir, "voodoo-editor-app") {
                 found
             } else {
                 return format!("Build completed, but macOS executable was not found under {}", target_dir.display());
@@ -875,10 +875,10 @@ fn run_platform_package_build(
             }
             let exe = target_dir
                 .join(if cfg!(target_os = "linux") { "release" } else { "x86_64-unknown-linux-gnu/release" })
-                .join("voodoo-editor");
+                .join("voodoo-editor-app");
             let exe = if exe.is_file() {
                 exe
-            } else if let Some(found) = find_package_artifact(&target_dir, "voodoo-editor") {
+            } else if let Some(found) = find_package_artifact(&target_dir, "voodoo-editor-app") {
                 found
             } else {
                 return format!("Build completed, but Linux executable was not found under {}", target_dir.display());
@@ -918,7 +918,7 @@ fn run_platform_package_build(
             if let Err(e) = run_package_command(&mut command, "Raspberry Pi ARM64 release build") {
                 return e;
             }
-            let exe = target_dir.join(target).join("release").join("voodoo-editor");
+            let exe = target_dir.join(target).join("release").join("voodoo-editor-app");
             if !exe.is_file() {
                 return format!("Build completed, but Raspberry Pi executable was not found: {}", exe.display());
             }
@@ -3090,6 +3090,15 @@ impl VoodooEditorApp {
     }
 
     pub fn new_blank(rhi: &mut dyn RhiDevice) -> Self {
+        #[cfg(not(target_arch = "wasm32"))]
+        let dedicated_server_status = match prepare_signaling_port(&package_workspace_root()) {
+            Ok(()) => "Dedicated server stopped".into(),
+            Err(error) => format!("Port {VOODOO_SIGNALING_PORT} cleanup failed: {error}"),
+        };
+        #[cfg(target_arch = "wasm32")]
+        let dedicated_server_status =
+            "WebRTC signaling service requires the desktop editor".into();
+
         let egui_ctx = egui::Context::default();
         let mut visuals = egui::Visuals::dark();
         visuals.window_fill = egui::Color32::from_rgb(24, 27, 35);
@@ -3147,7 +3156,7 @@ impl VoodooEditorApp {
             package_output_dir: "packages".into(),
             package_include_assets: true,
             package_status: String::new(),
-            dedicated_server_status: "Dedicated server stopped".into(),
+            dedicated_server_status,
             dedicated_server: None,
             signaling_log: Vec::new(),
             signaling_log_rx: None,

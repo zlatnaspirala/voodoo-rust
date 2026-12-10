@@ -151,6 +151,7 @@ impl SubScriptWindowState {
             egui::Area::new(egui::Id::new("subscript_studio_fullscreen"))
                 .order(egui::Order::Foreground)
                 .fixed_pos(screen.min)
+                .default_size(screen.size())
                 .show(ctx, |ui| {
                     ui.set_min_size(screen.size());
                     egui::Frame::window(&ctx.style())
@@ -804,7 +805,7 @@ impl SubScriptWindowState {
         });
 
         let (rect, response) = ui.allocate_exact_size(
-            egui::Vec2::new(ui.available_width(), ui.available_height() - 28.0),
+            egui::Vec2::new(ui.available_width(), ui.available_height().max(0.0)),
             egui::Sense::drag(),
         );
 
