@@ -173,13 +173,15 @@ jobs:
         with:
           targets: aarch64-unknown-linux-gnu, armv7-unknown-linux-gnueabihf
 
-      - name: Install ARM64 cross-compiler and build tools
+      - name: Install Raspberry Pi cross-compilers and build tools
         run: |
           sudo dpkg --add-architecture arm64
+          sudo dpkg --add-architecture armhf
           sudo apt-get update
           sudo apt-get install -y \
             build-essential pkg-config cmake \
             gcc-aarch64-linux-gnu g++-aarch64-linux-gnu \
+            gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf \
             libvulkan-dev:arm64 libx11-dev:arm64 libxcursor-dev:arm64 \
             libxrandr-dev:arm64 libxi-dev:arm64 libxkbcommon-dev:arm64 \
             libwayland-dev:arm64 libasound2-dev:arm64
@@ -191,6 +193,12 @@ jobs:
           echo "CXX_aarch64_unknown_linux_gnu=aarch64-linux-gnu-g++" >> $GITHUB_ENV
           echo "PKG_CONFIG_ALLOW_CROSS=1" >> $GITHUB_ENV
           echo "PKG_CONFIG_PATH_aarch64_unknown_linux_gnu=/usr/lib/aarch64-linux-gnu/pkgconfig" >> $GITHUB_ENV
+
+      - name: Configure ARMv7 linker and C++ compiler
+        run: |
+          echo "CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER=arm-linux-gnueabihf-gcc" >> $GITHUB_ENV
+          echo "CC_armv7_unknown_linux_gnueabihf=arm-linux-gnueabihf-gcc" >> $GITHUB_ENV
+          echo "CXX_armv7_unknown_linux_gnueabihf=arm-linux-gnueabihf-g++" >> $GITHUB_ENV
 
       - name: Build Raspberry Pi Editor
         working-directory: voodoo-rust
