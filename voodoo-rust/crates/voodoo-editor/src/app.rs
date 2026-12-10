@@ -3060,7 +3060,8 @@ impl VoodooEditorApp {
     }
 
     fn stop_dedicated_server(&mut self) {
-        let mut cleanup_error = None;
+        #[cfg(not(target_arch = "wasm32"))]
+        let mut cleanup_error: Option<String> = None;
         if let Some(mut child) = self.dedicated_server.take() {
             #[cfg(windows)]
             {
@@ -3086,10 +3087,17 @@ impl VoodooEditorApp {
                 cleanup_error = Some(error);
             }
         }
-        self.dedicated_server_status = match cleanup_error {
-            Some(error) => format!("WebRTC signaling stop incomplete: {error}"),
-            None => "WebRTC signaling service stopped".into(),
-        };
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.dedicated_server_status = match cleanup_error {
+                Some(error) => format!("WebRTC signaling stop incomplete: {error}"),
+                None => "WebRTC signaling service stopped".into(),
+            };
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.dedicated_server_status = "WebRTC signaling service stopped".into();
+        }
         self.signaling_log_rx = None;
     }
 
