@@ -6,7 +6,7 @@ use crate::project::{
     SavedRenderSettings, SubScriptData,
 };
 use crate::ui::assets_panel::{AssetsPanelAction, AssetsPanelState};
-use crate::ui::game_ui::{UiCanvas, UiElementKind, UiInteractionEvent};
+use crate::ui::game_ui::{UiCanvas, UiCanvasEditorExt, UiElementKind, UiInteractionEvent};
 use crate::ui::gizmo::{GizmoMode, GizmoState};
 use crate::ui::hierarchy::{HierarchyUiState, PendingSpawnKind};
 use crate::ui::node_canvas::{GraphEditorTab, NodeCanvasState};
