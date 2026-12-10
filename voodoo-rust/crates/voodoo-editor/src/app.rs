@@ -2458,7 +2458,6 @@ pub struct VoodooEditorApp {
     package_android_tv_output: String,
     package_raspberry_pi_output: String,
     package_icon_textures: HashMap<&'static str, egui::TextureHandle>,
-    show_console_roadmap_popup: bool,
     package_use_jolt: bool,
     package_android_arm64: bool,
     package_android_armv7: bool,
@@ -2895,7 +2894,6 @@ impl VoodooEditorApp {
             package_android_tv_output: "packages/android-tv".into(),
             package_raspberry_pi_output: "packages/raspberry-pi".into(),
             package_icon_textures: HashMap::new(),
-            show_console_roadmap_popup: false,
             package_use_jolt: false,
             package_android_arm64: true,
             package_android_armv7: false,
@@ -4676,6 +4674,7 @@ impl VoodooEditorApp {
                     .default_width(400.0)
                     .show(ctx, |ui| {
                         ui.heading("Voodoo Rust (voodoo)");
+                        ui.label(format!("Author: {}", env!("CARGO_PKG_AUTHORS")));
                         ui.label("Version 0.1.0 — Rust + WebGPU / Emdawn 3D Engine & Editor");
                         ui.separator();
                         ui.label("Architecture:");
