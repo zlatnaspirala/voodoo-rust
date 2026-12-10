@@ -1,3 +1,4 @@
+#ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 #include <stdint.h>
 
@@ -62,3 +63,4 @@ void voodoo_http_complete_from_js(uintptr_t request_id, int status,
                                   const char *body, int success) {
     voodoo_http_complete(request_id, status, body, success);
 }
+#endif

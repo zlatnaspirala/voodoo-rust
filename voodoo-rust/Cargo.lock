@@ -2857,7 +2857,6 @@ dependencies = [
 name = "voodoo-editor"
 version = "0.1.0"
 dependencies = [
- "cc",
  "android-activity",
  "android_logger",
  "bytemuck",
