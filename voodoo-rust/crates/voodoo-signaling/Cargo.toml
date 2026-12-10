@@ -6,7 +6,7 @@ license.workspace = true
 
 [dependencies]
 voodoo-net = { path = "../voodoo-net" }
-axum = { version = "0.8", features = ["ws"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "ws"] }
 tokio = { version = "1.43", default-features = false, features = ["macros", "rt-multi-thread", "sync", "net", "time"] }
 futures-util = "0.3"
 serde_json = { workspace = true }
