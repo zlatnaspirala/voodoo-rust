@@ -34,6 +34,7 @@ impl ScriptNodeCategory {
             Self::RenderAndNet => "Render & Net",
             Self::Controllers => "Controllers",
             Self::GameUI => "App & Game UI",
+            Self::Comments => "Comments",
         }
     }
 
