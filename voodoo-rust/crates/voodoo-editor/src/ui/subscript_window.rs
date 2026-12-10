@@ -153,13 +153,16 @@ impl SubScriptWindowState {
                 .fixed_pos(screen.min)
                 .default_size(screen.size())
                 .show(ctx, |ui| {
+                    ui.set_max_size(screen.size());
                     ui.set_min_size(screen.size());
                     egui::Frame::window(&ctx.style())
                         .fill(Color32::from_rgb(16, 20, 28))
                         .stroke(Stroke::new(1.5_f32, Color32::from_rgb(55, 72, 100)))
                         .inner_margin(8.0)
                         .show(ui, |ui| {
-                            ui.set_min_size(screen.size() - Vec2::splat(24.0));
+                            let content_size = screen.size() - Vec2::splat(24.0);
+                            ui.set_max_size(content_size);
+                            ui.set_min_size(content_size);
                             self.draw_studio_contents(
                                 ui, root_eid, &root_name, scene, sub_scripts, assets,
                                 physics, entity_physics_desc, mesh_buckets,
