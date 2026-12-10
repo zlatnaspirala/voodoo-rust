@@ -1069,6 +1069,19 @@ pub extern "C" fn voodoo_http_complete(
 }
 
 impl<'a> AppScriptHost<'a> {
+    #[cfg(target_os = "emscripten")]
+    fn complete_http_error(
+        response_state: &Arc<Mutex<HttpResponseState>>,
+        message: &str,
+    ) {
+        if let Ok(mut response) = response_state.lock() {
+            response.status = 0;
+            response.body = message.to_owned();
+            response.success = false;
+            response.completed = true;
+        }
+    }
+
     fn spawn_glb_internal(
         &mut self,
         asset_path: &str,
@@ -2297,19 +2310,6 @@ impl<'a> EngineScriptHost for AppScriptHost<'a> {
                     15_000,
                 );
             }
-        }
-    }
-
-    #[cfg(target_os = "emscripten")]
-    fn complete_http_error(
-        response_state: &Arc<Mutex<HttpResponseState>>,
-        message: &str,
-    ) {
-        if let Ok(mut response) = response_state.lock() {
-            response.status = 0;
-            response.body = message.to_owned();
-            response.success = false;
-            response.completed = true;
         }
     }
 
