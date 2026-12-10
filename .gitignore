@@ -18,3 +18,4 @@ voodoo-rust/voodoo.package.config.json
 voodoo-rust/packages/
 voodoo-rust/target/.rustc_info.json
 voodoo-rust/Cargo.lock
+voodoo-rust/Cargo.lock
