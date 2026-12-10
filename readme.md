@@ -325,3 +325,5 @@ See [`targets/alternative-os/README.md`](targets/alternative-os/README.md) for p
 - **Voodoo Rust source code:** Apache-2.0, as declared in the workspace package metadata.
 - **Mixamo rigged characters and animations:** Character rigs and animation clips sourced from [Adobe Mixamo](https://www.mixamo.com/) are credited to Mixamo. Their use is subject to Adobe's [Mixamo FAQ](https://helpx.adobe.com/creative-cloud/faq/mixamo-faq.html) and [Mixamo Additional Terms](https://wwwimages2.adobe.com/content/dam/cc/en/legal/servicetou/Mixamo-Addl-Terms-en_US-20210623.pdf). Do not redistribute raw Mixamo assets as standalone stock assets.
 - **The Met Gaussian splat PLY dataset:** 3D splat assets are credited to [cfahlgren1's `met-splats-ply` dataset](https://huggingface.co/datasets/cfahlgren1/met-splats-ply), released under **CC0-1.0**. The source page notes that The Metropolitan Museum of Art's images and metadata come from its Open Access program and that the project is not affiliated with or endorsed by The Met.
+
+- Vulkan and the Vulkan logo are registered trademarks of the Khronos Group Inc.
