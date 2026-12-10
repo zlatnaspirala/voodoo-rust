@@ -97,12 +97,21 @@ impl UiCanvasEditorExt for UiCanvas {
             let stroke = Stroke::new(elem.border_width, border);
 
             let id = egui::Id::new(("game_ui_elem", elem.id));
-            let response = ui.interact(rect, id, egui::Sense::click_and_drag());
+            let sense = if elem.kind == UiElementKind::Slider {
+                egui::Sense::click_and_drag()
+            } else {
+                egui::Sense::click()
+            };
+            let response = ui.interact(rect, id, sense);
 
             if response.clicked() {
-                selected_out.replace(elem.id);
-                if let Some(event) = elem.activate() {
-                    event_out.replace(event);
+                if !is_interactive {
+                    selected_out.replace(elem.id);
+                }
+                if is_interactive || elem.kind == UiElementKind::Button || elem.kind == UiElementKind::Switch {
+                    if let Some(event) = elem.activate() {
+                        event_out.replace(event);
+                    }
                 }
             }
 
@@ -219,10 +228,17 @@ impl UiCanvasEditorExt for UiCanvas {
                     let knob_center = Pos2::new(rect.min.x + fill_w, rect.center().y);
                     painter.circle_filled(knob_center, 7.0, Color32::WHITE);
 
-                    if response.dragged() {
+                    if response.dragged() || response.clicked() {
                         if let Some(pointer_pos) = ui.ctx().pointer_latest_pos() {
-                            let drag_ratio = (pointer_pos.x - rect.min.x) / rect.width();
-                            elem.set_normalized_value(drag_ratio);
+                            let old_val = elem.value;
+                            let drag_ratio = (pointer_pos.x - rect.min.x) / rect.width().max(1.0);
+                            if elem.set_normalized_value(drag_ratio) && (elem.value - old_val).abs() > 1e-5 {
+                                event_out.replace(UiInteractionEvent::SliderChanged {
+                                    name: elem.name.clone(),
+                                    id: elem.id,
+                                    value: elem.value,
+                                });
+                            }
                         }
                     }
 

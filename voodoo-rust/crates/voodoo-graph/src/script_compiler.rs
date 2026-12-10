@@ -209,10 +209,15 @@ pub enum ScriptNodeKind {
     PrintLog,
 
     // App & Game UI Operations
+    UiOnClickElement,
+    UiOnSwitchToggle,
+    UiOnSliderChange,
     UiSetText,
     UiGetText,
     UiSetSwitch,
     UiGetSwitch,
+    UiSetSlider,
+    UiGetSlider,
     UiSetVisible,
     UiGetVisible,
     UiSetPosition,
@@ -224,7 +229,15 @@ pub enum ScriptNodeKind {
 
 pub fn script_node_category(kind: ScriptNodeKind) -> ScriptNodeCategory {
     match kind {
-        ScriptNodeKind::Event(_)
+        ScriptNodeKind::Event(
+            EventKind::OnStart
+            | EventKind::OnTick
+            | EventKind::OnCollision
+            | EventKind::OnNetEvent
+            | EventKind::OnRayHit
+            | EventKind::OnHover
+            | EventKind::LoadedInScene,
+        )
         | ScriptNodeKind::ConstFloat
         | ScriptNodeKind::ConstVec3
         | ScriptNodeKind::ConstBool
@@ -356,10 +369,16 @@ pub fn script_node_category(kind: ScriptNodeKind) -> ScriptNodeCategory {
         | ScriptNodeKind::NetEmitMaterial
         | ScriptNodeKind::PrintLog => ScriptNodeCategory::RenderAndNet,
 
-        ScriptNodeKind::UiSetText
+        ScriptNodeKind::Event(EventKind::OnUiClick)
+        | ScriptNodeKind::UiOnClickElement
+        | ScriptNodeKind::UiOnSwitchToggle
+        | ScriptNodeKind::UiOnSliderChange
+        | ScriptNodeKind::UiSetText
         | ScriptNodeKind::UiGetText
         | ScriptNodeKind::UiSetSwitch
         | ScriptNodeKind::UiGetSwitch
+        | ScriptNodeKind::UiSetSlider
+        | ScriptNodeKind::UiGetSlider
         | ScriptNodeKind::UiSetVisible
         | ScriptNodeKind::UiGetVisible
         | ScriptNodeKind::UiSetPosition
@@ -379,7 +398,6 @@ pub fn script_node_catalog() -> &'static [ScriptNodeKind] {
         ScriptNodeKind::Event(EventKind::OnRayHit),
         ScriptNodeKind::Event(EventKind::OnHover),
         ScriptNodeKind::Event(EventKind::LoadedInScene),
-        ScriptNodeKind::Event(EventKind::OnUiClick),
         ScriptNodeKind::ConstFloat,
         ScriptNodeKind::ConstVec3,
         ScriptNodeKind::ConstBool,
@@ -511,10 +529,16 @@ pub fn script_node_catalog() -> &'static [ScriptNodeKind] {
         ScriptNodeKind::SendImpulseRpc,
         ScriptNodeKind::PrintLog,
         // App & Game UI Operations
+        ScriptNodeKind::Event(EventKind::OnUiClick),
+        ScriptNodeKind::UiOnClickElement,
+        ScriptNodeKind::UiOnSwitchToggle,
+        ScriptNodeKind::UiOnSliderChange,
         ScriptNodeKind::UiSetText,
         ScriptNodeKind::UiGetText,
         ScriptNodeKind::UiSetSwitch,
         ScriptNodeKind::UiGetSwitch,
+        ScriptNodeKind::UiSetSlider,
+        ScriptNodeKind::UiGetSlider,
         ScriptNodeKind::UiSetVisible,
         ScriptNodeKind::UiGetVisible,
         ScriptNodeKind::UiSetPosition,
@@ -580,6 +604,46 @@ pub fn script_node_spec(kind: ScriptNodeKind) -> (&'static str, Vec<PinDef>, Vec
                 PinDef::output("exec", PinType::Exec),
                 PinDef::output("element_name", PinType::String),
                 PinDef::output("is_checked", PinType::Bool),
+                PinDef::output("value", PinType::Float),
+            ],
+        ),
+        ScriptNodeKind::UiOnClickElement => (
+            "UI On Click (Element)",
+            vec![PinDef::input(
+                "element_name",
+                PinType::String,
+                PinDefault::String("ActionButton".into()),
+            )],
+            vec![
+                PinDef::output("exec", PinType::Exec),
+                PinDef::output("element_name", PinType::String),
+                PinDef::output("is_checked", PinType::Bool),
+            ],
+        ),
+        ScriptNodeKind::UiOnSwitchToggle => (
+            "UI On Switch Toggle",
+            vec![PinDef::input(
+                "element_name",
+                PinType::String,
+                PinDefault::String("SoundSwitch".into()),
+            )],
+            vec![
+                PinDef::output("exec", PinType::Exec),
+                PinDef::output("element_name", PinType::String),
+                PinDef::output("is_checked", PinType::Bool),
+            ],
+        ),
+        ScriptNodeKind::UiOnSliderChange => (
+            "UI On Slider Change",
+            vec![PinDef::input(
+                "element_name",
+                PinType::String,
+                PinDefault::String("Slider".into()),
+            )],
+            vec![
+                PinDef::output("exec", PinType::Exec),
+                PinDef::output("element_name", PinType::String),
+                PinDef::output("value", PinType::Float),
             ],
         ),
         ScriptNodeKind::ConstFloat => (
@@ -1720,6 +1784,22 @@ pub fn script_node_spec(kind: ScriptNodeKind) -> (&'static str, Vec<PinDef>, Vec
             ],
             vec![PinDef::output("checked", PinType::Bool)],
         ),
+        ScriptNodeKind::UiSetSlider => (
+            "UI Set Slider",
+            vec![
+                PinDef::input_exec("exec"),
+                PinDef::input("name", PinType::String, PinDefault::String("Slider".into())),
+                PinDef::input("value", PinType::Float, PinDefault::Float(0.5)),
+            ],
+            vec![PinDef::output("exec", PinType::Exec)],
+        ),
+        ScriptNodeKind::UiGetSlider => (
+            "UI Get Slider",
+            vec![
+                PinDef::input("name", PinType::String, PinDefault::String("Slider".into())),
+            ],
+            vec![PinDef::output("value", PinType::Float)],
+        ),
         ScriptNodeKind::UiSetVisible => (
             "UI Set Visible",
             vec![
@@ -1952,12 +2032,37 @@ pub fn compile_visual_script(
             ScriptNodeKind::Event(EventKind::OnUiClick) => {
                 let dst_name = alloc_reg(&mut next_reg);
                 let dst_checked = alloc_reg(&mut next_reg);
-                data_ops.push(OpCode::GetLastUiEvent {
+                let dst_value = alloc_reg(&mut next_reg);
+                let dst_kind = alloc_reg(&mut next_reg);
+                data_ops.push(OpCode::GetLastUiEventEx {
                     dst_name,
                     dst_checked,
+                    dst_value,
+                    dst_kind,
                 });
                 reg_map.insert((*id, 1), dst_name);
                 reg_map.insert((*id, 2), dst_checked);
+                reg_map.insert((*id, 3), dst_value);
+            }
+            ScriptNodeKind::UiOnClickElement
+            | ScriptNodeKind::UiOnSwitchToggle
+            | ScriptNodeKind::UiOnSliderChange => {
+                let dst_name = alloc_reg(&mut next_reg);
+                let dst_checked = alloc_reg(&mut next_reg);
+                let dst_value = alloc_reg(&mut next_reg);
+                let dst_kind = alloc_reg(&mut next_reg);
+                data_ops.push(OpCode::GetLastUiEventEx {
+                    dst_name,
+                    dst_checked,
+                    dst_value,
+                    dst_kind,
+                });
+                reg_map.insert((*id, 1), dst_name);
+                if matches!(node.kind, ScriptNodeKind::UiOnSliderChange) {
+                    reg_map.insert((*id, 2), dst_value);
+                } else {
+                    reg_map.insert((*id, 2), dst_checked);
+                }
             }
             ScriptNodeKind::ConstFloat
             | ScriptNodeKind::ConstVec3
@@ -2374,6 +2479,12 @@ pub fn compile_visual_script(
                 data_ops.push(OpCode::UiGetSwitch { dst, name_reg });
                 reg_map.insert((*id, 0), dst);
             }
+            ScriptNodeKind::UiGetSlider => {
+                let name_reg = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
+                let dst = alloc_reg(&mut next_reg);
+                data_ops.push(OpCode::UiGetSlider { dst, name_reg });
+                reg_map.insert((*id, 0), dst);
+            }
             ScriptNodeKind::UiGetVisible => {
                 let name_reg = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
                 let dst = alloc_reg(&mut next_reg);
@@ -2414,6 +2525,7 @@ pub fn compile_visual_script(
         }
     }
 
+    let ui_match_cond_reg = alloc_reg(&mut next_reg);
     let mut action_consts: Vec<OpCode> = Vec::new();
     let mut resolve_action_input = |node_id: NodeId, pin_idx: usize| -> u16 {
         if let Some(edge) = graph.input_source(node_id, pin_idx) {
@@ -2446,8 +2558,8 @@ pub fn compile_visual_script(
             return Vec::new();
         }
         let mut chain_ops = Vec::new();
-        let mut visited = HashSet::new();
         for root in roots {
+            let mut visited = HashSet::new();
             for next_id in graph.exec_targets(root, 0) {
                 emit_exec_node(graph, next_id, resolve_in, reg_map, &mut chain_ops, &mut visited);
             }
@@ -2463,14 +2575,66 @@ pub fn compile_visual_script(
     let hover_chain = collect_chain(EventKind::OnHover, &mut resolve_action_input, &reg_map);
     let loaded_in_scene_chain =
         collect_chain(EventKind::LoadedInScene, &mut resolve_action_input, &reg_map);
-    let ui_click_chain =
+    let mut ui_click_chain =
         collect_chain(EventKind::OnUiClick, &mut resolve_action_input, &reg_map);
 
-    let finalize_chain = |chain: Vec<OpCode>| -> Vec<OpCode> {
+    let targeted_ui_roots: Vec<(NodeId, u8)> = graph
+        .nodes
+        .iter()
+        .filter_map(|n| match n.kind {
+            ScriptNodeKind::UiOnClickElement => Some((n.id, 1)),
+            ScriptNodeKind::UiOnSwitchToggle => Some((n.id, 2)),
+            ScriptNodeKind::UiOnSliderChange => Some((n.id, 3)),
+            _ => None,
+        })
+        .collect();
+    for (root, kind_filter) in targeted_ui_roots {
+        let targets = graph.exec_targets(root, 0);
+        if targets.is_empty() {
+            continue;
+        }
+        let expected_name_reg = resolve_action_input(root, 0);
+        ui_click_chain.push(OpCode::UiEventMatch {
+            dst_matched: ui_match_cond_reg,
+            expected_name_reg,
+            kind_filter,
+        });
+        let jmp_skip_idx = ui_click_chain.len();
+        ui_click_chain.push(OpCode::JumpIfFalse {
+            cond: ui_match_cond_reg,
+            target_ip: 0,
+        });
+        let mut visited = HashSet::new();
+        for next_id in targets {
+            emit_exec_node(
+                graph,
+                next_id,
+                &mut resolve_action_input,
+                &reg_map,
+                &mut ui_click_chain,
+                &mut visited,
+            );
+        }
+        let skip_target = ui_click_chain.len();
+        if let OpCode::JumpIfFalse { target_ip, .. } = &mut ui_click_chain[jmp_skip_idx] {
+            *target_ip = skip_target;
+        }
+    }
+
+    let finalize_chain = |mut chain: Vec<OpCode>| -> Vec<OpCode> {
         if chain.is_empty() {
             return Vec::new();
         }
-        let mut ops = Vec::with_capacity(data_ops.len() + action_consts.len() + chain.len() + 1);
+        let prelude_len = data_ops.len() + action_consts.len();
+        for op in &mut chain {
+            match op {
+                OpCode::JumpIfFalse { target_ip, .. } | OpCode::Jump { target_ip } => {
+                    *target_ip += prelude_len;
+                }
+                _ => {}
+            }
+        }
+        let mut ops = Vec::with_capacity(prelude_len + chain.len() + 1);
         ops.extend_from_slice(&data_ops);
         ops.extend_from_slice(&action_consts);
         ops.extend(chain);
@@ -3112,6 +3276,11 @@ fn emit_exec_node(
             let val_reg = resolve_in(node_id, 2);
             ops.push(OpCode::UiSetSwitch { name_reg, val_reg });
         }
+        ScriptNodeKind::UiSetSlider => {
+            let name_reg = resolve_in(node_id, 1);
+            let val_reg = resolve_in(node_id, 2);
+            ops.push(OpCode::UiSetSlider { name_reg, val_reg });
+        }
         ScriptNodeKind::UiSetVisible => {
             let name_reg = resolve_in(node_id, 1);
             let val_reg = resolve_in(node_id, 2);
@@ -3253,6 +3422,117 @@ mod tests {
         let mut host = UiMockHost { last_text: String::new() };
         vm.execute(&prog, EventKind::OnUiClick, &mut host);
         assert_eq!(host.last_text, "Game Started!");
+    }
+
+    #[test]
+    fn targeted_ui_event_nodes_filter_by_element_and_widget_kind() {
+        struct TargetedUiMockHost {
+            ev_name: String,
+            ev_checked: bool,
+            ev_value: f32,
+            ev_kind: u8,
+            button_fired: bool,
+            other_button_fired: bool,
+            switch_fired: bool,
+            slider_val: f32,
+        }
+        impl EngineScriptHost for TargetedUiMockHost {
+            fn time_sec(&self) -> f32 { 0.0 }
+            fn delta_time(&self) -> f32 { 1.0 / 60.0 }
+            fn get_last_ui_event(&self) -> (String, bool) {
+                (self.ev_name.clone(), self.ev_checked)
+            }
+            fn get_last_ui_event_ex(&self) -> (String, bool, f32, u8) {
+                (self.ev_name.clone(), self.ev_checked, self.ev_value, self.ev_kind)
+            }
+            fn ui_set_text(&mut self, name: &str, _text: &str) {
+                if name == "BtnA" {
+                    self.button_fired = true;
+                } else if name == "BtnB" {
+                    self.other_button_fired = true;
+                }
+            }
+            fn ui_set_switch(&mut self, _name: &str, val: bool) {
+                self.switch_fired = val;
+            }
+            fn ui_set_slider(&mut self, _name: &str, val: f32) {
+                self.slider_val = val;
+            }
+        }
+
+        let mut g = NodeGraph::new();
+        let on_btn_a = add_script_node(&mut g, ScriptNodeKind::UiOnClickElement, [0.0, 0.0]);
+        if let Some(n) = g.node_mut(on_btn_a) {
+            n.inputs[0].default_value = PinDefault::String("ActionButton".into());
+        }
+        let act_a = add_script_node(&mut g, ScriptNodeKind::UiSetText, [220.0, 0.0]);
+        if let Some(n) = g.node_mut(act_a) {
+            n.inputs[1].default_value = PinDefault::String("BtnA".into());
+            n.inputs[2].default_value = PinDefault::String("Fired".into());
+        }
+        g.connect(on_btn_a, 0, act_a, 0).unwrap();
+
+        let on_btn_b = add_script_node(&mut g, ScriptNodeKind::UiOnClickElement, [0.0, 100.0]);
+        if let Some(n) = g.node_mut(on_btn_b) {
+            n.inputs[0].default_value = PinDefault::String("OtherButton".into());
+        }
+        let act_b = add_script_node(&mut g, ScriptNodeKind::UiSetText, [220.0, 100.0]);
+        if let Some(n) = g.node_mut(act_b) {
+            n.inputs[1].default_value = PinDefault::String("BtnB".into());
+            n.inputs[2].default_value = PinDefault::String("FiredB".into());
+        }
+        g.connect(on_btn_b, 0, act_b, 0).unwrap();
+
+        let on_sw = add_script_node(&mut g, ScriptNodeKind::UiOnSwitchToggle, [0.0, 200.0]);
+        if let Some(n) = g.node_mut(on_sw) {
+            n.inputs[0].default_value = PinDefault::String("SoundSwitch".into());
+        }
+        let act_sw = add_script_node(&mut g, ScriptNodeKind::UiSetSwitch, [220.0, 200.0]);
+        if let Some(n) = g.node_mut(act_sw) {
+            n.inputs[1].default_value = PinDefault::String("Mirror".into());
+        }
+        g.connect(on_sw, 0, act_sw, 0).unwrap();
+        g.connect(on_sw, 2, act_sw, 2).unwrap();
+
+        let on_sl = add_script_node(&mut g, ScriptNodeKind::UiOnSliderChange, [0.0, 300.0]);
+        if let Some(n) = g.node_mut(on_sl) {
+            n.inputs[0].default_value = PinDefault::String("VolumeSlider".into());
+        }
+        let act_sl = add_script_node(&mut g, ScriptNodeKind::UiSetSlider, [220.0, 300.0]);
+        if let Some(n) = g.node_mut(act_sl) {
+            n.inputs[1].default_value = PinDefault::String("MirrorSlider".into());
+        }
+        g.connect(on_sl, 0, act_sl, 0).unwrap();
+        g.connect(on_sl, 2, act_sl, 2).unwrap();
+
+        let prog = compile_visual_script(&g).expect("compile targeted ui events");
+        let mut vm = ScriptVm::new();
+        let mut host = TargetedUiMockHost {
+            ev_name: "actionbutton".into(),
+            ev_checked: true,
+            ev_value: 1.0,
+            ev_kind: 1,
+            button_fired: false,
+            other_button_fired: false,
+            switch_fired: false,
+            slider_val: 0.0,
+        };
+        vm.execute(&prog, EventKind::OnUiClick, &mut host);
+        assert!(host.button_fired);
+        assert!(!host.other_button_fired);
+        assert!(!host.switch_fired);
+
+        host.ev_name = "SoundSwitch".into();
+        host.ev_checked = true;
+        host.ev_kind = 2;
+        vm.execute(&prog, EventKind::OnUiClick, &mut host);
+        assert!(host.switch_fired);
+
+        host.ev_name = "VolumeSlider".into();
+        host.ev_value = 0.42;
+        host.ev_kind = 3;
+        vm.execute(&prog, EventKind::OnUiClick, &mut host);
+        assert!((host.slider_val - 0.42).abs() < 1e-5);
     }
 
     #[test]

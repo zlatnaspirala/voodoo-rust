@@ -218,6 +218,7 @@ impl Default for UiCanvas {
 pub enum UiInteractionEvent {
     Clicked { name: String, id: u32 },
     Toggled { name: String, id: u32, is_on: bool },
+    SliderChanged { name: String, id: u32, value: f32 },
 }
 
 impl UiCanvas {

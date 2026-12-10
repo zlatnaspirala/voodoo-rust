@@ -190,11 +190,32 @@ impl PackageConfig {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PackageTarget {
     Windows,
+    Linux,
+    MacOS,
     Android,
     AndroidTv,
     Web,
     SteamDeck,
     RaspberryPi,
+}
+
+fn package_command_available(cmd: &str) -> bool {
+    Command::new(cmd)
+        .arg("--version")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok()
+}
+
+impl PackageTarget {
+    fn is_supported_on_host(self) -> bool {
+        match self {
+            Self::Linux => cfg!(target_os = "linux") || package_command_available("x86_64-linux-gnu-gcc"),
+            Self::MacOS => cfg!(target_os = "macos"),
+            _ => true,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -397,7 +418,14 @@ fn run_platform_package_build(
     if let Err(e) = std::fs::create_dir_all(&output_dir) {
         return format!("Could not create output folder: {e}");
     }
-    if matches!(target, PackageTarget::Windows | PackageTarget::SteamDeck | PackageTarget::RaspberryPi) {
+    if matches!(
+        target,
+        PackageTarget::Windows
+            | PackageTarget::Linux
+            | PackageTarget::MacOS
+            | PackageTarget::SteamDeck
+            | PackageTarget::RaspberryPi
+    ) {
         let desktop_settings = serde_json::json!({
             "desktop_start_fullscreen": config.desktop_start_fullscreen
         });
@@ -419,6 +447,8 @@ fn run_platform_package_build(
     }
     let target_name = match target {
         PackageTarget::Windows => "windows",
+        PackageTarget::Linux => "linux",
+        PackageTarget::MacOS => "macos",
         PackageTarget::Android => "android",
         PackageTarget::AndroidTv => "androidtv",
         PackageTarget::Web => "web",
@@ -723,6 +753,114 @@ fn run_platform_package_build(
 
             format!("Web build completed: shell.html, voodoo-editor.js, voodoo_editor.data and voodoo_editor.wasm copied to {}", output_dir.display())
         }
+        PackageTarget::Linux => {
+            if !PackageTarget::Linux.is_supported_on_host() {
+                return "Linux packaging requires a Linux host or x86_64-linux-gnu-gcc + rustup target x86_64-unknown-linux-gnu.".into();
+            }
+            command.args(["build", "-p", "voodoo-editor", "--release"]);
+            if !cfg!(target_os = "linux") {
+                command.env("CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER", "x86_64-linux-gnu-gcc");
+                command.args(["--target", "x86_64-unknown-linux-gnu"]);
+            }
+            if options.use_jolt {
+                command.args(["--features", "voodoo-physics/jolt-cpp"]);
+            }
+            if let Err(e) = run_package_command(&mut command, "Linux x86_64 release build") {
+                return e;
+            }
+            let exe = target_dir
+                .join(if cfg!(target_os = "linux") { "release" } else { "x86_64-unknown-linux-gnu/release" })
+                .join("voodoo-editor");
+            let exe = if exe.is_file() {
+                exe
+            } else if let Some(found) = find_package_artifact(&target_dir, "voodoo-editor") {
+                found
+            } else {
+                return format!("Build completed, but Linux executable was not found under {}", target_dir.display());
+            };
+            let destination = output_dir.join("voodoo-editor");
+            if let Err(e) = std::fs::copy(&exe, &destination) {
+                return format!("Could not copy Linux executable: {e}");
+            }
+            let assets = workspace.join("assets");
+            if assets.is_dir() {
+                if let Err(e) = copy_package_directory(&assets, &output_dir.join("assets")) {
+                    return e;
+                }
+            }
+            format!("Linux package ready: {}", destination.display())
+        }
+        PackageTarget::MacOS => {
+            if !cfg!(target_os = "macos") {
+                return "macOS packaging requires running the editor on macOS (Xcode / Apple SDK linker required).".into();
+            }
+            command.args(["build", "-p", "voodoo-editor", "--release"]);
+            if options.use_jolt {
+                command.args(["--features", "voodoo-physics/jolt-cpp"]);
+            }
+            if let Err(e) = run_package_command(&mut command, "macOS release build") {
+                return e;
+            }
+            let exe = target_dir.join("release").join("voodoo-editor");
+            let exe = if exe.is_file() {
+                exe
+            } else if let Some(found) = find_package_artifact(&target_dir, "voodoo-editor") {
+                found
+            } else {
+                return format!("Build completed, but macOS executable was not found under {}", target_dir.display());
+            };
+            let app_bundle = output_dir.join("VoodooRust.app");
+            let contents_dir = app_bundle.join("Contents");
+            let macos_dir = contents_dir.join("MacOS");
+            let resources_dir = contents_dir.join("Resources");
+            if let Err(e) = std::fs::create_dir_all(&macos_dir) {
+                return format!("Could not create macOS app bundle directory: {e}");
+            }
+            if let Err(e) = std::fs::create_dir_all(&resources_dir) {
+                return format!("Could not create macOS Resources directory: {e}");
+            }
+            let bundle_exe = macos_dir.join("voodoo-editor");
+            if let Err(e) = std::fs::copy(&exe, &bundle_exe) {
+                return format!("Could not copy macOS executable: {e}");
+            }
+            let desktop_cfg = output_dir.join("voodoo.desktop.config.json");
+            if desktop_cfg.is_file() {
+                let _ = std::fs::copy(&desktop_cfg, macos_dir.join("voodoo.desktop.config.json"));
+            }
+            let info_plist = r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleExecutable</key>
+    <string>voodoo-editor</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.voodoorust.editor</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>Voodoo Rust</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>0.1.0</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+</dict>
+</plist>
+"#;
+            if let Err(e) = std::fs::write(contents_dir.join("Info.plist"), info_plist) {
+                return format!("Could not write macOS Info.plist: {e}");
+            }
+            let assets = workspace.join("assets");
+            if assets.is_dir() {
+                if let Err(e) = copy_package_directory(&assets, &resources_dir.join("assets")) {
+                    return e;
+                }
+            }
+            format!("macOS app bundle ready: {}", app_bundle.display())
+        }
         PackageTarget::SteamDeck => {
             command.args(["build", "-p", "voodoo-editor", "--release"]);
             if !cfg!(target_os = "linux") {
@@ -832,6 +970,8 @@ struct AppScriptHost<'a> {
     ui_canvas: &'a mut UiCanvas,
     last_ui_event_name: &'a str,
     last_ui_event_checked: bool,
+    last_ui_event_value: f32,
+    last_ui_event_kind: u8,
     pointer_entity_slot: usize,
     pointer_world_position: Vec3,
     pointer_distance: f32,
@@ -2067,6 +2207,15 @@ impl<'a> EngineScriptHost for AppScriptHost<'a> {
         (self.last_ui_event_name.to_string(), self.last_ui_event_checked)
     }
 
+    fn get_last_ui_event_ex(&self) -> (String, bool, f32, u8) {
+        (
+            self.last_ui_event_name.to_string(),
+            self.last_ui_event_checked,
+            self.last_ui_event_value,
+            self.last_ui_event_kind,
+        )
+    }
+
     fn ui_get_text(&self, name: &str) -> String {
         self.ui_canvas
             .find_by_name(name)
@@ -2090,6 +2239,19 @@ impl<'a> EngineScriptHost for AppScriptHost<'a> {
     fn ui_set_switch(&mut self, name: &str, val: bool) {
         if let Some(elem) = self.ui_canvas.find_by_name_mut(name) {
             elem.is_on = val;
+        }
+    }
+
+    fn ui_get_slider(&self, name: &str) -> f32 {
+        self.ui_canvas
+            .find_by_name(name)
+            .map(|e| e.value)
+            .unwrap_or(0.0)
+    }
+
+    fn ui_set_slider(&mut self, name: &str, val: f32) {
+        if let Some(elem) = self.ui_canvas.find_by_name_mut(name) {
+            elem.value = val.clamp(elem.min_val, elem.max_val.max(elem.min_val));
         }
     }
 
@@ -2452,11 +2614,15 @@ pub struct VoodooEditorApp {
     show_package_config_popup: bool,
     package_target_popup: Option<PackageTarget>,
     package_windows_output: String,
+    package_linux_output: String,
+    package_macos_output: String,
     package_android_output: String,
     package_web_output: String,
     package_steamdeck_output: String,
     package_android_tv_output: String,
     package_raspberry_pi_output: String,
+    can_build_linux: bool,
+    can_build_macos: bool,
     package_icon_textures: HashMap<&'static str, egui::TextureHandle>,
     show_console_roadmap_popup: bool,
     package_use_jolt: bool,
@@ -2485,6 +2651,8 @@ pub struct VoodooEditorApp {
     pending_ui_events: Vec<UiInteractionEvent>,
     last_ui_event_name: String,
     last_ui_event_checked: bool,
+    last_ui_event_value: f32,
+    last_ui_event_kind: u8,
     pub pending_new_project: bool,
     pub pending_save_project: bool,
     pub pending_load_path: Option<String>,
@@ -2548,6 +2716,8 @@ impl VoodooEditorApp {
             ui_canvas: &mut self.ui_canvas,
             last_ui_event_name: &self.last_ui_event_name,
             last_ui_event_checked: self.last_ui_event_checked,
+            last_ui_event_value: self.last_ui_event_value,
+            last_ui_event_kind: self.last_ui_event_kind,
             pointer_entity_slot: hit.1,
             pointer_world_position: hit.2,
             pointer_distance: hit.3,
@@ -2564,12 +2734,16 @@ impl VoodooEditorApp {
         dt: f32,
         name: String,
         checked: bool,
+        value: f32,
+        kind: u8,
     ) {
         if !self.node_canvas.script_running {
             return;
         }
         self.last_ui_event_name = name;
         self.last_ui_event_checked = checked;
+        self.last_ui_event_value = value;
+        self.last_ui_event_kind = kind;
         let mut host = AppScriptHost {
             scene: &mut self.scene,
             physics: &mut self.physics,
@@ -2586,6 +2760,8 @@ impl VoodooEditorApp {
             ui_canvas: &mut self.ui_canvas,
             last_ui_event_name: &self.last_ui_event_name,
             last_ui_event_checked: self.last_ui_event_checked,
+            last_ui_event_value: self.last_ui_event_value,
+            last_ui_event_kind: self.last_ui_event_kind,
             pointer_entity_slot: 0,
             pointer_world_position: Vec3::ZERO,
             pointer_distance: 0.0,
@@ -2642,6 +2818,8 @@ impl VoodooEditorApp {
         let options = PackageBuildOptions {
             output_dir: match target {
                 PackageTarget::Windows => self.package_windows_output.clone(),
+                PackageTarget::Linux => self.package_linux_output.clone(),
+                PackageTarget::MacOS => self.package_macos_output.clone(),
                 PackageTarget::Android => self.package_android_output.clone(),
                 PackageTarget::AndroidTv => self.package_android_tv_output.clone(),
                 PackageTarget::Web => self.package_web_output.clone(),
@@ -2889,11 +3067,15 @@ impl VoodooEditorApp {
             show_package_config_popup: false,
             package_target_popup: None,
             package_windows_output: "packages/windows".into(),
+            package_linux_output: "packages/linux".into(),
+            package_macos_output: "packages/macos".into(),
             package_android_output: "packages/android".into(),
             package_web_output: "packages/web".into(),
             package_steamdeck_output: "packages/steamdeck".into(),
             package_android_tv_output: "packages/android-tv".into(),
             package_raspberry_pi_output: "packages/raspberry-pi".into(),
+            can_build_linux: PackageTarget::Linux.is_supported_on_host(),
+            can_build_macos: PackageTarget::MacOS.is_supported_on_host(),
             package_icon_textures: HashMap::new(),
             show_console_roadmap_popup: false,
             package_use_jolt: false,
@@ -2922,6 +3104,8 @@ impl VoodooEditorApp {
             pending_ui_events: Vec::new(),
             last_ui_event_name: String::new(),
             last_ui_event_checked: false,
+            last_ui_event_value: 0.0,
+            last_ui_event_kind: 0,
             pending_new_project: false,
             pending_save_project: false,
             pending_load_path: None,
@@ -3346,6 +3530,8 @@ impl VoodooEditorApp {
                 ui_canvas: &mut self.ui_canvas,
                 last_ui_event_name: &self.last_ui_event_name,
                 last_ui_event_checked: self.last_ui_event_checked,
+                last_ui_event_value: self.last_ui_event_value,
+                last_ui_event_kind: self.last_ui_event_kind,
                 pointer_entity_slot: 0,
                 pointer_world_position: Vec3::ZERO,
                 pointer_distance: 0.0,
@@ -4028,6 +4214,44 @@ impl VoodooEditorApp {
                                 ui.close_menu();
                             }
                         });
+                        let linux_icon = self.package_icon_id(
+                            ui.ctx(),
+                            "linux",
+                            include_bytes!("../../../assets/icons/linux.webp"),
+                        );
+                        ui.horizontal(|ui| {
+                            if let Some(icon) = linux_icon {
+                                ui.add(egui::Image::new((icon, egui::vec2(22.0, 22.0))));
+                            }
+                            let resp = ui
+                                .add_enabled(self.can_build_linux, egui::Button::new("Build Linux…"))
+                                .on_disabled_hover_text(
+                                    "Linux builds require a Linux host or x86_64-linux-gnu-gcc in PATH.",
+                                );
+                            if resp.clicked() {
+                                self.package_target_popup = Some(PackageTarget::Linux);
+                                ui.close_menu();
+                            }
+                        });
+                        let macos_icon = self.package_icon_id(
+                            ui.ctx(),
+                            "macos",
+                            include_bytes!("../../../assets/icons/macos.png"),
+                        );
+                        ui.horizontal(|ui| {
+                            if let Some(icon) = macos_icon {
+                                ui.add(egui::Image::new((icon, egui::vec2(22.0, 22.0))));
+                            }
+                            let resp = ui
+                                .add_enabled(self.can_build_macos, egui::Button::new("Build macOS…"))
+                                .on_disabled_hover_text(
+                                    "macOS builds require running the editor on macOS with Xcode SDK tools.",
+                                );
+                            if resp.clicked() {
+                                self.package_target_popup = Some(PackageTarget::MacOS);
+                                ui.close_menu();
+                            }
+                        });
                         let android_icon = self.package_icon_id(
                             ui.ctx(),
                             "android",
@@ -4065,13 +4289,13 @@ impl VoodooEditorApp {
                                 ui.close_menu();
                             }
                         });
-                        let linux_icon = self.package_icon_id(
+                        let steamdeck_icon = self.package_icon_id(
                             ui.ctx(),
-                            "linux",
-                            include_bytes!("../../../assets/icons/linux.webp"),
+                            "steamdeck",
+                            include_bytes!("../../../assets/icons/steamdeck.png"),
                         );
                         ui.horizontal(|ui| {
-                            if let Some(icon) = linux_icon {
+                            if let Some(icon) = steamdeck_icon {
                                 ui.add(egui::Image::new((icon, egui::vec2(22.0, 22.0))));
                             }
                             if ui.button("Build Steam Deck…").clicked() {
@@ -4079,8 +4303,13 @@ impl VoodooEditorApp {
                                 ui.close_menu();
                             }
                         });
+                        let rpi_icon = self.package_icon_id(
+                            ui.ctx(),
+                            "raspberrypi",
+                            include_bytes!("../../../assets/icons/raspberrypi.png"),
+                        );
                         ui.horizontal(|ui| {
-                            if let Some(icon) = linux_icon {
+                            if let Some(icon) = rpi_icon {
                                 ui.add(egui::Image::new((icon, egui::vec2(22.0, 22.0))));
                             }
                             if ui.button("Build Raspberry Pi 4/5…").clicked() {
@@ -4491,6 +4720,8 @@ impl VoodooEditorApp {
                 let mut close_clicked = false;
                 let title = match target {
                     PackageTarget::Windows => "Build Windows Package",
+                    PackageTarget::Linux => "Build Linux Package",
+                    PackageTarget::MacOS => "Build macOS Package",
                     PackageTarget::Android => "Build Android Package",
                     PackageTarget::AndroidTv => "Build Android TV Package",
                     PackageTarget::Web => "Build Web Package",
@@ -4510,6 +4741,16 @@ impl VoodooEditorApp {
                                 include_bytes!("../../../assets/icons/windows.png"),
                                 "Windows Desktop",
                             ),
+                            PackageTarget::Linux => (
+                                "linux",
+                                include_bytes!("../../../assets/icons/linux.webp"),
+                                "Linux Desktop (x86_64)",
+                            ),
+                            PackageTarget::MacOS => (
+                                "macos",
+                                include_bytes!("../../../assets/icons/macos.png"),
+                                "macOS App Bundle",
+                            ),
                             PackageTarget::Android => (
                                 "android",
                                 include_bytes!("../../../assets/icons/android.png"),
@@ -4526,13 +4767,13 @@ impl VoodooEditorApp {
                                 "HTML5 / Web",
                             ),
                             PackageTarget::SteamDeck => (
-                                "linux",
-                                include_bytes!("../../../assets/icons/linux.webp"),
-                                "Steam Deck / Linux",
+                                "steamdeck",
+                                include_bytes!("../../../assets/icons/steamdeck.png"),
+                                "Steam Deck / SteamOS",
                             ),
                             PackageTarget::RaspberryPi => (
-                                "linux",
-                                include_bytes!("../../../assets/icons/linux.webp"),
+                                "raspberrypi",
+                                include_bytes!("../../../assets/icons/raspberrypi.png"),
                                 "Raspberry Pi 4/5 · Linux ARM64",
                             ),
                         };
@@ -4546,6 +4787,8 @@ impl VoodooEditorApp {
                         ui.separator();
                         let output = match target {
                             PackageTarget::Windows => &mut self.package_windows_output,
+                            PackageTarget::Linux => &mut self.package_linux_output,
+                            PackageTarget::MacOS => &mut self.package_macos_output,
                             PackageTarget::Android => &mut self.package_android_output,
                             PackageTarget::AndroidTv => &mut self.package_android_tv_output,
                             PackageTarget::Web => &mut self.package_web_output,
@@ -4572,6 +4815,22 @@ impl VoodooEditorApp {
                                         ui.colored_label(egui::Color32::LIGHT_GREEN, "Jolt path valid");
                                     }
                                 }
+                            }
+                            PackageTarget::Linux => {
+                                ui.label("Linux x86_64 · Cargo release profile");
+                                ui.checkbox(&mut self.package_use_jolt, "Compile with Jolt Physics (jolt-cpp)");
+                                if !self.can_build_linux {
+                                    ui.colored_label(egui::Color32::YELLOW, "Requires a Linux host or x86_64-linux-gnu-gcc in PATH.");
+                                }
+                                ui.small("Builds a standalone Linux binary and copies assets/ into the package folder.");
+                            }
+                            PackageTarget::MacOS => {
+                                ui.label("macOS · Cargo release profile + .app bundle");
+                                ui.checkbox(&mut self.package_use_jolt, "Compile with Jolt Physics (jolt-cpp)");
+                                if !self.can_build_macos {
+                                    ui.colored_label(egui::Color32::YELLOW, "Requires running the editor on macOS with Xcode SDK tools.");
+                                }
+                                ui.small("Creates VoodooRust.app with Info.plist and bundled assets/.");
                             }
                             PackageTarget::Android | PackageTarget::AndroidTv => {
                                 ui.label(if target == PackageTarget::AndroidTv {
@@ -4649,8 +4908,13 @@ impl VoodooEditorApp {
                                 });
                         }
                         ui.separator();
+                        let target_supported = match target {
+                            PackageTarget::Linux => self.can_build_linux,
+                            PackageTarget::MacOS => self.can_build_macos,
+                            _ => true,
+                        };
                         ui.horizontal(|ui| {
-                            if ui.add_enabled(!self.package_build_running, egui::Button::new("Build")).clicked() {
+                            if ui.add_enabled(!self.package_build_running && target_supported, egui::Button::new("Build")).clicked() {
                                 self.pending_package_build = Some(target);
                             }
                             if self.package_build_running {
@@ -4759,10 +5023,20 @@ impl VoodooEditorApp {
             for ev in ui_events {
                 match ev {
                     UiInteractionEvent::Clicked { name, .. } => {
-                        self.dispatch_ui_script_event(rhi, dt, name, true);
+                        self.dispatch_ui_script_event(rhi, dt, name, true, 1.0, 1);
                     }
                     UiInteractionEvent::Toggled { name, is_on, .. } => {
-                        self.dispatch_ui_script_event(rhi, dt, name, is_on);
+                        self.dispatch_ui_script_event(
+                            rhi,
+                            dt,
+                            name,
+                            is_on,
+                            if is_on { 1.0 } else { 0.0 },
+                            2,
+                        );
+                    }
+                    UiInteractionEvent::SliderChanged { name, value, .. } => {
+                        self.dispatch_ui_script_event(rhi, dt, name, value > 0.5, value, 3);
                     }
                 }
             }

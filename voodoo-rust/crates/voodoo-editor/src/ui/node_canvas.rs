@@ -517,7 +517,7 @@ fn asset_filter_for_pin(
     // Non-asset free-form text pins never show an asset dropdown
     if matches!(
         pin.as_str(),
-        "name" | "url" | "room" | "label" | "controller" | "target_shape"
+        "name" | "element_name" | "url" | "room" | "label" | "controller" | "target_shape"
     ) {
         return None;
     }

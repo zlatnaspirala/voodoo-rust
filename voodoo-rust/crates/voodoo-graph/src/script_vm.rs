@@ -283,6 +283,10 @@ pub trait EngineScriptHost {
     fn get_last_ui_event(&self) -> (String, bool) {
         (String::new(), false)
     }
+    fn get_last_ui_event_ex(&self) -> (String, bool, f32, u8) {
+        let (name, checked) = self.get_last_ui_event();
+        (name, checked, if checked { 1.0 } else { 0.0 }, 1)
+    }
     fn ui_get_text(&self, _name: &str) -> String {
         String::new()
     }
@@ -291,6 +295,10 @@ pub trait EngineScriptHost {
         false
     }
     fn ui_set_switch(&mut self, _name: &str, _val: bool) {}
+    fn ui_get_slider(&self, _name: &str) -> f32 {
+        0.0
+    }
+    fn ui_set_slider(&mut self, _name: &str, _val: f32) {}
     fn ui_get_visible(&self, _name: &str) -> bool {
         true
     }
@@ -527,10 +535,14 @@ impl ScriptVm {
                     self.registers[*dst as usize] = Value::Bool(cond);
                 }
                 OpCode::CmpEq { dst, a, b } => {
-                    let cond = (self.registers[*a as usize].as_f32()
-                        - self.registers[*b as usize].as_f32())
-                    .abs()
-                        < 1e-4;
+                    let cond = match (&self.registers[*a as usize], &self.registers[*b as usize]) {
+                        (Value::Str(sa), Value::Str(sb)) => sa.trim().eq_ignore_ascii_case(sb.trim()),
+                        (Value::Bool(ba), Value::Bool(bb)) => ba == bb,
+                        _ => (self.registers[*a as usize].as_f32()
+                            - self.registers[*b as usize].as_f32())
+                        .abs()
+                            < 1e-4,
+                    };
                     self.registers[*dst as usize] = Value::Bool(cond);
                 }
                 OpCode::And { dst, a, b } => {
@@ -1263,6 +1275,40 @@ impl ScriptVm {
                     self.registers[*dst_name as usize] = Value::Str(name);
                     self.registers[*dst_checked as usize] = Value::Bool(checked);
                 }
+                OpCode::GetLastUiEventEx {
+                    dst_name,
+                    dst_checked,
+                    dst_value,
+                    dst_kind,
+                } => {
+                    let (name, checked, value, kind) = host.get_last_ui_event_ex();
+                    self.registers[*dst_name as usize] = Value::Str(name);
+                    self.registers[*dst_checked as usize] = Value::Bool(checked);
+                    self.registers[*dst_value as usize] = Value::Float(value);
+                    self.registers[*dst_kind as usize] = Value::Float(kind as f32);
+                }
+                OpCode::UiEventMatch {
+                    dst_matched,
+                    expected_name_reg,
+                    kind_filter,
+                } => {
+                    let (name, _checked, _value, kind) = host.get_last_ui_event_ex();
+                    let expected = self.registers[*expected_name_reg as usize].as_str();
+                    let expected_trimmed = expected.trim();
+                    let name_matches = !name.trim().is_empty()
+                        && (expected_trimmed.is_empty()
+                            || expected_trimmed == "*"
+                            || name.trim().eq_ignore_ascii_case(expected_trimmed));
+                    let kind_matches = match *kind_filter {
+                        0 => kind == 1 || kind == 2 || kind == 3,
+                        1 => kind == 1 || kind == 2,
+                        2 => kind == 2,
+                        3 => kind == 3,
+                        other => kind == other,
+                    };
+                    self.registers[*dst_matched as usize] =
+                        Value::Bool(name_matches && kind_matches);
+                }
                 OpCode::UiSetText { name_reg, text_reg } => {
                     let name = self.registers[*name_reg as usize].as_str();
                     let text = self.registers[*text_reg as usize].as_str();
@@ -1280,6 +1326,15 @@ impl ScriptVm {
                 OpCode::UiGetSwitch { dst, name_reg } => {
                     let name = self.registers[*name_reg as usize].as_str();
                     self.registers[*dst as usize] = Value::Bool(host.ui_get_switch(&name));
+                }
+                OpCode::UiSetSlider { name_reg, val_reg } => {
+                    let name = self.registers[*name_reg as usize].as_str();
+                    let val = self.registers[*val_reg as usize].as_f32();
+                    host.ui_set_slider(&name, val);
+                }
+                OpCode::UiGetSlider { dst, name_reg } => {
+                    let name = self.registers[*name_reg as usize].as_str();
+                    self.registers[*dst as usize] = Value::Float(host.ui_get_slider(&name));
                 }
                 OpCode::UiSetVisible { name_reg, val_reg } => {
                     let name = self.registers[*name_reg as usize].as_str();
