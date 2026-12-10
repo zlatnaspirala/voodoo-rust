@@ -6,6 +6,9 @@
 > Web app is only for docs page, nothing relation with core.
 > Web app docs is duplicated for now because google ai studio not tolarate 
 > emprty rood folder. On first release root will be cleaned.
+> Before release in main focus is functionality of multiplatform build pass,
+> dedicated server scale and editor GUI. Render improvment of graphics inself 
+> comes after. Rust say welcome to javascript programmers ;)
 >
 
 <p align="center">

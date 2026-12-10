@@ -8,24 +8,43 @@ use voodoo_graph::{
     shader_node_spec, validate_wgsl,
 };
 
-const NODE_W: f32 = 210.0;
-
-fn node_width(title: &str) -> f32 {
+fn node_width(title: &str, inputs: &[voodoo_graph::PinDef], outputs: &[voodoo_graph::PinDef]) -> f32 {
     let lower = title.to_ascii_lowercase();
-    if lower.starts_with("event on ") || lower == "event" {
-        154.0
-    } else if lower.contains("assets/") || lower.contains("asset") || lower.contains("terrain json") {
-        326.0
-    } else if matches!(
-        lower.as_str(),
-        "add" | "subtract" | "sub" | "multiply" | "mul" | "divide" | "div"
-            | "sin" | "cos" | "abs" | "min" | "max" | "clamp" | "lerp"
-            | "dot" | "cross" | "normalize" | "length" | "distance"
-    ) {
-        190.0
-    } else {
-        NODE_W + 70.0
+    if lower.contains("assets/") || lower.contains("asset") || lower.contains("terrain json") {
+        return 300.0;
     }
+
+    let title_width = title.chars().count() as f32 * 6.6 + 28.0;
+    let input_label_width = inputs
+        .iter()
+        .map(|pin| pin.name.chars().count() as f32 * 5.8)
+        .fold(0.0, f32::max);
+    let output_label_width = outputs
+        .iter()
+        .map(|pin| pin.name.chars().count() as f32 * 5.8)
+        .fold(0.0, f32::max);
+    let pin_labels_width = input_label_width + output_label_width + 28.0;
+
+    let has_vector_editor = inputs.iter().any(|pin| {
+        matches!(
+            &pin.default_value,
+            PinDefault::Vec2(_) | PinDefault::Vec3(_) | PinDefault::Vec4(_)
+        )
+    });
+    let has_text_editor = inputs
+        .iter()
+        .any(|pin| matches!(&pin.default_value, PinDefault::String(_)));
+    let editor_width = if has_vector_editor {
+        220.0
+    } else if has_text_editor {
+        214.0
+    } else if inputs.iter().any(|pin| pin.default_value != PinDefault::None) {
+        176.0
+    } else {
+        0.0
+    };
+
+    title_width.max(pin_labels_width).max(editor_width).clamp(142.0, 300.0)
 }
 const HEADER_H: f32 = 24.0;
 const ROW_H: f32 = 23.0;
@@ -619,7 +638,7 @@ fn draw_graph_nodes<K>(
             continue;
         };
         let p0 = Pos2::new(
-            origin.x + src.pos[0] + node_width(&src.title),
+            origin.x + src.pos[0] + node_width(&src.title, &src.inputs, &src.outputs),
             pin_y(origin.y + src.pos[1], edge.from_pin),
         );
         let p3 = Pos2::new(
@@ -659,7 +678,7 @@ fn draw_graph_nodes<K>(
         let pin_rows = node.inputs.len().max(node.outputs.len()).max(1);
         let node_h = HEADER_H + 8.0 + pin_rows as f32 * ROW_H + 6.0;
         let top_left = Pos2::new(origin.x + node.pos[0], origin.y + node.pos[1]);
-        let node_w = node_width(&node.title);
+        let node_w = node_width(&node.title, &node.inputs, &node.outputs);
         let node_rect = Rect::from_min_size(top_left, Vec2::new(node_w, node_h));
         let header_rect = Rect::from_min_size(top_left, Vec2::new(node_w, HEADER_H));
 
@@ -714,8 +733,8 @@ fn draw_graph_nodes<K>(
             if is_selected { Color32::from_rgb(80, 220, 160) } else { Color32::from_rgb(105, 118, 140) },
         );
         painter.text(
-            Pos2::new(top_left.x + 22.0, top_left.y + HEADER_H * 0.5),
-            egui::Align2::LEFT_CENTER,
+            Pos2::new(top_left.x + node_w * 0.5, top_left.y + HEADER_H * 0.5),
+            egui::Align2::CENTER_CENTER,
             &node.title,
             egui::FontId::proportional(12.0),
             Color32::from_rgb(235, 240, 250),
