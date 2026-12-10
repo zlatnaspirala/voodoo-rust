@@ -440,10 +440,23 @@ pub enum OpCode {
 
     // App & Game UI Operations
     GetLastUiEvent { dst_name: u16, dst_checked: u16 },
+    GetLastUiEventEx {
+        dst_name: u16,
+        dst_checked: u16,
+        dst_value: u16,
+        dst_kind: u16,
+    },
+    UiEventMatch {
+        dst_matched: u16,
+        expected_name_reg: u16,
+        kind_filter: u8,
+    },
     UiSetText { name_reg: u16, text_reg: u16 },
     UiGetText { dst: u16, name_reg: u16 },
     UiSetSwitch { name_reg: u16, val_reg: u16 },
     UiGetSwitch { dst: u16, name_reg: u16 },
+    UiSetSlider { name_reg: u16, val_reg: u16 },
+    UiGetSlider { dst: u16, name_reg: u16 },
     UiSetVisible { name_reg: u16, val_reg: u16 },
     UiGetVisible { dst: u16, name_reg: u16 },
     UiSetPosition { name_reg: u16, x_reg: u16, y_reg: u16, w_reg: u16, h_reg: u16 },
