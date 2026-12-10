@@ -5091,7 +5091,7 @@ impl VoodooEditorApp {
                     .resizable(false)
                     .default_width(400.0)
                     .show(ctx, |ui| {
-                        ui.heading("Voodoo Rust (voodoo)");
+                        ui.heading("Voodoo Rust");
                         ui.label(format!("Author: {}", env!("CARGO_PKG_AUTHORS")));
                         ui.label("Version 0.1.0 — Rust + WebGPU / Emdawn 3D Engine & Editor");
                         ui.separator();

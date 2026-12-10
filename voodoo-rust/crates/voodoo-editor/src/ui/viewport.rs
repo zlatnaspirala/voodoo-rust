@@ -5,7 +5,7 @@ pub fn draw_render_debugger(
     settings: &mut RenderSettings,
     stats: &RenderStats,
 ) {
-    ui.heading("GPU-Driven Render Pipeline");
+    ui.heading("Info");
     ui.label(format!("Backend:   {}", stats.backend));
     ui.label(format!("Execution: {}", stats.tier));
     ui.label(format!(
