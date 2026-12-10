@@ -963,10 +963,10 @@ impl HierarchyUiState {
                 ui.ctx().copy_text(signaling_log.join("\n"));
             }
         });
-        egui::Frame::new()
+        egui::Frame::none()
             .fill(egui::Color32::BLACK)
-            .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(45, 105, 38)))
-            .inner_margin(egui::Margin::same(8))
+            .stroke(egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(45, 105, 38)))
+            .inner_margin(egui::Margin::same(8.0))
             .show(ui, |ui| {
                 egui::ScrollArea::vertical()
                     .id_salt("multiplayer_network_terminal")

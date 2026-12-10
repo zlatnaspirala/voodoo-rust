@@ -65,7 +65,7 @@ pub struct NetworkSession {
     #[cfg(target_os = "emscripten")]
     recv_scratch: Vec<u8>,
     #[cfg(not(target_os = "emscripten"))]
-    native_outbound: Option<mpsc::Sender<String>>,
+    native_outbound: Option<mpsc::SyncSender<String>>,
     #[cfg(not(target_os = "emscripten"))]
     native_inbox: Arc<Mutex<VecDeque<ReplicationPacket>>>,
     #[cfg(not(target_os = "emscripten"))]
@@ -90,6 +90,13 @@ fn diff4(a: [f32; 4], b: [f32; 4], eps: f32) -> bool {
         || (a[1] - b[1]).abs() > eps
         || (a[2] - b[2]).abs() > eps
         || (a[3] - b[3]).abs() > eps
+}
+
+fn signaling_url_is_allowed(url: &str) -> bool {
+    if url.starts_with("wss://") { return true; }
+    ["ws://localhost", "ws://127.0.0.1", "ws://[::1]"].iter().any(|prefix| {
+        url.strip_prefix(prefix).is_some_and(|tail| tail.is_empty() || matches!(tail.as_bytes().first(), Some(b'/' | b':' | b'?' | b'#')))
+    })
 }
 
 impl NetworkSession {
@@ -417,8 +424,8 @@ fn spawn_native_socket(
     inbox: Arc<Mutex<VecDeque<ReplicationPacket>>>,
     connected: Arc<AtomicBool>,
     peers: Arc<AtomicUsize>,
-) -> mpsc::Sender<String> {
-    let (out_tx, out_rx) = mpsc::channel::<String>();
+) -> mpsc::SyncSender<String> {
+    let (out_tx, out_rx) = mpsc::sync_channel::<String>(1024);
     thread::spawn(move || {
         let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
             Ok(runtime) => runtime,
@@ -427,22 +434,28 @@ fn spawn_native_socket(
                 return;
             }
         };
+        let join = if let Some((queue, region, max_players)) = matchmaking {
+            crate::protocol::SignalMessage::FindMatch { queue, region, max_players }
+        } else {
+            crate::protocol::SignalMessage::Join { room: room.unwrap_or_else(|| "arena-01".into()) }
+        };
+        let Ok(join_json) = serde_json::to_string(&join) else { return; };
         runtime.block_on(async move {
+          let mut retry = std::time::Duration::from_millis(500);
+          loop {
             let (socket, _) = match connect_async(url.as_str()).await {
-                Ok(result) => result,
+                Ok(result) => { retry = std::time::Duration::from_millis(500); result },
                 Err(error) => {
-                    log::warn!("Voodoo WebSocket connection failed: {}", error);
-                    return;
+                    log::warn!("Voodoo WebSocket connection failed; retrying: {}", error);
+                    tokio::time::sleep(retry).await;
+                    retry = (retry * 2).min(std::time::Duration::from_secs(15));
+                    continue;
                 }
             };
             let (mut writer, mut reader) = socket.split();
-            let join = if let Some((queue, region, max_players)) = matchmaking {
-                crate::protocol::SignalMessage::FindMatch { queue, region, max_players }
-            } else {
-                crate::protocol::SignalMessage::Join { room: room.unwrap_or_else(|| "arena-01".into()) }
-            };
-            let Ok(join_json) = serde_json::to_string(&join) else { return; };
-            if writer.send(Message::Text(join_json.into())).await.is_err() { return; }
+            let version = serde_json::to_string(&crate::protocol::SignalMessage::ProtocolVersion { version: crate::protocol::PROTOCOL_VERSION }).unwrap();
+            if writer.send(Message::Text(version.into())).await.is_err() { return; }
+            if writer.send(Message::Text(join_json.clone().into())).await.is_err() { return; }
 
             let mut poll = tokio::time::interval(std::time::Duration::from_millis(4));
             loop {
@@ -460,6 +473,10 @@ fn spawn_native_socket(
                         };
                         let Ok(message) = serde_json::from_str::<crate::protocol::SignalMessage>(&text) else { continue; };
                         match message {
+                            crate::protocol::SignalMessage::ProtocolVersion { version } if version != crate::protocol::PROTOCOL_VERSION => {
+                                log::error!("Voodoo protocol version mismatch: server {}, client {}", version, crate::protocol::PROTOCOL_VERSION);
+                                break;
+                            }
                             crate::protocol::SignalMessage::Welcome { peers: current, .. }
                             | crate::protocol::SignalMessage::MatchFound { peers: current, .. } => {
                                 peers.store(current.len(), Ordering::Relaxed);
@@ -469,7 +486,7 @@ fn spawn_native_socket(
                                 peers.fetch_add(1, Ordering::Relaxed);
                             }
                             crate::protocol::SignalMessage::PeerLeft { .. } => {
-                                let _ = peers.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| Some(n.saturating_sub(1)));
+                                let _ = peers.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| Some(n.saturating_sub(1)));
                             }
                             crate::protocol::SignalMessage::Packet { packet } => {
                                 if let Ok(mut queue) = inbox.lock() {
@@ -494,7 +511,7 @@ fn spawn_native_socket(
                             };
                             if writer.send(Message::Text(json.into())).await.is_err() {
                                 connected.store(false, Ordering::Release);
-                                return;
+                                break;
                             }
                         }
                     }
@@ -502,6 +519,9 @@ fn spawn_native_socket(
             }
             connected.store(false, Ordering::Release);
             peers.store(0, Ordering::Relaxed);
+            tokio::time::sleep(retry).await;
+            retry = (retry * 2).min(std::time::Duration::from_secs(15));
+          }
         });
     });
     out_tx
@@ -510,6 +530,7 @@ fn spawn_native_socket(
 impl NetworkSession {
     /// Connects to the server and asks it to place this client into a compatible room.
     pub fn connect_matchmaking(&mut self, server_url: &str, queue: &str, region: &str, max_players: u16) {
+        if !signaling_url_is_allowed(server_url) { log::error!("Signaling URL must use wss:// outside localhost"); return; }
         self.signaling_url = server_url.to_string();
         self.room.clear();
         self.connected = false;
@@ -537,6 +558,7 @@ impl NetworkSession {
 
 impl NetTransport for NetworkSession {
     fn connect(&mut self, signaling_url: &str, room: &str) {
+        if !signaling_url_is_allowed(signaling_url) { log::error!("Signaling URL must use wss:// outside localhost"); return; }
         self.signaling_url = signaling_url.to_string();
         self.room = room.to_string();
         self.connected = false;
@@ -572,7 +594,7 @@ impl NetTransport for NetworkSession {
             if let (Some(tx), Ok(json)) = (&self.native_outbound, serde_json::to_string(
                 &crate::protocol::SignalMessage::Packet { packet: packet.clone() }
             )) {
-                let _ = tx.send(json);
+                if json.len() <= crate::protocol::MAX_PACKET_BYTES { let _ = tx.try_send(json); }
             }
         }
     }

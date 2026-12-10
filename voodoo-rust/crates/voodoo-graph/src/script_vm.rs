@@ -209,6 +209,18 @@ pub trait EngineScriptHost {
     fn set_water_wave_speed(&mut self, _speed: f32) {}
     fn set_bloom_strength(&mut self, _strength: f32) {}
     fn set_exposure(&mut self, _exposure: f32) {}
+    fn set_post_processing_enabled(&mut self, _enabled: bool) {}
+    fn set_fxaa_enabled(&mut self, _enabled: bool) {}
+    fn set_motion_blur_enabled(&mut self, _enabled: bool, _strength: f32) {}
+    fn set_motion_blur_strength(&mut self, _strength: f32) {}
+    fn configure_post_processing(
+        &mut self,
+        _enabled: bool,
+        _bloom: bool,
+        _fxaa: bool,
+        _motion_blur: bool,
+    ) {
+    }
     fn set_camera_fov(&mut self, _fov_deg: f32) {}
 
     // Multiplayer Granular Replication & RPCs
@@ -1002,6 +1014,39 @@ impl ScriptVm {
                 }
                 OpCode::SetExposure { exposure_reg } => {
                     host.set_exposure(self.registers[*exposure_reg as usize].as_f32());
+                }
+                OpCode::SetPostProcessing { enabled_reg } => {
+                    host.set_post_processing_enabled(
+                        self.registers[*enabled_reg as usize].as_bool(),
+                    );
+                }
+                OpCode::AddFXAA { enabled_reg } => {
+                    host.set_fxaa_enabled(self.registers[*enabled_reg as usize].as_bool());
+                }
+                OpCode::AddMotionBlur {
+                    enabled_reg,
+                    strength_reg,
+                } => {
+                    let en = self.registers[*enabled_reg as usize].as_bool();
+                    let strength = self.registers[*strength_reg as usize].as_f32();
+                    host.set_motion_blur_enabled(en, strength);
+                }
+                OpCode::SetMotionBlurStrength { strength_reg } => {
+                    host.set_motion_blur_strength(
+                        self.registers[*strength_reg as usize].as_f32(),
+                    );
+                }
+                OpCode::ConfigurePostProcessing {
+                    enabled_reg,
+                    bloom_reg,
+                    fxaa_reg,
+                    motion_blur_reg,
+                } => {
+                    let en = self.registers[*enabled_reg as usize].as_bool();
+                    let bloom = self.registers[*bloom_reg as usize].as_bool();
+                    let fxaa = self.registers[*fxaa_reg as usize].as_bool();
+                    let motion_blur = self.registers[*motion_blur_reg as usize].as_bool();
+                    host.configure_post_processing(en, bloom, fxaa, motion_blur);
                 }
                 OpCode::SetCameraFov { fov_deg_reg } => {
                     host.set_camera_fov(self.registers[*fov_deg_reg as usize].as_f32());

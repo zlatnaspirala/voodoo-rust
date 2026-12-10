@@ -186,6 +186,11 @@ pub enum ScriptNodeKind {
     SetWaterWaveSpeed,
     SetBloomStrength,
     SetExposure,
+    SetPostProcessing,
+    AddFXAA,
+    AddMotionBlur,
+    SetMotionBlurStrength,
+    ConfigurePostProcessing,
 
     // Camera, Granular Multiplayer WebRTC Sync/Emit & Debug
     SetCameraFov,
@@ -332,6 +337,11 @@ pub fn script_node_category(kind: ScriptNodeKind) -> ScriptNodeCategory {
         | ScriptNodeKind::SetWaterWaveSpeed
         | ScriptNodeKind::SetBloomStrength
         | ScriptNodeKind::SetExposure
+        | ScriptNodeKind::SetPostProcessing
+        | ScriptNodeKind::AddFXAA
+        | ScriptNodeKind::AddMotionBlur
+        | ScriptNodeKind::SetMotionBlurStrength
+        | ScriptNodeKind::ConfigurePostProcessing
         | ScriptNodeKind::SendImpulseRpc
         | ScriptNodeKind::NetConnect
         | ScriptNodeKind::NetGetPeers
@@ -480,6 +490,11 @@ pub fn script_node_catalog() -> &'static [ScriptNodeKind] {
         ScriptNodeKind::SetWaterWaveSpeed,
         ScriptNodeKind::SetBloomStrength,
         ScriptNodeKind::SetExposure,
+        ScriptNodeKind::SetPostProcessing,
+        ScriptNodeKind::AddFXAA,
+        ScriptNodeKind::AddMotionBlur,
+        ScriptNodeKind::SetMotionBlurStrength,
+        ScriptNodeKind::ConfigurePostProcessing,
         ScriptNodeKind::SetCameraFov,
         // Granular WebRTC Net & Debug
         ScriptNodeKind::NetConnect,
@@ -1370,6 +1385,50 @@ pub fn script_node_spec(kind: ScriptNodeKind) -> (&'static str, Vec<PinDef>, Vec
             vec![
                 PinDef::input_exec("exec"),
                 PinDef::input("exposure", PinType::Float, PinDefault::Float(1.15)),
+            ],
+            vec![PinDef::output("exec", PinType::Exec)],
+        ),
+        ScriptNodeKind::SetPostProcessing => (
+            "Activate / Deactivate PostFX",
+            vec![
+                PinDef::input_exec("exec"),
+                PinDef::input("enabled", PinType::Bool, PinDefault::Bool(true)),
+            ],
+            vec![PinDef::output("exec", PinType::Exec)],
+        ),
+        ScriptNodeKind::AddFXAA => (
+            "Toggle FXAA Anti-Aliasing",
+            vec![
+                PinDef::input_exec("exec"),
+                PinDef::input("enabled", PinType::Bool, PinDefault::Bool(true)),
+            ],
+            vec![PinDef::output("exec", PinType::Exec)],
+        ),
+        ScriptNodeKind::AddMotionBlur => (
+            "Toggle Motion Blur",
+            vec![
+                PinDef::input_exec("exec"),
+                PinDef::input("enabled", PinType::Bool, PinDefault::Bool(true)),
+                PinDef::input("strength", PinType::Float, PinDefault::Float(0.5)),
+            ],
+            vec![PinDef::output("exec", PinType::Exec)],
+        ),
+        ScriptNodeKind::SetMotionBlurStrength => (
+            "Set Motion Blur Strength",
+            vec![
+                PinDef::input_exec("exec"),
+                PinDef::input("strength", PinType::Float, PinDefault::Float(0.5)),
+            ],
+            vec![PinDef::output("exec", PinType::Exec)],
+        ),
+        ScriptNodeKind::ConfigurePostProcessing => (
+            "Configure Post-Processing",
+            vec![
+                PinDef::input_exec("exec"),
+                PinDef::input("enabled", PinType::Bool, PinDefault::Bool(true)),
+                PinDef::input("bloom", PinType::Bool, PinDefault::Bool(true)),
+                PinDef::input("fxaa", PinType::Bool, PinDefault::Bool(true)),
+                PinDef::input("motion_blur", PinType::Bool, PinDefault::Bool(true)),
             ],
             vec![PinDef::output("exec", PinType::Exec)],
         ),
@@ -2796,6 +2855,38 @@ fn emit_exec_node(
             let exposure_reg = resolve_in(node_id, 1);
             ops.push(OpCode::SetExposure { exposure_reg });
         }
+        ScriptNodeKind::SetPostProcessing => {
+            let enabled_reg = resolve_in(node_id, 1);
+            ops.push(OpCode::SetPostProcessing { enabled_reg });
+        }
+        ScriptNodeKind::AddFXAA => {
+            let enabled_reg = resolve_in(node_id, 1);
+            ops.push(OpCode::AddFXAA { enabled_reg });
+        }
+        ScriptNodeKind::AddMotionBlur => {
+            let enabled_reg = resolve_in(node_id, 1);
+            let strength_reg = resolve_in(node_id, 2);
+            ops.push(OpCode::AddMotionBlur {
+                enabled_reg,
+                strength_reg,
+            });
+        }
+        ScriptNodeKind::SetMotionBlurStrength => {
+            let strength_reg = resolve_in(node_id, 1);
+            ops.push(OpCode::SetMotionBlurStrength { strength_reg });
+        }
+        ScriptNodeKind::ConfigurePostProcessing => {
+            let enabled_reg = resolve_in(node_id, 1);
+            let bloom_reg = resolve_in(node_id, 2);
+            let fxaa_reg = resolve_in(node_id, 3);
+            let motion_blur_reg = resolve_in(node_id, 4);
+            ops.push(OpCode::ConfigurePostProcessing {
+                enabled_reg,
+                bloom_reg,
+                fxaa_reg,
+                motion_blur_reg,
+            });
+        }
         ScriptNodeKind::SetCameraFov => {
             let fov_deg_reg = resolve_in(node_id, 1);
             ops.push(OpCode::SetCameraFov { fov_deg_reg });
@@ -3162,5 +3253,93 @@ mod tests {
         let mut host = UiMockHost { last_text: String::new() };
         vm.execute(&prog, EventKind::OnUiClick, &mut host);
         assert_eq!(host.last_text, "Game Started!");
+    }
+
+    #[test]
+    fn compile_and_execute_postfx_nodes() {
+        struct PostFxMockHost {
+            postfx: bool,
+            bloom: bool,
+            fxaa: bool,
+            motion_blur: bool,
+            mb_strength: f32,
+        }
+        impl EngineScriptHost for PostFxMockHost {
+            fn time_sec(&self) -> f32 {
+                0.0
+            }
+            fn delta_time(&self) -> f32 {
+                1.0 / 60.0
+            }
+            fn set_sun_intensity(&mut self, _intensity: f32) {}
+            fn set_post_processing_enabled(&mut self, enabled: bool) {
+                self.postfx = enabled;
+            }
+            fn set_fxaa_enabled(&mut self, enabled: bool) {
+                self.fxaa = enabled;
+            }
+            fn set_motion_blur_enabled(&mut self, enabled: bool, strength: f32) {
+                self.motion_blur = enabled;
+                self.mb_strength = strength;
+            }
+            fn set_motion_blur_strength(&mut self, strength: f32) {
+                self.mb_strength = strength;
+            }
+            fn configure_post_processing(
+                &mut self,
+                enabled: bool,
+                bloom: bool,
+                fxaa: bool,
+                motion_blur: bool,
+            ) {
+                self.postfx = enabled;
+                self.bloom = bloom;
+                self.fxaa = fxaa;
+                self.motion_blur = motion_blur;
+            }
+        }
+
+        let mut g = NodeGraph::new();
+        let start = add_script_node(&mut g, ScriptNodeKind::Event(EventKind::OnStart), [0.0, 0.0]);
+        let cfg = add_script_node(&mut g, ScriptNodeKind::ConfigurePostProcessing, [200.0, 0.0]);
+        if let Some(n) = g.node_mut(cfg) {
+            n.inputs[1].default_value = PinDefault::Bool(false);
+            n.inputs[2].default_value = PinDefault::Bool(true);
+            n.inputs[3].default_value = PinDefault::Bool(false);
+            n.inputs[4].default_value = PinDefault::Bool(true);
+        }
+        let fxaa = add_script_node(&mut g, ScriptNodeKind::AddFXAA, [420.0, 0.0]);
+        if let Some(n) = g.node_mut(fxaa) {
+            n.inputs[1].default_value = PinDefault::Bool(true);
+        }
+        let mb = add_script_node(&mut g, ScriptNodeKind::AddMotionBlur, [640.0, 0.0]);
+        if let Some(n) = g.node_mut(mb) {
+            n.inputs[1].default_value = PinDefault::Bool(true);
+            n.inputs[2].default_value = PinDefault::Float(0.85);
+        }
+        let toggle_all = add_script_node(&mut g, ScriptNodeKind::SetPostProcessing, [860.0, 0.0]);
+        if let Some(n) = g.node_mut(toggle_all) {
+            n.inputs[1].default_value = PinDefault::Bool(true);
+        }
+        g.connect(start, 0, cfg, 0).unwrap();
+        g.connect(cfg, 0, fxaa, 0).unwrap();
+        g.connect(fxaa, 0, mb, 0).unwrap();
+        g.connect(mb, 0, toggle_all, 0).unwrap();
+
+        let prog = compile_visual_script(&g).expect("compile postfx script");
+        let mut vm = ScriptVm::new();
+        let mut host = PostFxMockHost {
+            postfx: true,
+            bloom: false,
+            fxaa: false,
+            motion_blur: false,
+            mb_strength: 0.0,
+        };
+        vm.execute(&prog, EventKind::OnStart, &mut host);
+        assert!(host.postfx);
+        assert!(host.bloom);
+        assert!(host.fxaa);
+        assert!(host.motion_blur);
+        assert!((host.mb_strength - 0.85).abs() < 1e-5);
     }
 }

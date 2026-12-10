@@ -63,7 +63,13 @@ pub trait RhiCommandEncoder {
     fn into_any(self: Box<Self>) -> Box<dyn std::any::Any>;
 }
 
-pub trait RhiDevice: Send + Sync {
+/// GPU device used by the frame owner on the thread that created it.
+///
+/// The trait deliberately has no `Send`/`Sync` bounds: browser GPU devices and
+/// surfaces are thread-affine, and the engine does not transfer devices across
+/// threads. Backends that support cross-thread resource access can provide that
+/// separately without making it a requirement for every implementation.
+pub trait RhiDevice {
     fn caps(&self) -> DeviceCaps;
     fn resize_surface(&mut self, width: u32, height: u32);
     fn surface_size(&self) -> (u32, u32);

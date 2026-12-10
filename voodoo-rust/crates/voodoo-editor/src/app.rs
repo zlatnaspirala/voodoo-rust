@@ -1906,6 +1906,31 @@ impl<'a> EngineScriptHost for AppScriptHost<'a> {
     fn set_exposure(&mut self, exposure: f32) {
         self.renderer.settings.exposure = exposure.clamp(0.1, 4.0);
     }
+    fn set_post_processing_enabled(&mut self, enabled: bool) {
+        self.renderer.settings.enable_postfx = enabled;
+    }
+    fn set_fxaa_enabled(&mut self, enabled: bool) {
+        self.renderer.settings.enable_fxaa = enabled;
+    }
+    fn set_motion_blur_enabled(&mut self, enabled: bool, strength: f32) {
+        self.renderer.settings.enable_motion_blur = enabled;
+        self.renderer.settings.motion_blur_strength = strength.clamp(0.0, 2.0);
+    }
+    fn set_motion_blur_strength(&mut self, strength: f32) {
+        self.renderer.settings.motion_blur_strength = strength.clamp(0.0, 2.0);
+    }
+    fn configure_post_processing(
+        &mut self,
+        enabled: bool,
+        bloom: bool,
+        fxaa: bool,
+        motion_blur: bool,
+    ) {
+        self.renderer.settings.enable_postfx = enabled;
+        self.renderer.settings.enable_bloom = bloom;
+        self.renderer.settings.enable_fxaa = fxaa;
+        self.renderer.settings.enable_motion_blur = motion_blur;
+    }
     fn set_camera_fov(&mut self, fov_deg: f32) {
         self.scene.camera.fov_y_rad = fov_deg.clamp(25.0, 115.0).to_radians();
     }
@@ -2696,11 +2721,24 @@ impl VoodooEditorApp {
             let workspace = package_workspace_root();
             if let Err(error) = prepare_signaling_port(&workspace) {
                 self.dedicated_server_status = format!("Could not start dedicated server: {error}");
+            let server_exe = workspace.join(if cfg!(windows) {
+                "target/release/voodoo-signaling.exe"
+            } else {
+                "target/release/voodoo-signaling"
+            });
+            if let Err(error) = prepare_dedicated_server_binary(&server_exe) {
+                self.dedicated_server_status = format!("Could not prepare dedicated server: {error}");
                 return;
             }
             let mut command = Command::new("cargo");
             command.args(["run", "-p", "voodoo-signaling", "--release"])
                 .current_dir(&workspace).stdout(Stdio::piped()).stderr(Stdio::piped());
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+                command.creation_flags(CREATE_NEW_PROCESS_GROUP);
+            }
             #[cfg(unix)]
             {
                 use std::os::unix::process::CommandExt;
@@ -3573,6 +3611,32 @@ impl VoodooEditorApp {
 
 
                     ui.menu_button("Add", |ui| {
+                        ui.menu_button("Materials", |ui| {
+                            if ui.button("PBRMaterial").clicked() {
+                                let result = self.assets.root_dir.as_ref().ok_or_else(|| "Assets folder is unavailable".to_string()).and_then(|root| {
+                                    let dir = root.join("materials");
+                                    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+                                    let mut name = "NewPBR".to_string();
+                                    let mut suffix = 1;
+                                    while dir.join(format!("{name}.material")).exists() {
+                                        name = format!("NewPBR{suffix}");
+                                        suffix += 1;
+                                    }
+                                    let file = dir.join(format!("{name}.material"));
+                                    let doc = crate::assets::PbrMaterialDocument {
+                                        type_name: "PBR".into(), name, textures: Default::default(),
+                                        metallic_factor: 1.0, roughness_factor: 1.0, base_color_factor: [1.0; 4],
+                                    };
+                                    let json = serde_json::to_vec_pretty(&doc).map_err(|e| e.to_string())?;
+                                    std::fs::write(file, json).map_err(|e| e.to_string())
+                                });
+                                match result {
+                                    Ok(()) => { self.assets.rescan(); self.project.dirty = true; }
+                                    Err(error) => log::warn!("Could not create PBR material: {error}"),
+                                }
+                                ui.close_menu();
+                            }
+                        });
                         ui.menu_button("Geometry", |ui| {
                             for name in ["halfPipe","quad","cube","sphere","pyramid","star","circle","circle2",
                                 "diamond","meteor","rock","thunder","shard","circlePlane","ring","icosahedron",
@@ -4176,7 +4240,6 @@ impl VoodooEditorApp {
                         .show(ctx, |ui| {
                             egui::ScrollArea::vertical()
                                 .id_salt("hierarchy_panel_outer_scroll")
-                                .scroll_source(egui::scroll_area::ScrollSource::SCROLL_BAR)
                                 .auto_shrink([false, false])
                                 .show(ui, |ui| {
                                     // Keep nested panel scrollbars clear of the outer panel scrollbar.
@@ -4211,9 +4274,13 @@ impl VoodooEditorApp {
                                             self.renderer.settings.enable_hiz_occlusion,
                                             self.renderer.settings.enable_ssr,
                                             self.renderer.settings.enable_contact_shadows,
+                                            self.renderer.settings.enable_postfx,
                                             self.renderer.settings.enable_bloom,
+                                            self.renderer.settings.enable_fxaa,
+                                            self.renderer.settings.enable_motion_blur,
                                             self.renderer.settings.pcss_softness.to_bits(),
                                             self.renderer.settings.bloom_strength.to_bits(),
+                                            self.renderer.settings.motion_blur_strength.to_bits(),
                                             self.renderer.settings.exposure.to_bits(),
                                             self.renderer.settings.cull_mode,
                                         );
@@ -4226,9 +4293,13 @@ impl VoodooEditorApp {
                                             self.renderer.settings.enable_hiz_occlusion,
                                             self.renderer.settings.enable_ssr,
                                             self.renderer.settings.enable_contact_shadows,
+                                            self.renderer.settings.enable_postfx,
                                             self.renderer.settings.enable_bloom,
+                                            self.renderer.settings.enable_fxaa,
+                                            self.renderer.settings.enable_motion_blur,
                                             self.renderer.settings.pcss_softness.to_bits(),
                                             self.renderer.settings.bloom_strength.to_bits(),
+                                            self.renderer.settings.motion_blur_strength.to_bits(),
                                             self.renderer.settings.exposure.to_bits(),
                                             self.renderer.settings.cull_mode,
                                         );
@@ -5607,9 +5678,13 @@ impl VoodooEditorApp {
                 enable_ssr: self.renderer.settings.enable_ssr,
                 enable_contact_shadows: self.renderer.settings.enable_contact_shadows,
                 enable_planar_water: self.renderer.settings.enable_planar_water,
+                enable_postfx: self.renderer.settings.enable_postfx,
                 enable_bloom: self.renderer.settings.enable_bloom,
+                enable_fxaa: self.renderer.settings.enable_fxaa,
+                enable_motion_blur: self.renderer.settings.enable_motion_blur,
                 pcss_softness: self.renderer.settings.pcss_softness,
                 bloom_strength: self.renderer.settings.bloom_strength,
+                motion_blur_strength: self.renderer.settings.motion_blur_strength,
                 exposure: self.renderer.settings.exposure,
                 cull_meshlet64: self.renderer.settings.cull_mode == CullModeKind::Meshlet64,
             },
@@ -5834,9 +5909,13 @@ impl VoodooEditorApp {
         self.renderer.settings.enable_ssr = doc.render.enable_ssr;
         self.renderer.settings.enable_contact_shadows = doc.render.enable_contact_shadows;
         self.renderer.settings.enable_planar_water = doc.render.enable_planar_water;
+        self.renderer.settings.enable_postfx = doc.render.enable_postfx;
         self.renderer.settings.enable_bloom = doc.render.enable_bloom;
+        self.renderer.settings.enable_fxaa = doc.render.enable_fxaa;
+        self.renderer.settings.enable_motion_blur = doc.render.enable_motion_blur;
         self.renderer.settings.pcss_softness = doc.render.pcss_softness;
         self.renderer.settings.bloom_strength = doc.render.bloom_strength;
+        self.renderer.settings.motion_blur_strength = doc.render.motion_blur_strength;
         self.renderer.settings.exposure = doc.render.exposure;
         self.renderer.settings.cull_mode = if doc.render.cull_meshlet64 {
             CullModeKind::Meshlet64

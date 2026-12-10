@@ -21,11 +21,18 @@ pub fn draw_render_debugger(
     ui.checkbox(&mut settings.enable_hiz_occlusion, "Hi-Z Occlusion Culling");
     ui.checkbox(&mut settings.enable_contact_shadows, "Screen-Space Contact Shadows");
     ui.checkbox(&mut settings.enable_ssr, "Hi-Z Stochastic SSR + Parallax Probes");
-    ui.checkbox(&mut settings.enable_bloom, "Dual-Kawase Bloom + AgX");
+    ui.separator();
+    ui.checkbox(&mut settings.enable_postfx, "Post-Processing Active");
+    ui.add_enabled_ui(settings.enable_postfx, |ui| {
+        ui.checkbox(&mut settings.enable_bloom, "Dual-Kawase Bloom + AgX");
+        ui.checkbox(&mut settings.enable_fxaa, "FXAA 3.11 Anti-Aliasing");
+        ui.checkbox(&mut settings.enable_motion_blur, "Velocity Motion Blur");
+        ui.add(egui::Slider::new(&mut settings.bloom_strength, 0.0..=1.5).text("Bloom"));
+        ui.add(egui::Slider::new(&mut settings.motion_blur_strength, 0.0..=2.0).text("Motion Blur"));
+        ui.add(egui::Slider::new(&mut settings.exposure, 0.3..=3.0).text("Exposure"));
+    });
 
     ui.add(egui::Slider::new(&mut settings.pcss_softness, 0.2..=4.0).text("PCSS Penumbra"));
-    ui.add(egui::Slider::new(&mut settings.bloom_strength, 0.0..=1.5).text("Bloom"));
-    ui.add(egui::Slider::new(&mut settings.exposure, 0.3..=3.0).text("Exposure"));
 
     ui.horizontal(|ui| {
         ui.label("Geometry Cull:");

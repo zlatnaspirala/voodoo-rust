@@ -17,3 +17,7 @@ cc = "1.2"
 futures-util = { version = "0.3", features = ["sink"] }
 tokio = { version = "1.43", features = ["rt", "time", "net", "macros"] }
 tokio-tungstenite = "0.29"
+
+[[bench]]
+name = "replication_json"
+harness = false

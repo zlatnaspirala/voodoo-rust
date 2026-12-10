@@ -1,10 +1,10 @@
 # Voodoo Rust
+
 > version 0.2 beta wip
 
 <p align="center">
   <img src="voodoo-rust/assets/Voodoo Rust Skull Emblem.png" alt="Voodoo Rust logo" width="612" />
 </p>
-
 
 High-performance 3D scene graph, GPU-driven WebGPU renderer, Jolt Physics simulation, cross-platform WebSocket multiplayer, and pure-Rust canvas shader/visual scripting editor — written in idiomatic Rust (crate prefix `voodoo-*`, general project name **Voodoo Rust**) and compiled natively, to the browser via **Emscripten (`wasm32-unknown-emscripten` + `emdawnwebgpu`)**, and adaptable to **Android (Vulkan)**.
 
@@ -27,25 +27,26 @@ Voodoo Rust is an actively evolving project. Platform support, rendering feature
 
 ## Crate Architecture (Single Responsibility)
 
-| Crate | Responsibility |
-| --- | --- |
-| `voodoo-core` | Generational IDs (`EntityId`, `SplatId`), flat SoA `TransformPool`, `GaussianSplat` / `SplatInstanceData`, bounding volumes, frustums, `KinematicCustomSystem` (`kinematicCustomSystem` cheap AABB solver), `Scene` |
-| `voodoo-rhi` | Backend-agnostic GPU handles, `DeviceCaps` (subgroups / MDI), command & pass traits |
-| `voodoo-rhi-wgpu` | Native Vulkan / DX12 / Metal implementation via `wgpu` |
-| `voodoo-rhi-emdawn` | Emscripten `webgpu.h` C-ABI FFI backend (`--use-port=emdawnwebgpu` + WebGL2/GLES3 fallback) |
-| `voodoo-gltf` | `.glb`/`.gltf` + BVH/GLTF animations, `.obj`, `.ply` (**ASCII / Binary LE & BE** meshes, point clouds & **INRIA 3D Gaussian Splats**), `blocking-volumes-v1` terrain JSON, procedural mesh factory, `morphTo`, `LOD0..3` & `Meshlet64` |
-| `voodoo-render` | RenderGraph DAG, SDSM/CSM+PCSS+Contact Shadows, Hi-Z SSR, Clustered Forward+, Planar Water, GPU Vertex Anim Sets (`Wave`/`Tornado`/`Pulse`/`Flag`/`Morph`), **3D Gaussian Splat renderer** (`SplatPool` zero-alloc radix sort + `SplatPass` / Tier-3 WebGL2 `CompatSplatPass`) |
-| `voodoo-physics` | Jolt Physics C++ `extern "C"` bridge (`build.rs` + deterministic Rust fallback) |
-| `voodoo-graph` | Shader Node Graph (`naga` WGSL) + Visual Script VM (editable per-pin defaults, asset dropdown pickers, branching, 3DGS splat nodes, per-entity Sub-Scripts) |
-| `voodoo-net` | Shared replication protocol, native WebSocket transport, and Emscripten browser bridge |
-| `voodoo-signaling` | Standalone `axum` WebSocket room server, packet relay, matchmaking, and WebRTC signaling |
-| `voodoo-editor` | Pure-Rust `egui` canvas viewport, folder-filtered Assets Panel with extension icons, Standalone Sub-Scene & Script Studio, Visual Script/Shader Graph canvas, and Render Debugger |
+| Crate               | Responsibility                                                                                                                                                                                                                                                                 |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `voodoo-core`       | Generational IDs (`EntityId`, `SplatId`), flat SoA `TransformPool`, `GaussianSplat` / `SplatInstanceData`, bounding volumes, frustums, `KinematicCustomSystem` (`kinematicCustomSystem` cheap AABB solver), `Scene`                                                            |
+| `voodoo-rhi`        | Backend-agnostic GPU handles, `DeviceCaps` (subgroups / MDI), command & pass traits                                                                                                                                                                                            |
+| `voodoo-rhi-wgpu`   | Native Vulkan / DX12 / Metal implementation via `wgpu`                                                                                                                                                                                                                         |
+| `voodoo-rhi-emdawn` | Emscripten `webgpu.h` C-ABI FFI backend (`--use-port=emdawnwebgpu` + WebGL2/GLES3 fallback)                                                                                                                                                                                    |
+| `voodoo-gltf`       | `.glb`/`.gltf` + BVH/GLTF animations, `.obj`, `.ply` (**ASCII / Binary LE & BE** meshes, point clouds & **INRIA 3D Gaussian Splats**), `blocking-volumes-v1` terrain JSON, procedural mesh factory, `morphTo`, `LOD0..3` & `Meshlet64`                                         |
+| `voodoo-render`     | RenderGraph DAG, SDSM/CSM+PCSS+Contact Shadows, Hi-Z SSR, Clustered Forward+, Planar Water, GPU Vertex Anim Sets (`Wave`/`Tornado`/`Pulse`/`Flag`/`Morph`), **3D Gaussian Splat renderer** (`SplatPool` zero-alloc radix sort + `SplatPass` / Tier-3 WebGL2 `CompatSplatPass`) |
+| `voodoo-physics`    | Jolt Physics C++ `extern "C"` bridge (`build.rs` + deterministic Rust fallback)                                                                                                                                                                                                |
+| `voodoo-graph`      | Shader Node Graph (`naga` WGSL) + Visual Script VM (editable per-pin defaults, asset dropdown pickers, branching, 3DGS splat nodes, per-entity Sub-Scripts)                                                                                                                    |
+| `voodoo-net`        | Shared replication protocol, native WebSocket transport, and Emscripten browser bridge                                                                                                                                                                                         |
+| `voodoo-signaling`  | Standalone `axum` WebSocket room server, packet relay, matchmaking, and WebRTC signaling                                                                                                                                                                                       |
+| `voodoo-editor`     | Pure-Rust `egui` canvas viewport, folder-filtered Assets Panel with extension icons, Standalone Sub-Scene & Script Studio, Visual Script/Shader Graph canvas, and Render Debugger                                                                                              |
 
 ---
 
 ## Examples (`examples/`)
 
 Run any single-source demo natively or compile it to `wasm32-unknown-emscripten`:
+
 ```bash
 cargo run -p voodoo-editor --example 01_draw_cube
 cargo run -p voodoo-editor --example 02_procedural_factory_morph
@@ -55,22 +56,8 @@ cargo run -p voodoo-editor --example 05_ragdoll_physics
 cargo run -p voodoo-editor --example 06_visual_script_multiplayer
 cargo run -p voodoo-editor --example 10_kinematic_custom_aabb
 ```
+
 See [`voodoo-rust/examples/README.md`](voodoo-rust/examples/README.md) for descriptions and Emscripten build commands.
-
----
-
-## Stanford PLY & 3D Gaussian Splats (`3DGS`)
-
-`voodoo-gltf`, `voodoo-render`, `voodoo-graph`, and `voodoo-editor` provide full end-to-end support for `.ply` files:
-
-- **Decoder (`voodoo_gltf::ply`):** Parses **ASCII**, **binary little-endian**, and **binary big-endian** `.ply` headers & payloads, supporting polygon fan triangulation, custom extra vertex attributes, point clouds, and **INRIA 3D Gaussian Splats (`f_dc_0..2`, `opacity`, `scale_0..2`, `rot_0..3`)** alongside real-time header metadata inspection (`inspect_ply_summary`).
-- **Dual-Tier Splat Renderer (`voodoo_render::splat_pool` & `passes::splats`):** Uses zero-allocation frame scratch buffers and a 2-pass 11+11-bit LSB CPU radix sort (`22`-bit depth key) for back-to-front alpha compositing:
-  - **Tier 1 & Tier 2 (GPU-Driven):** `SplatPass` (`gaussian_splat.wgsl`) projects 3D covariance matrices via EWA splatting directly from GPU storage buffers (`6` vertices × `visible_count` instances) before `PostFxBloomAgX`.
-  - **Tier 3 Compat (WebGL2 / GLES3):** `CompatSplatPass` (`compat_splat.wgsl`) expands quads with inline AgX tonemapping (capped safely at `COMPAT_MAX_SPLATS = 65_536`) without requiring vertex-stage storage buffers.
-- **Visual Script & Editor Workflow:**
-  - Spawn or inspect `.ply` meshes, point clouds, and `3DGS` captures directly from the **Assets Panel** (`voodoo-rust/assets/README.md`).
-  - Use **`Add PLY / Splat (assets/)`**, **`Const PLY Asset`**, or **`Set Splat Scale`** nodes in the Visual Script VM (or pass `.ply` paths directly into **`Add GLB`** / **`Add Mesh`**).
-  - Click splat clouds in the 3D viewport to select them, adjust **`Splat Scale`** and **`Opacity`** live in the Hierarchy Inspector, and monitor active splat draws in the **Render Debugger**.
 
 ---
 
@@ -91,17 +78,44 @@ See [`voodoo-rust/examples/README.md`](voodoo-rust/examples/README.md) for descr
 
 ## Prerequisites
 
-* **Rust toolchain (1.85+ / Edition 2024):** <https://rustup.rs>
-* **Optional Jolt Physics C++:** Clone [JoltPhysics](https://github.com/jrouwe/JoltPhysics) and build its static `Jolt` library (instructions below). Without `JOLT_PHYSICS_DIR`, `voodoo-physics` builds cleanly with its built-in deterministic fallback solver.
+- **Rust toolchain (1.85+ / Edition 2024):** <https://rustup.rs>
+- **Optional Jolt Physics C++:** Clone [JoltPhysics](https://github.com/jrouwe/JoltPhysics) and build its static `Jolt` library (instructions below). Without `JOLT_PHYSICS_DIR`, `voodoo-physics` builds cleanly with its built-in deterministic fallback solver.
 
 ---
+
+## Supported targets
+
+&nbsp;&nbsp;
+&nbsp;&nbsp;
+
+<p align="center">
+  <img src="voodoo-rust/assets/icons/linux.webp" alt="Linux" width="64" style="margin-right: 22px;" />
+  <span>&nbsp;&nbsp;&nbsp;&nbsp;</span>
+  <img src="voodoo-rust/assets/icons/windows.png" alt="Windows" width="64" style="margin-right: 22px;" />
+  <span>&nbsp;&nbsp;&nbsp;&nbsp;</span>
+  <img src="voodoo-rust/assets/icons/macos.png" alt="macOS" width="64" style="margin-right: 22px;" />
+  <span>&nbsp;&nbsp;&nbsp;&nbsp;</span>
+  <img src="voodoo-rust/assets/icons/html5.png" alt="HTML5" width="64" style="margin-right: 22px;" />
+  <span>&nbsp;&nbsp;&nbsp;&nbsp;</span>
+  <img src="voodoo-rust/assets/icons/android.png" alt="iOS" width="64" style="margin-right: 22px;" />
+  <span>&nbsp;&nbsp;&nbsp;&nbsp;</span>
+  <img src="voodoo-rust/assets/icons/ios.png" alt="iOS" width="64" style="margin-right: 22px;" />
+  <span>&nbsp;&nbsp;&nbsp;&nbsp;</span>
+  <img src="voodoo-rust/assets/icons/steamdeck.png" alt="Steam Deck" width="64" style="margin-right: 22px;" />
+  <span>&nbsp;&nbsp;&nbsp;&nbsp;</span>
+  <img src="voodoo-rust/assets/icons/raspberrypi.png" alt="Raspberry Pi" width="64" />
+</p>
+
+&nbsp;&nbsp;
 
 ## Building on Desktop (Linux, macOS, Windows)
 
 ### Linux (Vulkan)
+
 Install Vulkan loader + windowing system dev packages before compiling:
 
 **Ubuntu / Debian:**
+
 ```bash
 sudo apt update
 sudo apt install -y build-essential pkg-config cmake \
@@ -111,18 +125,21 @@ sudo apt install -y build-essential pkg-config cmake \
 ```
 
 **Fedora:**
+
 ```bash
 sudo dnf install -y gcc gcc-c++ cmake pkg-config vulkan-loader-devel \
   libX11-devel libXcursor-devel libXrandr-devel libXi-devel libxkbcommon-devel wayland-devel
 ```
 
 **Run Editor & Signaling Server:**
+
 ```bash
 cargo run -p voodoo-editor --release
 cargo run -p voodoo-signaling --release   # Multiplayer server on ws://0.0.0.0:9090/ws
 ```
 
 ### macOS (Metal)
+
 1. Install Xcode Command Line Tools:
    ```bash
    xcode-select --install
@@ -131,9 +148,10 @@ cargo run -p voodoo-signaling --release   # Multiplayer server on ws://0.0.0.0:9
    ```bash
    cargo run -p voodoo-editor --release
    ```
-   *(Note: Apple Silicon / Metal supports subgroups on modern macOS; if a feature is unavailable on an older GPU, `voodoo-rhi` drops cleanly to Tier-2 indirect draws.)*
+   _(Note: Apple Silicon / Metal supports subgroups on modern macOS; if a feature is unavailable on an older GPU, `voodoo-rhi` drops cleanly to Tier-2 indirect draws.)_
 
 ### Windows (DirectX 12 / Vulkan)
+
 1. Install **Visual Studio Build Tools 2022** with the **Desktop development with C++** workload (MSVC + Windows 10/11 SDK).
 2. Run in PowerShell or Command Prompt:
    ```powershell
@@ -200,7 +218,7 @@ native integration tests for direct-room packet relay and matchmaking assignment
      -DENABLE_ALL_WARNINGS=OFF
    cmake --build JoltPhysics/Build/out -j
    ```
-   *(For Emscripten web builds, configure CMake with `emcmake cmake ...` so `libJolt.a` targets `wasm32`.)*
+   _(For Emscripten web builds, configure CMake with `emcmake cmake ...` so `libJolt.a` targets `wasm32`.)_
 2. Point `JOLT_PHYSICS_DIR` to `JoltPhysics` and pass `--features voodoo-physics/jolt-cpp`:
    ```bash
    export JOLT_PHYSICS_DIR=/absolute/path/to/JoltPhysics
@@ -277,3 +295,17 @@ Android TV streaming sticks and smart TVs often ship older WebViews without WebG
 
 See [`targets/alternative-os/README.md`](targets/alternative-os/README.md) for package setup and launch flags covering **FreeBSD 14+ (`x86_64-unknown-freebsd`)**, **SteamOS / Bazzite handhelds (`gamescope`)**, **OpenBSD 7.6+**, and **Haiku OS**.
 
+## Interest feature : Stanford PLY & 3D Gaussian Splats (`3DGS`)
+
+`voodoo-gltf`, `voodoo-render`, `voodoo-graph`, and `voodoo-editor` provide full end-to-end support for `.ply` files:
+
+- **Decoder (`voodoo_gltf::ply`):** Parses **ASCII**, **binary little-endian**, and **binary big-endian** `.ply` headers & payloads, supporting polygon fan triangulation, custom extra vertex attributes, point clouds, and **INRIA 3D Gaussian Splats (`f_dc_0..2`, `opacity`, `scale_0..2`, `rot_0..3`)** alongside real-time header metadata inspection (`inspect_ply_summary`).
+- **Dual-Tier Splat Renderer (`voodoo_render::splat_pool` & `passes::splats`):** Uses zero-allocation frame scratch buffers and a 2-pass 11+11-bit LSB CPU radix sort (`22`-bit depth key) for back-to-front alpha compositing:
+  - **Tier 1 & Tier 2 (GPU-Driven):** `SplatPass` (`gaussian_splat.wgsl`) projects 3D covariance matrices via EWA splatting directly from GPU storage buffers (`6` vertices × `visible_count` instances) before `PostFxBloomAgX`.
+  - **Tier 3 Compat (WebGL2 / GLES3):** `CompatSplatPass` (`compat_splat.wgsl`) expands quads with inline AgX tonemapping (capped safely at `COMPAT_MAX_SPLATS = 65_536`) without requiring vertex-stage storage buffers.
+- **Visual Script & Editor Workflow:**
+  - Spawn or inspect `.ply` meshes, point clouds, and `3DGS` captures directly from the **Assets Panel** (`voodoo-rust/assets/README.md`).
+  - Use **`Add PLY / Splat (assets/)`**, **`Const PLY Asset`**, or **`Set Splat Scale`** nodes in the Visual Script VM (or pass `.ply` paths directly into **`Add GLB`** / **`Add Mesh`**).
+  - Click splat clouds in the 3D viewport to select them, adjust **`Splat Scale`** and **`Opacity`** live in the Hierarchy Inspector, and monitor active splat draws in the **Render Debugger**.
+
+---

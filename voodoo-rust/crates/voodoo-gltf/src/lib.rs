@@ -8,10 +8,10 @@ pub mod procedural;
 pub mod terrain_json;
 
 pub use animation::{AnimationChannel, AnimationClip, AnimationValues, parse_bvh_animation};
-pub use geometry::{GeometryBucket, LodRange, Meshlet64, PackedVertex, PbrMaterialAsset};
+pub use geometry::{GeometryBucket, LodRange, Meshlet64, PackedVertex, PbrMapChannel, PbrMaterialAsset, PbrMaterialTextureSet, NormalMapType};
 pub use loader::{
-    GltfError, ImportedMesh, ImportedNode, ImportedSplatCloud, SceneImport, load_glb_bytes,
-    load_obj_bytes,
+    GltfError, ImportedMesh, ImportedNode, ImportedSplatCloud, SceneImport, load_glb_async,
+    load_glb_bytes, load_obj_async, load_obj_bytes,
 };
 pub use lod_builder::{build_lod_chain, build_lod_chain_with_optimization, build_meshlets};
 pub use morph::{blend_morph_vertices, build_morph_to_target};

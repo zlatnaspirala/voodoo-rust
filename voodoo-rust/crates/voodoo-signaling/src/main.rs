@@ -6,11 +6,12 @@ use axum::{
 };
 use futures_util::{SinkExt, StreamExt};
 use std::{collections::{HashMap, VecDeque}, net::SocketAddr, sync::Arc};
-use tokio::sync::{RwLock, mpsc};
+use tokio::sync::RwLock;
+use tokio::sync::mpsc;
 use uuid::Uuid;
 use voodoo_net::SignalMessage;
 
-type PeerTx = mpsc::UnboundedSender<Message>;
+type PeerTx = mpsc::Sender<Message>;
 
 #[derive(Clone)]
 struct QueuedPeer {
@@ -46,13 +47,14 @@ async fn ws_handler(
     ws: WebSocketUpgrade,
     State(state): State<Arc<RwLock<SignalingState>>>,
 ) -> impl IntoResponse {
-    ws.on_upgrade(|socket| handle_peer(socket, state))
+    ws.max_message_size(voodoo_net::protocol::MAX_PACKET_BYTES)
+        .on_upgrade(|socket| handle_peer(socket, state))
 }
 
 async fn handle_peer(socket: WebSocket, state: Arc<RwLock<SignalingState>>) {
     let peer_id = Uuid::new_v4().to_string();
     let (mut ws_tx, mut ws_rx) = socket.split();
-    let (tx, mut rx) = mpsc::unbounded_channel::<Message>();
+    let (tx, mut rx) = mpsc::channel::<Message>(256);
     let writer = tokio::spawn(async move {
         while let Some(msg) = rx.recv().await {
             if ws_tx.send(msg).await.is_err() { break; }
@@ -66,8 +68,15 @@ async fn handle_peer(socket: WebSocket, state: Arc<RwLock<SignalingState>>) {
             Ok(Message::Ping(_) | Message::Pong(_) | Message::Binary(_)) => continue,
             Err(_) => break,
         };
+        if text.len() > voodoo_net::protocol::MAX_PACKET_BYTES { break; }
         let Ok(message) = serde_json::from_str::<SignalMessage>(&text) else { continue; };
         match message {
+            SignalMessage::ProtocolVersion { version } => {
+                if version != voodoo_net::protocol::PROTOCOL_VERSION {
+                    send_signal(&tx, &SignalMessage::Error { message: format!("protocol version mismatch: server {}, client {}", voodoo_net::protocol::PROTOCOL_VERSION, version) });
+                    break;
+                }
+            }
             SignalMessage::Join { room } => {
                 join_room(&state, &peer_id, &room, &tx).await;
             }
@@ -82,17 +91,17 @@ async fn handle_peer(socket: WebSocket, state: Arc<RwLock<SignalingState>>) {
             }
             SignalMessage::Offer { to, sdp, .. } => {
                 relay_to_peer(&state, &peer_id, &to, SignalMessage::Offer {
-                    from: Some(peer_id.clone()), to, sdp,
+                    from: Some(peer_id.clone()), to: to.clone(), sdp,
                 }).await;
             }
             SignalMessage::Answer { to, sdp, .. } => {
                 relay_to_peer(&state, &peer_id, &to, SignalMessage::Answer {
-                    from: Some(peer_id.clone()), to, sdp,
+                    from: Some(peer_id.clone()), to: to.clone(), sdp,
                 }).await;
             }
             SignalMessage::IceCandidate { to, candidate, .. } => {
                 relay_to_peer(&state, &peer_id, &to, SignalMessage::IceCandidate {
-                    from: Some(peer_id.clone()), to, candidate,
+                    from: Some(peer_id.clone()), to: to.clone(), candidate,
                 }).await;
             }
             _ => {}
@@ -106,7 +115,7 @@ async fn handle_peer(socket: WebSocket, state: Arc<RwLock<SignalingState>>) {
 
 fn send_signal(tx: &PeerTx, message: &SignalMessage) {
     if let Ok(json) = serde_json::to_string(message) {
-        let _ = tx.send(Message::Text(json.into()));
+        let _ = tx.try_send(Message::Text(json.into()));
     }
 }
 
@@ -192,7 +201,7 @@ async fn leave_room(state: &Arc<RwLock<RwLockState>>, peer_id: &str) {
     let room_empty = if let Some(peers) = guard.rooms.get_mut(&room) {
         peers.remove(peer_id);
         for peer_tx in peers.values() {
-            let _ = peer_tx.send(Message::Text(
+            let _ = peer_tx.try_send(Message::Text(
                 serde_json::to_string(&SignalMessage::PeerLeft { peer_id: peer_id.to_string() })
                     .unwrap_or_default().into()
             ));
@@ -216,7 +225,7 @@ async fn relay_packet(
     if let Ok(json) = serde_json::to_string(&message) {
         for (peer_id, tx) in peers {
             if peer_id != sender {
-                let _ = tx.send(Message::Text(json.clone().into()));
+            let _ = tx.try_send(Message::Text(json.clone().into()));
             }
         }
     }
