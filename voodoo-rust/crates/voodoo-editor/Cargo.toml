@@ -70,11 +70,11 @@ image = { version = "0.25.10", default-features = false, features = ["png", "web
 log = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-ehttp = { version = "0.8", default-features = false, features = ["rustls-ring"] }
 
 [target.'cfg(not(target_os = "emscripten"))'.dependencies]
 voodoo-rhi-wgpu = { path = "../voodoo-rhi-wgpu" }
 winit = "0.30"
+ehttp = { version = "0.8", default-features = false, features = ["rustls-ring"] }
 
 [target.'cfg(all(not(target_os = "emscripten"), not(target_os = "android"), not(target_os = "ios")))'.dependencies]
 env_logger = "0.11"
@@ -86,3 +86,4 @@ android_logger = "0.14"
 
 [target.'cfg(target_os = "emscripten")'.dependencies]
 voodoo-rhi-emdawn = { path = "../voodoo-rhi-emdawn" }
+ehttp = { version = "0.8", default-features = false }

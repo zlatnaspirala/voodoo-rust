@@ -8,8 +8,9 @@
 > emprty rood folder. On first release root will be cleaned.
 > Before release in main focus is functionality of multiplatform build pass,
 > dedicated server scale and editor GUI. Render improvment of graphics inself 
-> comes after. Rust say welcome to javascript programmers ;)
+> comes after. We only need build passed - render not in focus.
 >
+
 
 <p align="center">
   <img src="voodoo-rust/assets/Voodoo Rust Skull Emblem.png" alt="Voodoo Rust logo" width="612" />
