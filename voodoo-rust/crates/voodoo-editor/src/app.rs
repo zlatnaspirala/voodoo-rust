@@ -5227,9 +5227,9 @@ impl VoodooEditorApp {
                                     }
                                 });
                                 if self.can_build_linux {
-                                    ui.label(&self.linux_toolchain_status);
+                                    ui.label(self.linux_toolchain_status.as_str());
                                 } else {
-                                    ui.colored_label(egui::Color32::YELLOW, &self.linux_toolchain_status);
+                                    ui.colored_label(egui::Color32::YELLOW, self.linux_toolchain_status.as_str());
                                 }
                                 ui.small("Windows cross-build requires x86_64-linux-gnu-gcc and the Rust x86_64-unknown-linux-gnu target.");
                                 ui.small("Builds a standalone Linux binary and copies assets/ into the package folder.");
