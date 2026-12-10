@@ -6,7 +6,8 @@ license.workspace = true
 
 [dependencies]
 voodoo-rhi = { path = "../voodoo-rhi" }
-naga = { workspace = true }
+# GLSL output is only needed for the Emscripten WebGL 2.0 fallback.
+naga = { workspace = true, features = ["glsl-out"] }
 slotmap = { workspace = true }
 log = { workspace = true }
 
