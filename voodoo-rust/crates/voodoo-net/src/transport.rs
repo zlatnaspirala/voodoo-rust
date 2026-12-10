@@ -23,6 +23,37 @@ unsafe extern "C" {
     fn voodoo_rtc_peer_count() -> i32;
     fn voodoo_rtc_is_connected() -> i32;
     fn voodoo_rtc_matchmake(url: *const std::ffi::c_char, queue: *const std::ffi::c_char, region: *const std::ffi::c_char, max_players: u32);
+    fn voodoo_emscripten_http_fetch(
+        method: *const std::ffi::c_char,
+        url: *const std::ffi::c_char,
+        body: *const std::ffi::c_char,
+        content_type: *const std::ffi::c_char,
+        request_id: usize,
+        timeout_ms: u32,
+    );
+}
+
+#[cfg(target_os = "emscripten")]
+pub fn emscripten_http_fetch(
+    method: &std::ffi::CStr,
+    url: &std::ffi::CStr,
+    body: &std::ffi::CStr,
+    content_type: &std::ffi::CStr,
+    request_id: usize,
+    timeout_ms: u32,
+) {
+    // SAFETY: all C strings remain alive for the duration of this call. The
+    // Emscripten bridge copies them before starting the asynchronous request.
+    unsafe {
+        voodoo_emscripten_http_fetch(
+            method.as_ptr(),
+            url.as_ptr(),
+            body.as_ptr(),
+            content_type.as_ptr(),
+            request_id,
+            timeout_ms,
+        );
+    }
 }
 
 #[derive(Debug, Clone)]

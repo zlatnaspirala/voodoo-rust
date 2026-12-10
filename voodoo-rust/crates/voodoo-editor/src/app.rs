@@ -37,17 +37,6 @@ use std::collections::{HashMap, HashSet};
 #[cfg(target_os = "emscripten")]
 use std::ffi::{c_char, CStr};
 
-#[cfg(target_os = "emscripten")]
-unsafe extern "C" {
-    fn voodoo_emscripten_http_fetch(
-        method: *const c_char,
-        url: *const c_char,
-        body: *const c_char,
-        content_type: *const c_char,
-        request_id: usize,
-        timeout_ms: u32,
-    );
-}
 #[cfg(not(target_arch = "wasm32"))]
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -2302,16 +2291,14 @@ impl<'a> EngineScriptHost for AppScriptHost<'a> {
             // The callback owns this Arc until the browser fetch settles. It remains
             // valid even if the editor state that initiated the request is dropped.
             let request_id = Box::into_raw(Box::new(response_state)) as usize;
-            unsafe {
-                voodoo_emscripten_http_fetch(
-                    c_method.as_ptr(),
-                    c_url.as_ptr(),
-                    c_body.as_ptr(),
-                    c_content_type.as_ptr(),
-                    request_id,
-                    15_000,
-                );
-            }
+            voodoo_net::emscripten_http_fetch(
+                &c_method,
+                &c_url,
+                &c_body,
+                &c_content_type,
+                request_id,
+                15_000,
+            );
         }
     }
 
