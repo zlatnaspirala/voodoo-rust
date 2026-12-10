@@ -17,6 +17,7 @@ pub enum ScriptNodeCategory {
     RenderAndNet,
     Controllers,
     GameUI,
+    Comments,
 }
 
 impl ScriptNodeCategory {
@@ -49,12 +50,16 @@ impl ScriptNodeCategory {
             Self::RenderAndNet,
             Self::Controllers,
             Self::GameUI,
+            Self::Comments,
         ]
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ScriptNodeKind {
+    /// Editor-only annotation; ignored by the VM compiler.
+    Comment,
+
     // Events
     Event(EventKind),
 
@@ -373,6 +378,8 @@ pub fn script_node_category(kind: ScriptNodeKind) -> ScriptNodeCategory {
         | ScriptNodeKind::FetchUrl
         | ScriptNodeKind::GetHttpResponse => ScriptNodeCategory::RenderAndNet,
 
+        ScriptNodeKind::Comment => ScriptNodeCategory::Comments,
+
         ScriptNodeKind::Event(EventKind::OnUiClick)
         | ScriptNodeKind::UiOnClickElement
         | ScriptNodeKind::UiOnSwitchToggle
@@ -395,6 +402,7 @@ pub fn script_node_category(kind: ScriptNodeKind) -> ScriptNodeCategory {
 
 pub fn script_node_catalog() -> &'static [ScriptNodeKind] {
     &[
+        ScriptNodeKind::Comment,
         ScriptNodeKind::Event(EventKind::OnStart),
         ScriptNodeKind::Event(EventKind::OnTick),
         ScriptNodeKind::Event(EventKind::OnCollision),
@@ -557,6 +565,15 @@ pub fn script_node_catalog() -> &'static [ScriptNodeKind] {
 
 pub fn script_node_spec(kind: ScriptNodeKind) -> (&'static str, Vec<PinDef>, Vec<PinDef>) {
     match kind {
+        ScriptNodeKind::Comment => (
+            "Comment",
+            vec![PinDef::input(
+                "text",
+                PinType::String,
+                PinDefault::String("Write a note...".into()),
+            )],
+            vec![],
+        ),
         ScriptNodeKind::Event(EventKind::OnStart) => (
             "Event: OnStart",
             vec![],
