@@ -10,10 +10,10 @@ fn main() {
         let mut app = VoodooEditorApp::new_blank(rhi);
         app.node_canvas.script_running = false;
         app.show_panels = false;
-        app.camera_mode = CameraControlMode::Ortho2D;
-        app.ortho_height = 10.5;
-        app.camera_dist = 24.0;
-        app.camera_target = Vec3::new(0.0, 2.2, 0.0);
+        app.controllers.active = CameraControlMode::Ortho2D;
+        app.controllers.ortho_height = 10.5;
+        app.controllers.orbit.distance = 24.0;
+        app.controllers.orbit.target = Vec3::new(0.0, 2.2, 0.0);
         app.renderer.settings.enable_ssr = false;
 
         // Warm 2.5D key light so 3D platforms cast crisp shadows behind pseudo-2D sprites
@@ -373,7 +373,7 @@ fn main() {
 
             // Smooth horizontal ortho camera follow
             let desired = Vec3::new(hero_pos.x * 0.65, (hero_pos.y * 0.35 + 1.8).max(1.8), 0.0);
-            ed.camera_target = ed.camera_target.lerp(desired, (dt * 6.0).clamp(0.0, 1.0));
+            ed.controllers.orbit.target = ed.controllers.orbit.target.lerp(desired, (dt * 6.0).clamp(0.0, 1.0));
 
             let _ = collected_count;
         }));
@@ -397,12 +397,12 @@ fn main() {
                 .show(ctx, |ui| {
                     ui.label(format!(
                         "Projection: Orthographic (H={:.1}) | Coins: {}/4",
-                        ed.ortho_height,
+                        ed.controllers.ortho_height,
                         4 - remaining
                     ));
                     ui.label("Controls: A/D or Left/Right move | Space/W jump | Wheel zoom");
                     ui.horizontal(|ui| {
-                        ui.add(egui::Slider::new(&mut ed.ortho_height, 5.0..=22.0).text("Ortho Zoom"));
+                        ui.add(egui::Slider::new(&mut ed.controllers.ortho_height, 5.0..=22.0).text("Ortho Zoom"));
                     });
                     ui.horizontal(|ui| {
                         let left_btn = ui.button("< Left");

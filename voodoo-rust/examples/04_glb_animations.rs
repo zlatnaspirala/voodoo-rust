@@ -8,7 +8,7 @@ fn main() {
     run_example("04 — glTF/GLB Import & Hierarchical Animations", |rhi| {
         let mut app = VoodooEditorApp::new_blank(rhi);
         app.node_canvas.script_running = false;
-        app.camera_dist = 11.5;
+        app.controllers.orbit.distance = 11.5;
 
         // If a .glb path is supplied on the CLI or via VOODOO_GLB_PATH, load & animate it directly!
         let glb_path = std::env::args()

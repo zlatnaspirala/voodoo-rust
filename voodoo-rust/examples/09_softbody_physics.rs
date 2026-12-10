@@ -12,10 +12,10 @@ fn main() {
         let mut app = VoodooEditorApp::new_blank(rhi);
         app.node_canvas.script_running = false;
         app.show_panels = false;
-        app.camera_dist = 13.5;
-        app.camera_pitch = -0.24;
-        app.camera_yaw = 0.25;
-        app.camera_target = Vec3::new(0.0, 2.1, 0.0);
+        app.controllers.orbit.distance = 13.5;
+        app.controllers.orbit.pitch = -0.24;
+        app.controllers.orbit.yaw = 0.25;
+        app.controllers.orbit.target = Vec3::new(0.0, 2.1, 0.0);
 
         let floor_b = create_plane(26.0, 10);
         let floor_m = app.renderer.geometry.push_geometry(&floor_b);

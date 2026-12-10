@@ -3480,6 +3480,9 @@ mod tests {
         impl EngineScriptHost for UiMockHost {
             fn time_sec(&self) -> f32 { 0.0 }
             fn delta_time(&self) -> f32 { 1.0 / 60.0 }
+            fn rotate_entity(&mut self, _slot: usize, _axis: Vec3, _angle_rad: f32) {}
+            fn apply_impulse(&mut self, _slot: usize, _impulse: Vec3) {}
+            fn set_sun_intensity(&mut self, _intensity: f32) {}
             fn get_last_ui_event(&self) -> (String, bool) {
                 ("BtnStart".into(), true)
             }
@@ -3520,6 +3523,9 @@ mod tests {
         impl EngineScriptHost for TargetedUiMockHost {
             fn time_sec(&self) -> f32 { 0.0 }
             fn delta_time(&self) -> f32 { 1.0 / 60.0 }
+            fn rotate_entity(&mut self, _slot: usize, _axis: Vec3, _angle_rad: f32) {}
+            fn apply_impulse(&mut self, _slot: usize, _impulse: Vec3) {}
+            fn set_sun_intensity(&mut self, _intensity: f32) {}
             fn get_last_ui_event(&self) -> (String, bool) {
                 (self.ev_name.clone(), self.ev_checked)
             }
@@ -3632,6 +3638,8 @@ mod tests {
             fn delta_time(&self) -> f32 {
                 1.0 / 60.0
             }
+            fn rotate_entity(&mut self, _slot: usize, _axis: Vec3, _angle_rad: f32) {}
+            fn apply_impulse(&mut self, _slot: usize, _impulse: Vec3) {}
             fn set_sun_intensity(&mut self, _intensity: f32) {}
             fn set_post_processing_enabled(&mut self, enabled: bool) {
                 self.postfx = enabled;

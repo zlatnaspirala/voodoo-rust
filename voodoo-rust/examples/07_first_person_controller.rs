@@ -11,11 +11,11 @@ fn main() {
         let mut app = VoodooEditorApp::new_blank(rhi);
         app.node_canvas.script_running = false;
         app.show_panels = false;
-        app.camera_mode = CameraControlMode::FirstPerson;
-        app.camera_yaw = std::f32::consts::PI;
-        app.camera_pitch = -0.05;
-        app.fps.feet_pos = Vec3::new(0.0, 0.0, 12.5);
-        app.fps.arena_half_extent = 24.0;
+        app.controllers.active = CameraControlMode::FirstPerson;
+        app.controllers.orbit.yaw = std::f32::consts::PI;
+        app.controllers.orbit.pitch = -0.05;
+        app.controllers.fps.feet_pos = Vec3::new(0.0, 0.0, 12.5);
+        app.controllers.fps.arena_half_extent = 24.0;
 
         // Reduce ambient sun slightly so player's dynamic flashlight stands out clearly
         if let Some((_, sun)) = app.scene.lights.iter_mut().next() {
@@ -24,7 +24,7 @@ fn main() {
 
         let torch_id = app.scene.lights.insert(LightData {
             kind: LightKind::Spot,
-            position: app.fps.eye_position(),
+            position: app.controllers.fps.eye_position(),
             direction: Vec3::NEG_Z,
             color: Vec3::new(1.0, 0.94, 0.80),
             intensity: 26.0,
@@ -119,7 +119,7 @@ fn main() {
             let m = app.renderer.geometry.push_geometry(&b);
             let e = app.scene.spawn_entity(name, Transform::from_position(center), None);
             app.scene.attach_mesh(e, m, mat, b.bounds);
-            app.fps.platforms.push(FpsPlatformBox {
+            app.controllers.fps.platforms.push(FpsPlatformBox {
                 min: center - half,
                 max: center + half,
             });
@@ -162,7 +162,7 @@ fn main() {
         let mut torch_on = true;
         let mut fire_requested = false;
         let fire_impulses = move |ed: &mut VoodooEditorApp| {
-            let eye = ed.fps.eye_position();
+            let eye = ed.controllers.fps.eye_position();
             let dir = ed.scene.camera.forward.normalize_or_zero();
             for &ce in &crate_entities {
                 if let Some(tr) = ed.scene.transforms.local(ce) {
@@ -200,7 +200,7 @@ fn main() {
                 fire_impulses(ed);
             }
             if let Some(spot) = ed.scene.lights.get_mut(torch_id) {
-                spot.position = ed.fps.eye_position() + ed.scene.camera.forward * 0.35;
+                spot.position = ed.controllers.fps.eye_position() + ed.scene.camera.forward * 0.35;
                 spot.direction = ed.scene.camera.forward;
                 spot.intensity = if torch_on { 26.0 } else { 0.0 };
             }
@@ -226,20 +226,20 @@ fn main() {
                 .show(ctx, |ui| {
                     ui.label(format!(
                         "Pos: ({:.1}, {:.1}, {:.1})  |  {}",
-                        ed.fps.feet_pos.x,
-                        ed.fps.feet_pos.y,
-                        ed.fps.feet_pos.z,
-                        if ed.fps.grounded { "GROUNDED" } else { "AIRBORNE" }
+                        ed.controllers.fps.feet_pos.x,
+                        ed.controllers.fps.feet_pos.y,
+                        ed.controllers.fps.feet_pos.z,
+                        if ed.controllers.fps.grounded { "GROUNDED" } else { "AIRBORNE" }
                     ));
                     ui.label("Controls: WASD/Arrows move | Shift sprint | Space jump");
                     ui.label("Look: Left/Right Mouse Drag | E push crate | F toggle torch");
                     ui.horizontal(|ui| {
-                        if ui.button("Jump (Space)").clicked() && ed.fps.grounded {
-                            ed.fps.vel.y = ed.fps.jump_speed;
-                            ed.fps.grounded = false;
+                        if ui.button("Jump (Space)").clicked() && ed.controllers.fps.grounded {
+                            ed.controllers.fps.vel.y = ed.controllers.fps.jump_speed;
+                            ed.controllers.fps.grounded = false;
                         }
                         if ui.button("Push Crates (E)").clicked() {
-                            let eye = ed.fps.eye_position();
+                            let eye = ed.controllers.fps.eye_position();
                             let dir = ed.scene.camera.forward.normalize_or_zero();
                             for &ce in &crate_entities_hud {
                                 if let Some(tr) = ed.scene.transforms.local(ce) {
@@ -260,10 +260,10 @@ fn main() {
                             }
                         }
                         if ui.button("Reset Spawn").clicked() {
-                            ed.fps.feet_pos = Vec3::new(0.0, 0.0, 12.5);
-                            ed.fps.vel = Vec3::ZERO;
-                            ed.camera_yaw = std::f32::consts::PI;
-                            ed.camera_pitch = -0.05;
+                            ed.controllers.fps.feet_pos = Vec3::new(0.0, 0.0, 12.5);
+                            ed.controllers.fps.vel = Vec3::ZERO;
+                            ed.controllers.orbit.yaw = std::f32::consts::PI;
+                            ed.controllers.orbit.pitch = -0.05;
                         }
                     });
                 });

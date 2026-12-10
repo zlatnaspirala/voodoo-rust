@@ -12,8 +12,8 @@ fn main() {
     run_example("02 — Procedural Mesh Factory & MorphTo", |rhi| {
         let mut app = VoodooEditorApp::new_blank(rhi);
         app.node_canvas.script_running = false;
-        app.camera_dist = 18.0;
-        app.camera_target = Vec3::new(0.0, 1.5, 0.0);
+        app.controllers.orbit.distance = 18.0;
+        app.controllers.orbit.target = Vec3::new(0.0, 1.5, 0.0);
 
         let terrain_bucket = create_terrain_grid(26.0, 48, 0.85, 1.7);
         let terrain_mesh = app.renderer.geometry.push_geometry(&terrain_bucket);

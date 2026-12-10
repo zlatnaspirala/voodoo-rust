@@ -114,7 +114,7 @@ fn build_showcase_script() -> NodeGraph<ScriptNodeKind> {
 fn main() {
     run_example("06 — Visual Script Assets, AddMesh & WebRTC Sync", |rhi| {
         let mut app = VoodooEditorApp::new_blank(rhi);
-        app.camera_dist = 12.0;
+        app.controllers.orbit.distance = 12.0;
 
         let floor_b = create_plane(20.0, 10);
         let floor_m = app.renderer.geometry.push_geometry(&floor_b);
