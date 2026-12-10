@@ -1,5 +1,5 @@
 
-name: VOODOO RUST - Cross Platform Build 0.1
+name: VOODOO RUST - Cross Platform Build 0.2
 
 on:
   push:
