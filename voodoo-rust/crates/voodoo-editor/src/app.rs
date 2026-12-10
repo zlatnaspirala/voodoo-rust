@@ -2782,6 +2782,7 @@ impl VoodooEditorApp {
             }
             let _ = child.kill();
             let _ = child.wait();
+            #[cfg(not(target_arch = "wasm32"))]
             let _ = prepare_signaling_port(&package_workspace_root());
         }
         self.dedicated_server_status = "WebRTC signaling service stopped".into();
@@ -2803,6 +2804,7 @@ impl VoodooEditorApp {
             Some(Ok(Some(status))) => {
                 self.dedicated_server_status = format!("WebRTC signaling service exited ({status})");
                 self.dedicated_server = None;
+                #[cfg(not(target_arch = "wasm32"))]
                 let _ = prepare_signaling_port(&package_workspace_root());
             }
             Some(Ok(None)) => self.dedicated_server_status = "WebRTC signaling service running · ws://127.0.0.1:9090/ws".into(),
