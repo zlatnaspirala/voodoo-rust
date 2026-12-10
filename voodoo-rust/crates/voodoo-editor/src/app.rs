@@ -2721,13 +2721,6 @@ impl VoodooEditorApp {
             let workspace = package_workspace_root();
             if let Err(error) = prepare_signaling_port(&workspace) {
                 self.dedicated_server_status = format!("Could not start dedicated server: {error}");
-            let server_exe = workspace.join(if cfg!(windows) {
-                "target/release/voodoo-signaling.exe"
-            } else {
-                "target/release/voodoo-signaling"
-            });
-            if let Err(error) = prepare_dedicated_server_binary(&server_exe) {
-                self.dedicated_server_status = format!("Could not prepare dedicated server: {error}");
                 return;
             }
             let mut command = Command::new("cargo");
