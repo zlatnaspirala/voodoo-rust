@@ -258,28 +258,61 @@ fn prepare_signaling_port(workspace: &Path) -> Result<(), String> {
 
     #[cfg(windows)]
     {
+        // Do not silently treat a failed port inspection as an unused port.
+        // Get-NetTCPConnection is preferred; netstat is a fallback for hosts
+        // where the NetTCPIP cmdlet is unavailable or returns no listener rows.
         let target = target.replace('\'', "''");
         let script = format!(
-            "$target = [IO.Path]::GetFullPath('{target}'); \
-             $connections = @(Get-NetTCPConnection -LocalPort {VOODOO_SIGNALING_PORT} -State Listen -ErrorAction SilentlyContinue); \
-             $pids = @($connections | Select-Object -ExpandProperty OwningProcess -Unique); \
+            "$ErrorActionPreference = 'Stop'; \
+             $expectedPath = [IO.Path]::GetFullPath('{target}'); \
+             $expectedName = [IO.Path]::GetFileName($expectedPath); \
+             function Get-VoodooPortPids {{ \
+                 $found = @(); \
+                 if (Get-Command Get-NetTCPConnection -ErrorAction SilentlyContinue) {{ \
+                     try {{ $found = @(Get-NetTCPConnection -LocalPort {VOODOO_SIGNALING_PORT} -State Listen -ErrorAction Stop | Select-Object -ExpandProperty OwningProcess -Unique) }} catch {{ $found = @() }} \
+                 }}; \
+                 if ($found.Count -eq 0) {{ \
+                     $netstat = & \"$env:SystemRoot\\System32\\netstat.exe\" -ano -p tcp; \
+                     foreach ($line in $netstat) {{ \
+                         if ($line -match '^\\s*TCP\\s+\\S+:{VOODOO_SIGNALING_PORT}\\s+\\S+\\s+LISTENING\\s+(\\d+)\\s*$') {{ $found += [int]$Matches[1] }} \
+                     }} \
+                 }}; \
+                 return @($found | Sort-Object -Unique) \
+             }}; \
+             $pids = @(Get-VoodooPortPids); \
              if ($pids.Count -eq 0) {{ exit 0 }}; \
              $procs = @(); \
              foreach ($processId in $pids) {{ \
-                 $proc = Get-CimInstance Win32_Process -Filter \"ProcessId=$processId\"; \
-                 if (!$proc -or $proc.Name -ne 'voodoo-signaling.exe' -or !$proc.ExecutablePath -or \
-                     !([IO.Path]::GetFullPath($proc.ExecutablePath)).Equals($target, [StringComparison]::OrdinalIgnoreCase)) {{ \
-                     [Console]::Error.WriteLine(\"Port {VOODOO_SIGNALING_PORT} is occupied by another or unverifiable process (PID $processId); leaving it untouched.\"); \
-                     exit 2 \
+                 $proc = Get-CimInstance Win32_Process -Filter \"ProcessId=$processId\" -ErrorAction Stop; \
+                 if (!$proc -or $proc.Name -ine $expectedName) {{ \
+                     throw \"Port {VOODOO_SIGNALING_PORT} is occupied by a non-Voodoo or unverifiable process (PID $processId); leaving it untouched.\" \
+                 }}; \
+                 $verified = $false; \
+                 if ($proc.ExecutablePath) {{ \
+                     $actualPath = [IO.Path]::GetFullPath($proc.ExecutablePath); \
+                     $verified = [IO.Path]::GetFileName($actualPath).Equals($expectedName, [StringComparison]::OrdinalIgnoreCase); \
+                     if ($actualPath.Equals($expectedPath, [StringComparison]::OrdinalIgnoreCase)) {{ $verified = $true }} \
+                 }} elseif ($proc.CommandLine -and $proc.CommandLine -match '(?i)voodoo-signaling(?:\\.exe)?') {{ \
+                     $verified = $true \
+                 }}; \
+                 if (!$verified) {{ \
+                     throw \"Port {VOODOO_SIGNALING_PORT} is occupied by a Voodoo-named but unverified executable (PID $processId); leaving it untouched.\" \
                  }}; \
                  $procs += $proc \
              }}; \
-             foreach ($proc in $procs) {{ Stop-Process -Id $proc.ProcessId -Force -ErrorAction Stop }}; \
-             foreach ($proc in $procs) {{ Wait-Process -Id $proc.ProcessId -Timeout 10 -ErrorAction SilentlyContinue }}; \
-             Start-Sleep -Milliseconds 250; \
-             if (Get-NetTCPConnection -LocalPort {VOODOO_SIGNALING_PORT} -State Listen -ErrorAction SilentlyContinue) {{ \
-                 [Console]::Error.WriteLine(\"Port {VOODOO_SIGNALING_PORT} is still occupied after stopping the previous Voodoo server.\"); exit 3 \
-             }}"
+             foreach ($proc in $procs) {{ \
+                 & \"$env:SystemRoot\\System32\\taskkill.exe\" /PID $proc.ProcessId /T /F | Out-Null; \
+                 if ($LASTEXITCODE -ne 0 -and (Get-Process -Id $proc.ProcessId -ErrorAction SilentlyContinue)) {{ \
+                     throw \"taskkill failed for Voodoo signaling process PID $($proc.ProcessId) (exit $LASTEXITCODE).\" \
+                 }} \
+             }}; \
+             $deadline = (Get-Date).AddSeconds(10); \
+             do {{ \
+                 Start-Sleep -Milliseconds 200; \
+                 $remaining = @(Get-VoodooPortPids); \
+                 if ($remaining.Count -eq 0) {{ exit 0 }} \
+             }} while ((Get-Date) -lt $deadline); \
+             throw \"Port {VOODOO_SIGNALING_PORT} is still listening after verified Voodoo signaling process termination (PID(s): $($remaining -join ', ')).\""
         );
         let output = Command::new("powershell")
             .args(["-NoProfile", "-NonInteractive", "-Command", &script])
@@ -3027,6 +3060,8 @@ impl VoodooEditorApp {
     }
 
     fn stop_dedicated_server(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        let mut cleanup_error: Option<String> = None;
         if let Some(mut child) = self.dedicated_server.take() {
             #[cfg(windows)]
             {
@@ -3048,9 +3083,21 @@ impl VoodooEditorApp {
             let _ = child.kill();
             let _ = child.wait();
             #[cfg(not(target_arch = "wasm32"))]
-            let _ = prepare_signaling_port(&package_workspace_root());
+            if let Err(error) = prepare_signaling_port(&package_workspace_root()) {
+                cleanup_error = Some(error);
+            }
         }
-        self.dedicated_server_status = "WebRTC signaling service stopped".into();
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.dedicated_server_status = match cleanup_error {
+                Some(error) => format!("WebRTC signaling stop incomplete: {error}"),
+                None => "WebRTC signaling service stopped".into(),
+            };
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.dedicated_server_status = "WebRTC signaling service stopped".into();
+        }
         self.signaling_log_rx = None;
     }
 
@@ -3067,10 +3114,18 @@ impl VoodooEditorApp {
         let result = self.dedicated_server.as_mut().map(Child::try_wait);
         match result {
             Some(Ok(Some(status))) => {
-                self.dedicated_server_status = format!("WebRTC signaling service exited ({status})");
                 self.dedicated_server = None;
                 #[cfg(not(target_arch = "wasm32"))]
-                let _ = prepare_signaling_port(&package_workspace_root());
+                {
+                    self.dedicated_server_status = match prepare_signaling_port(&package_workspace_root()) {
+                        Ok(()) => format!("WebRTC signaling service exited ({status})"),
+                        Err(error) => format!("Server exited ({status}), but port cleanup failed: {error}"),
+                    };
+                }
+                #[cfg(target_arch = "wasm32")]
+                {
+                    self.dedicated_server_status = format!("WebRTC signaling service exited ({status})");
+                }
             }
             Some(Ok(None)) => self.dedicated_server_status = "WebRTC signaling service running · ws://127.0.0.1:9090/ws".into(),
             Some(Err(e)) => self.dedicated_server_status = format!("Server process check failed: {e}"),
