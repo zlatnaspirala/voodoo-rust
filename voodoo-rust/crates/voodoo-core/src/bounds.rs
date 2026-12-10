@@ -174,7 +174,7 @@ impl Aabb {
                 let inv_d = 1.0 / d;
                 let mut t1 = (bmin - o) * inv_d;
                 let mut t2 = (bmax - o) * inv_d;
-                let mut n = -axis_vec * d.signum();
+                let n = -axis_vec * d.signum();
                 if t1 > t2 {
                     std::mem::swap(&mut t1, &mut t2);
                 }
