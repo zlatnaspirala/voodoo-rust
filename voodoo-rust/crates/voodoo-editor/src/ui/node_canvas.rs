@@ -638,11 +638,11 @@ fn draw_graph_nodes<K>(
             continue;
         };
         let p0 = Pos2::new(
-            origin.x + src.pos[0] + node_width(&src.title, &src.inputs, &src.outputs),
+            origin.x + src.pos[0] + node_width(&src.title, &src.inputs, &src.outputs) - 8.0,
             pin_y(origin.y + src.pos[1], edge.from_pin),
         );
         let p3 = Pos2::new(
-            origin.x + dst.pos[0],
+            origin.x + dst.pos[0] + 8.0,
             pin_y(origin.y + dst.pos[1], edge.to_pin),
         );
         let dx = ((p3.x - p0.x).abs() * 0.5).max(40.0);
@@ -711,20 +711,20 @@ fn draw_graph_nodes<K>(
             (category_color.g() as f32 * 0.58) as u8,
             (category_color.b() as f32 * 0.58) as u8,
         );
-        painter.rect_filled(node_rect, 6.0, Color32::from_rgb(31, 36, 48));
+        painter.rect_filled(node_rect, 0.0, Color32::from_rgb(31, 36, 48));
         let is_selected = *selected_node == Some(node.id);
         painter.rect_stroke(
             node_rect,
-            6.0,
+            0.0,
             Stroke::new(
                 if is_selected { 2.2_f32 } else { 1.2_f32 },
                 if is_selected { Color32::from_rgb(80, 220, 160) } else { border_color },
             ),
         );
-        painter.rect_filled(header_rect, 6.0, header_color);
+        painter.rect_filled(header_rect, 0.0, header_color);
         painter.rect_filled(
             Rect::from_min_size(top_left, Vec2::new(4.0, HEADER_H)),
-            2.0,
+            0.0,
             category_color,
         );
         painter.circle_filled(
@@ -744,7 +744,7 @@ fn draw_graph_nodes<K>(
 
         for (i, pin) in node.inputs.iter_mut().enumerate() {
             let py = pin_y(top_left.y, i);
-            let socket_center = Pos2::new(top_left.x, py);
+            let socket_center = Pos2::new(top_left.x + 8.0, py);
             let socket_rect = Rect::from_center_size(socket_center, Vec2::splat(13.0));
             let s_resp = ui.interact(
                 socket_rect,
@@ -763,7 +763,7 @@ fn draw_graph_nodes<K>(
 
             painter.circle_filled(socket_center, 4.8, pin_color(pin.ty));
             painter.text(
-                Pos2::new(top_left.x + 9.0, py),
+                Pos2::new(top_left.x + 18.0, py),
                 egui::Align2::LEFT_CENTER,
                 &pin.name,
                 egui::FontId::proportional(10.5),
@@ -922,7 +922,7 @@ fn draw_graph_nodes<K>(
 
         for (i, pin) in node.outputs.iter().enumerate() {
             let py = pin_y(top_left.y, i);
-            let socket_center = Pos2::new(top_left.x + node_w, py);
+            let socket_center = Pos2::new(top_left.x + node_w - 8.0, py);
             let socket_rect = Rect::from_center_size(socket_center, Vec2::splat(13.0));
             let s_resp = ui.interact(
                 socket_rect,
@@ -939,7 +939,7 @@ fn draw_graph_nodes<K>(
                 pin_color(pin.ty),
             );
             painter.text(
-                Pos2::new(top_left.x + node_w - 9.0, py),
+                Pos2::new(top_left.x + node_w - 18.0, py),
                 egui::Align2::RIGHT_CENTER,
                 &pin.name,
                 egui::FontId::proportional(10.5),
