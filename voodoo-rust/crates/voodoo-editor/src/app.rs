@@ -2774,6 +2774,7 @@ pub struct VoodooEditorApp {
     pub pending_new_project: bool,
     pub pending_save_project: bool,
     pub pending_load_path: Option<String>,
+    pending_delete_project: Option<String>,
     pub subscript_window: SubScriptWindowState,
     pub entity_sub_scripts: HashMap<EntityId, SubScriptData>,
     pub entity_compiled_sub_scripts: HashMap<EntityId, voodoo_graph::CompiledProgram>,
@@ -3260,6 +3261,7 @@ impl VoodooEditorApp {
             pending_new_project: false,
             pending_save_project: false,
             pending_load_path: None,
+            pending_delete_project: None,
             subscript_window: SubScriptWindowState::default(),
             entity_sub_scripts: HashMap::new(),
             entity_compiled_sub_scripts: HashMap::new(),
@@ -3916,6 +3918,23 @@ impl VoodooEditorApp {
                                         .unwrap_or(p);
                                     if ui.button(label).clicked() {
                                         self.pending_load_path = Some(p.clone());
+                                        ui.close_menu();
+                                    }
+                                }
+                            }
+                        });
+                        ui.menu_button("Remove Project", |ui| {
+                            if self.project.available_projects.is_empty() {
+                                ui.label("No saved projects in projects/");
+                            } else {
+                                let paths = self.project.available_projects.clone();
+                                for path in paths {
+                                    let label = path
+                                        .strip_prefix("projects/")
+                                        .and_then(|s| s.strip_suffix(".voodoo.json"))
+                                        .unwrap_or(&path);
+                                    if ui.button(format!("Remove {label}…")).clicked() {
+                                        self.pending_delete_project = Some(path);
                                         ui.close_menu();
                                     }
                                 }
@@ -4867,6 +4886,41 @@ impl VoodooEditorApp {
                 self.show_package_popup = open && !close_clicked;
             }
 
+            if let Some(path) = self.pending_delete_project.clone() {
+                let is_open_project = self.project.file_path.as_deref() == Some(path.as_str());
+                let mut confirm_remove = false;
+                let mut cancel_remove = false;
+                egui::Window::new("Remove Saved Project?")
+                    .collapsible(false)
+                    .resizable(false)
+                    .show(ctx, |ui| {
+                        ui.label(format!("Permanently remove {path}?"));
+                        if is_open_project {
+                            ui.colored_label(
+                                egui::Color32::YELLOW,
+                                "This project is open. Removing its file will not close it; saving later will recreate the file.",
+                            );
+                        }
+                        ui.horizontal(|ui| {
+                            if ui.button("Remove").clicked() {
+                                confirm_remove = true;
+                            }
+                            if ui.button("Cancel").clicked() {
+                                cancel_remove = true;
+                            }
+                        });
+                    });
+                if confirm_remove {
+                    match self.project.remove_saved_project(&path) {
+                        Ok(()) => {}
+                        Err(error) => self.project.status_message = error,
+                    }
+                    self.pending_delete_project = None;
+                } else if cancel_remove {
+                    self.pending_delete_project = None;
+                }
+            }
+
             if let Some(target) = self.package_target_popup {
                 let mut open = true;
                 let mut close_clicked = false;
@@ -5086,11 +5140,21 @@ impl VoodooEditorApp {
             if self.show_about_popup {
                 let mut open = self.show_about_popup;
                 let mut close_clicked = false;
+                let about_emblem = self.package_icon_id(
+                    ctx,
+                    "about-skull-emblem",
+                    include_bytes!("../../../assets/Voodoo Rust Skull Emblem.png"),
+                );
                 egui::Window::new("About Voodoo Rust")
                     .open(&mut open)
                     .resizable(false)
                     .default_width(400.0)
                     .show(ctx, |ui| {
+                        if let Some(texture) = about_emblem {
+                            ui.vertical_centered(|ui| {
+                                ui.add(egui::Image::new((texture, egui::vec2(360.0, 360.0))));
+                            });
+                        }
                         ui.heading("Voodoo Rust");
                         ui.label(format!("Author: {}", env!("CARGO_PKG_AUTHORS")));
                         ui.label("Version 0.1.0 — Rust + WebGPU / Emdawn 3D Engine & Editor");

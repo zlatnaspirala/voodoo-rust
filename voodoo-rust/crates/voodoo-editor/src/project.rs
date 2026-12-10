@@ -222,6 +222,32 @@ impl ProjectState {
         }
     }
 
+    pub fn remove_saved_project(&mut self, path: &str) -> Result<(), String> {
+        let path_buf = std::path::Path::new(path);
+        let file_name = path_buf
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or_else(|| "Invalid project path".to_string())?;
+        if path_buf.parent() != Some(std::path::Path::new("projects"))
+            || !file_name.ends_with(".voodoo.json")
+        {
+            return Err("Only saved project files inside projects/ can be removed".into());
+        }
+
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            std::fs::remove_file(path).map_err(|e| format!("Failed removing {path}: {e}"))?;
+            self.rescan_projects();
+            self.status_message = format!("Removed {path}");
+            Ok(())
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = path;
+            Err("Removing saved projects is unavailable on WASM".into())
+        }
+    }
+
     pub fn save_json(&mut self, json: &str) -> Result<String, String> {
         let safe = Self::sanitize_name(&self.name);
         self.name = safe.clone();
