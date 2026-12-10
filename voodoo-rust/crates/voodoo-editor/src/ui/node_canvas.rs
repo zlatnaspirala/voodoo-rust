@@ -74,6 +74,8 @@ pub struct NodeCanvasState {
     add_script_kind: ScriptNodeKind,
     selected_asset_idx: usize,
     selected_node: Option<NodeId>,
+    context_menu_search: String,
+    context_menu_graph_pos: Option<[f32; 2]>,
     pub modified: bool,
 }
 
@@ -104,6 +106,8 @@ impl Default for NodeCanvasState {
             add_script_kind: ScriptNodeKind::AddMesh,
             selected_asset_idx: 0,
             selected_node: None,
+            context_menu_search: String::new(),
+            context_menu_graph_pos: None,
             modified: false,
         }
     }
@@ -321,6 +325,14 @@ impl NodeCanvasState {
         }
         if response.secondary_clicked() {
             self.pending_output_pin = None;
+            if self.active_tab == GraphEditorTab::VisualScript {
+                if let Some(pointer) = response.interact_pointer_pos() {
+                    self.context_menu_graph_pos = Some([
+                        pointer.x - rect.left() - self.pan.x,
+                        pointer.y - rect.top() - self.pan.y,
+                    ]);
+                }
+            }
         }
 
         // Background grid
@@ -381,6 +393,38 @@ impl NodeCanvasState {
                     self.modified = true;
                 }
             }
+        }
+
+        if self.active_tab == GraphEditorTab::VisualScript {
+            response.context_menu(|ui| {
+                ui.set_min_width(260.0);
+                ui.label("Add Visual Script Node");
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.context_menu_search)
+                        .hint_text("Search nodes...")
+                        .desired_width(f32::INFINITY),
+                );
+                ui.separator();
+
+                let query = self.context_menu_search.trim().to_ascii_lowercase();
+                egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                    for &kind in script_node_catalog() {
+                        let (name, _, _) = script_node_spec(kind);
+                        if !query.is_empty() && !name.to_ascii_lowercase().contains(&query) {
+                            continue;
+                        }
+                        if ui.selectable_label(false, name).clicked() {
+                            let offset = self.context_menu_graph_pos.unwrap_or([160.0, 100.0]);
+                            add_script_node(&mut self.script_graph, kind, offset);
+                            self.recompile_script();
+                            self.modified = true;
+                            self.context_menu_search.clear();
+                            self.context_menu_graph_pos = None;
+                            ui.close_menu();
+                        }
+                    }
+                });
+            });
         }
 
         let delete_selected = self.selected_node.is_some()
