@@ -34,6 +34,20 @@ use voodoo_physics::{BodyDesc, BodyShape, MotionType, PhysicsWorld};
 use voodoo_render::{CullModeKind, VoodooRenderer};
 use voodoo_rhi::RhiDevice;
 use std::collections::{HashMap, HashSet};
+#[cfg(target_os = "emscripten")]
+use std::ffi::{c_char, CStr};
+
+#[cfg(target_os = "emscripten")]
+unsafe extern "C" {
+    fn voodoo_emscripten_http_fetch(
+        method: *const c_char,
+        url: *const c_char,
+        body: *const c_char,
+        content_type: *const c_char,
+        request_id: usize,
+        timeout_ms: u32,
+    );
+}
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -1020,6 +1034,38 @@ struct HttpResponseState {
     body: String,
     success: bool,
     completed: bool,
+}
+
+#[cfg(target_os = "emscripten")]
+#[unsafe(no_mangle)]
+pub extern "C" fn voodoo_http_complete(
+    request_id: usize,
+    status: i32,
+    body: *const c_char,
+    success: i32,
+) {
+    if request_id == 0 {
+        return;
+    }
+
+    // SAFETY: the browser bridge receives this pointer from Box::into_raw and
+    // calls back exactly once when fetch resolves or rejects.
+    let response_state = unsafe {
+        Box::from_raw(request_id as *mut Arc<Mutex<HttpResponseState>>)
+    };
+    let body = if body.is_null() {
+        String::new()
+    } else {
+        // SAFETY: the C bridge passes a live, NUL-terminated UTF-8 string for
+        // the duration of this callback.
+        unsafe { CStr::from_ptr(body) }.to_string_lossy().into_owned()
+    };
+    if let Ok(mut response) = response_state.lock() {
+        response.status = status.clamp(0, u16::MAX as i32) as u16;
+        response.body = body;
+        response.success = success != 0;
+        response.completed = true;
+    }
 }
 
 impl<'a> AppScriptHost<'a> {
@@ -2130,18 +2176,19 @@ impl<'a> EngineScriptHost for AppScriptHost<'a> {
 
     fn fetch_url(&mut self, method: &str, url: &str, body: &str, content_type: &str) {
         let method_name = method.trim().to_ascii_uppercase();
-        let method = match ehttp::Method::parse(&method_name) {
-            Ok(method) => method,
-            Err(error) => {
-                if let Ok(mut response) = self.http_response.lock() {
-                    response.status = 0;
-                    response.body = format!("Invalid HTTP method: {error}");
-                    response.success = false;
-                    response.completed = true;
-                }
-                return;
+        if method_name.is_empty()
+            || !method_name.chars().all(|ch| {
+                ch.is_ascii_alphanumeric() || "!#$%&'*+-.^`|~".contains(ch)
+            })
+        {
+            if let Ok(mut response) = self.http_response.lock() {
+                response.status = 0;
+                response.body = "Invalid HTTP method".into();
+                response.success = false;
+                response.completed = true;
             }
-        };
+            return;
+        }
         if url.trim().is_empty() {
             if let Ok(mut response) = self.http_response.lock() {
                 response.status = 0;
@@ -2159,34 +2206,111 @@ impl<'a> EngineScriptHost for AppScriptHost<'a> {
         }
 
         let response_state = Arc::clone(&self.http_response);
-        let include_body = method.contains_body();
-        let mut request = ehttp::Request::new(method, url, ehttp::Headers::default())
-            .with_timeout(Some(std::time::Duration::from_secs(15)));
-        if include_body {
-            request = request
-                .with_body(body.as_bytes().to_vec())
-                .with_header("Content-Type", content_type);
-        }
-        ehttp::fetch(request, move |result| {
-            if let Ok(mut response) = response_state.lock() {
-                match result {
-                    Ok(result) => {
-                        response.status = result.status;
-                        response.body = result
-                            .text()
-                            .map(str::to_owned)
-                            .unwrap_or_else(|| String::from_utf8_lossy(&result.bytes).into_owned());
-                        response.success = result.ok;
-                    }
-                    Err(error) => {
+
+        #[cfg(not(target_os = "emscripten"))]
+        {
+            let method = match ehttp::Method::parse(&method_name) {
+                Ok(method) => method,
+                Err(error) => {
+                    if let Ok(mut response) = response_state.lock() {
                         response.status = 0;
-                        response.body = error.to_string();
+                        response.body = format!("Invalid HTTP method: {error}");
                         response.success = false;
+                        response.completed = true;
                     }
+                    return;
                 }
-                response.completed = true;
+            };
+            let include_body = method.contains_body();
+            let mut request = ehttp::Request::new(method, url, ehttp::Headers::default())
+                .with_timeout(Some(std::time::Duration::from_secs(15)));
+            if include_body {
+                request = request
+                    .with_body(body.as_bytes().to_vec())
+                    .with_header("Content-Type", content_type);
             }
-        });
+            ehttp::fetch(request, move |result| {
+                if let Ok(mut response) = response_state.lock() {
+                    match result {
+                        Ok(result) => {
+                            response.status = result.status;
+                            response.body = result
+                                .text()
+                                .map(str::to_owned)
+                                .unwrap_or_else(|| String::from_utf8_lossy(&result.bytes).into_owned());
+                            response.success = result.ok;
+                        }
+                        Err(error) => {
+                            response.status = 0;
+                            response.body = error.to_string();
+                            response.success = false;
+                        }
+                    }
+                    response.completed = true;
+                }
+            });
+        }
+
+        #[cfg(target_os = "emscripten")]
+        {
+            use std::ffi::CString;
+
+            let c_method = match CString::new(method_name) {
+                Ok(value) => value,
+                Err(_) => {
+                    Self::complete_http_error(&response_state, "HTTP method contains a null byte");
+                    return;
+                }
+            };
+            let c_url = match CString::new(url) {
+                Ok(value) => value,
+                Err(_) => {
+                    Self::complete_http_error(&response_state, "URL contains a null byte");
+                    return;
+                }
+            };
+            let c_body = match CString::new(body) {
+                Ok(value) => value,
+                Err(_) => {
+                    Self::complete_http_error(&response_state, "HTTP body contains a null byte");
+                    return;
+                }
+            };
+            let c_content_type = match CString::new(content_type) {
+                Ok(value) => value,
+                Err(_) => {
+                    Self::complete_http_error(&response_state, "Content-Type contains a null byte");
+                    return;
+                }
+            };
+
+            // The callback owns this Arc until the browser fetch settles. It remains
+            // valid even if the editor state that initiated the request is dropped.
+            let request_id = Box::into_raw(Box::new(response_state)) as usize;
+            unsafe {
+                voodoo_emscripten_http_fetch(
+                    c_method.as_ptr(),
+                    c_url.as_ptr(),
+                    c_body.as_ptr(),
+                    c_content_type.as_ptr(),
+                    request_id,
+                    15_000,
+                );
+            }
+        }
+    }
+
+    #[cfg(target_os = "emscripten")]
+    fn complete_http_error(
+        response_state: &Arc<Mutex<HttpResponseState>>,
+        message: &str,
+    ) {
+        if let Ok(mut response) = response_state.lock() {
+            response.status = 0;
+            response.body = message.to_owned();
+            response.success = false;
+            response.completed = true;
+        }
     }
 
     fn get_http_response(&self) -> (u16, String, bool, bool) {
