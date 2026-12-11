@@ -150,6 +150,19 @@ impl LightingPass {
                         filterable: false,
                     },
                 },
+                BindGroupLayoutEntry {
+                    binding: 13,
+                    visibility: ShaderStages::FRAGMENT,
+                    kind: BindingKind::SampledTexture {
+                        dimension: TextureDimension::D2,
+                        filterable: true,
+                    },
+                },
+                BindGroupLayoutEntry {
+                    binding: 14,
+                    visibility: ShaderStages::FRAGMENT,
+                    kind: BindingKind::Sampler { comparison: false },
+                },
             ],
         );
 
@@ -288,6 +301,8 @@ impl LightingPass {
         contact_view: TextureViewHandle,
         vertex_buf: BufferHandle,
         sprite_atlas_view: TextureViewHandle,
+        material_atlas_view: TextureViewHandle,
+        material_atlas_sampler: SamplerHandle,
         index_buf: BufferHandle,
         indirect_buf: BufferHandle,
         draw_count_buf: BufferHandle,
@@ -383,6 +398,14 @@ impl LightingPass {
                 BindGroupEntry {
                     binding: 12,
                     resource: BindingResource::TextureView(sprite_atlas_view),
+                },
+                BindGroupEntry {
+                    binding: 13,
+                    resource: BindingResource::TextureView(material_atlas_view),
+                },
+                BindGroupEntry {
+                    binding: 14,
+                    resource: BindingResource::Sampler(material_atlas_sampler),
                 },
             ],
         );
