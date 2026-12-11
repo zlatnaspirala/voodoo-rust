@@ -2878,6 +2878,7 @@ dependencies = [
  "bytemuck",
  "glam",
  "log",
+ "naga",
  "voodoo-core",
  "voodoo-gltf",
  "voodoo-rhi",
