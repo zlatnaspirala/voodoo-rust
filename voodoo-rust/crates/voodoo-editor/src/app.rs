@@ -1497,7 +1497,8 @@ impl<'a> EngineScriptHost for AppScriptHost<'a> {
             "torus_knot" | "knot" => create_torus_knot(3, 5, 0.45, 0.22, 64, 16),
             "cylinder" => create_cylinder(0.65, 0.65, 2.0, 28),
             "cone" => create_cone(0.85, 2.0, 28),
-            "capsule" => create_capsule(0.55, 0.85, 14, 24),            "icosphere" | "ico" => create_icosphere(1.0, 2),
+            "capsule" => create_capsule(0.55, 0.85, 14, 24),
+            "icosphere" | "ico" => create_icosphere(1.0, 2),
             "terrain" | "terrain_grid" => create_terrain_grid(14.0, 24, 2.5, 1.0),
             _ => create_box(Vec3::splat(0.75)),
         };
@@ -2996,7 +2997,8 @@ impl VoodooEditorApp {
             physics: &mut self.physics,
             renderer: &mut self.renderer,
             rhi,
-            imported_animations: &mut self.imported_animations,            hierarchy_hidden_entities: &mut self.hierarchy_hidden_entities,
+            imported_animations: &mut self.imported_animations,
+            hierarchy_hidden_entities: &mut self.hierarchy_hidden_entities,
             imported_asset_cache: &mut self.imported_asset_cache,
             mesh_hull_points: &mut self.mesh_hull_points,
             mesh_buckets: &mut self.mesh_buckets,
@@ -4375,7 +4377,8 @@ impl VoodooEditorApp {
                             if let Some(index) = remove_keyframe {
                                 self.controllers.cinematic.path.keyframes.remove(index);
                                 self.project.dirty = true;
-                            }                            ui.label(format!("{} keyframes", self.controllers.cinematic.path.keyframes.len()));
+                            }
+                            ui.label(format!("{} keyframes", self.controllers.cinematic.path.keyframes.len()));
                             ui.horizontal(|ui| {
                                 if ui.button("Play Path").clicked() {
                                     self.controllers.cinematic.play();
@@ -5874,7 +5877,8 @@ impl VoodooEditorApp {
                 transmission: 0.0,
             },
         );
-        let ground_tr = Transform::from_position(Vec3::new(0.0, -0.2, 0.0));        let ground = self.scene.spawn_entity("GroundStage", ground_tr, None);
+        let ground_tr = Transform::from_position(Vec3::new(0.0, -0.2, 0.0));
+        let ground = self.scene.spawn_entity("GroundStage", ground_tr, None);
         self.scene
             .attach_mesh(ground, floor_mesh, stone_mat, floor_b.bounds);
         self.entity_primitives
