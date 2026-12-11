@@ -46,6 +46,7 @@ impl Default for RenderSettings {
     }
 }
 
+#[cfg(feature = "debug-stats")]
 #[derive(Debug, Clone, Default)]
 pub struct RenderStats {
     pub tier: &'static str,
@@ -343,6 +344,7 @@ enum ActiveBackendPath {
 
 pub struct VoodooRenderer {
     pub settings: RenderSettings,
+    #[cfg(feature = "debug-stats")]
     pub stats: RenderStats,
     pub geometry: MegaGeometryPool,
     pub splats: SplatPool,
@@ -473,6 +475,7 @@ impl VoodooRenderer {
             }))
         };
 
+        #[cfg(feature = "debug-stats")]
         let stats = RenderStats {
             tier: match caps.tier() {
                 RenderTier::Tier1SubgroupMdi => "Tier 1 (Subgroups + MDI)",
@@ -487,6 +490,7 @@ impl VoodooRenderer {
 
         Self {
             settings: RenderSettings::default(),
+            #[cfg(feature = "debug-stats")]
             stats,
             geometry,
             splats,
@@ -653,10 +657,13 @@ impl VoodooRenderer {
                         );
                     });
                 }
-                self.stats.total_instances = drawn;
-                self.stats.splat_count = splat_drawn as usize;
-                self.stats.light_count = scene.lights.len();
-                self.stats.pass_count = self.graph.executed_passes().len();
+                #[cfg(feature = "debug-stats")]
+                {
+                    self.stats.total_instances = drawn;
+                    self.stats.splat_count = splat_drawn as usize;
+                    self.stats.light_count = scene.lights.len();
+                    self.stats.pass_count = self.graph.executed_passes().len();
+                }
             }
             ActiveBackendPath::GpuDriven(gpu) => {
                 let Some(targets) = gpu.targets.as_ref() else {
@@ -1039,10 +1046,13 @@ impl VoodooRenderer {
                     );
                 });
 
-                self.stats.total_instances = instance_count as usize;
-                self.stats.splat_count = visible_splats as usize;
-                self.stats.light_count = light_count as usize;
-                self.stats.pass_count = self.graph.executed_passes().len();
+                #[cfg(feature = "debug-stats")]
+                {
+                    self.stats.total_instances = instance_count as usize;
+                    self.stats.splat_count = visible_splats as usize;
+                    self.stats.light_count = light_count as usize;
+                    self.stats.pass_count = self.graph.executed_passes().len();
+                }
 
                 if self.settings.enable_ssr {
                     if let Some(targets_mut) = gpu.targets.as_mut() {
