@@ -1,6 +1,7 @@
 use glam::{EulerRot, Quat, Vec3};
 use voodoo_core::{EntityId, LightKind, MaterialId, Scene, VertexAnimMode};
 use voodoo_render::VoodooRenderer;
+use voodoo_render::texture_atlas::{AtlasImage, build_texture_atlas};
 use voodoo_rhi::RhiDevice;
 use voodoo_gltf::{
     BlockingVolumesDocument, TerrainPreset,
@@ -10,7 +11,7 @@ use voodoo_physics::{MotionType, PhysicsWorld};
 use crate::ui::game_ui::{UiCanvas, UiElementKind, UiTextAlign};
 use crate::assets::{AssetKind, AssetRegistry};
 use voodoo_gltf::{NormalMapType, PbrMaterialTextureSet};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PendingSpawnKind {
@@ -47,6 +48,44 @@ fn draw_texture_slot(
             });
     });
     changed
+}
+
+fn sync_material_texture_atlas(
+    renderer: &mut VoodooRenderer,
+    rhi: &mut dyn RhiDevice,
+    material_sets: &HashMap<MaterialId, PbrMaterialTextureSet>,
+    assets: &AssetRegistry,
+) {
+    let mut paths = BTreeSet::new();
+    for set in material_sets.values() {
+        for path in [
+            set.base_color.as_ref(),
+            set.normal.as_ref(),
+            set.roughness.as_ref(),
+            set.metallic.as_ref(),
+            set.ao.as_ref(),
+            set.orm.as_ref(),
+            set.displacement.as_ref(),
+        ].into_iter().flatten() {
+            paths.insert(path.clone());
+        }
+    }
+
+    let mut images = BTreeMap::new();
+    for path in paths {
+        if let Ok(Some(decoded)) = assets.decode_texture(&path) {
+            images.insert(path.clone(), AtlasImage {
+                key: path,
+                width: decoded.width,
+                height: decoded.height,
+                rgba8: decoded.rgba8,
+            });
+        }
+    }
+    let atlas_images: Vec<AtlasImage> = images.into_values().collect();
+    if let Ok(atlas) = build_texture_atlas(&atlas_images, 8192) {
+        renderer.upload_material_texture_atlas(rhi, &atlas, material_sets);
+    }
 }
 
 fn draw_material_controls(
@@ -726,6 +765,7 @@ impl HierarchyUiState {
                         }
                     });
                 if material_changed {
+                    sync_material_texture_atlas(renderer, rhi, &self.material_textures, assets);
                     self.scene_modified = true;
                 }
 
