@@ -440,7 +440,7 @@ pub fn load_obj_bytes(bytes: &[u8]) -> Result<SceneImport, GltfError> {
                     name
                 };
                 if !current.indices.is_empty() {
-                    generate_obj_tangents(&mut current.vertices, &current.indices);
+                    generate_tangents(&mut current.vertices, &current.indices);
                     builders.push(current);
                     current = MeshBuilder::new(next_name);
                 } else {
@@ -536,7 +536,7 @@ pub fn load_obj_bytes(bytes: &[u8]) -> Result<SceneImport, GltfError> {
     }
 
     if !current.indices.is_empty() {
-        generate_obj_tangents(&mut current.vertices, &current.indices);
+        generate_tangents(&mut current.vertices, &current.indices);
         builders.push(current);
     }
     if builders.is_empty() {
