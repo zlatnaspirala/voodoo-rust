@@ -56,7 +56,8 @@ pub fn build_texture_atlas(
     images: &[AtlasImage],
     max_dimension: u32,
 ) -> Result<PackedTextureAtlas, AtlasBuildError> {
-    let max_dimension = max_dimension.max(1).min(8192);
+    let requested_max = max_dimension.max(1).min(8192);
+    let max_dimension = 1_u32 << (31 - requested_max.leading_zeros());
     if images.is_empty() {
         return Ok(PackedTextureAtlas {
             width: 1,
@@ -187,7 +188,7 @@ mod tests {
                     key: "red".into(),
                     width: 2,
                     height: 2,
-                    rgba8: vec![255, 0, 0, 255; 4].concat(),
+                    rgba8: vec![255, 0, 0, 255].repeat(4),
                 },
                 AtlasImage {
                     key: "green".into(),
@@ -223,7 +224,7 @@ mod tests {
             }],
             32,
         );
-        assert_eq!(result, Err(AtlasBuildError::InvalidPixelData));
+        assert!(matches!(result, Err(AtlasBuildError::InvalidPixelData)));
     }
 
     #[test]
