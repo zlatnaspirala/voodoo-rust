@@ -17,6 +17,7 @@ use glam::{EulerRot, Mat4, Quat, Vec3};
 use voodoo_runtime::{
     core as voodoo_core, gltf as voodoo_gltf, graph as voodoo_graph, net as voodoo_net,
     physics as voodoo_physics, render as voodoo_render, rhi as voodoo_rhi,
+    execute_main_script_frame, execute_sub_script_event, execute_sub_script_frame,
 };
 use voodoo_graph::compile_visual_script;
 use voodoo_core::{
@@ -3071,17 +3072,13 @@ impl VoodooEditorApp {
                 self.sub_script_id_scratch.push(eid);
             }
         }
-        for i in 0..self.sub_script_id_scratch.len() {
-            let eid = self.sub_script_id_scratch[i];
-            let Some(prog) = self.entity_compiled_sub_scripts.get(&eid) else {
-                continue;
-            };
-            let vm = self
-                .entity_sub_script_vms
-                .entry(eid)
-                .or_insert_with(ScriptVm::new);
-            vm.execute(prog, EventKind::OnUiClick, &mut host);
-        }
+        execute_sub_script_event(
+            &self.entity_compiled_sub_scripts,
+            &mut self.entity_sub_script_vms,
+            &self.sub_script_id_scratch,
+            EventKind::OnUiClick,
+            &mut host,
+        );
     }
 
     fn package_icon_id(
@@ -3748,63 +3745,32 @@ impl VoodooEditorApp {
                 pointer_is_enter: false,
                 dt,
             };
-            if !self.on_start_dispatched {
-                self.script_vm.execute(
-                    &self.node_canvas.compiled_script,
-                    EventKind::OnStart,
-                    &mut host,
-                );
-                self.on_start_dispatched = true;
-            }
-            self.script_vm.execute(
+            execute_main_script_frame(
+                &mut self.script_vm,
                 &self.node_canvas.compiled_script,
-                EventKind::OnTick,
+                &mut self.on_start_dispatched,
+                !collisions.is_empty(),
+                !incoming_net.is_empty(),
                 &mut host,
             );
-            if !collisions.is_empty() {
-                self.script_vm.execute(
-                    &self.node_canvas.compiled_script,
-                    EventKind::OnCollision,
-                    &mut host,
-                );
-            }
-            if !incoming_net.is_empty() {
-                self.script_vm.execute(
-                    &self.node_canvas.compiled_script,
-                    EventKind::OnNetEvent,
-                    &mut host,
-                );
-            }
 
-            // Execute sub-scripts attached to entities without cloning CompiledProgram per frame
+            // Keep entity filtering in the editor adapter because it owns the live Scene.
+            // Collect after main-script events so entities spawned this frame are included.
             self.sub_script_id_scratch.clear();
             for &eid in self.entity_compiled_sub_scripts.keys() {
                 if host.scene.entities.contains_key(eid) {
                     self.sub_script_id_scratch.push(eid);
                 }
             }
-            for i in 0..self.sub_script_id_scratch.len() {
-                let eid = self.sub_script_id_scratch[i];
-                let Some(prog) = self.entity_compiled_sub_scripts.get(&eid) else {
-                    continue;
-                };
-                let vm = self
-                    .entity_sub_script_vms
-                    .entry(eid)
-                    .or_insert_with(ScriptVm::new);
-                if !self.sub_scripts_dispatched_loaded.contains(&eid) {
-                    vm.execute(prog, EventKind::LoadedInScene, &mut host);
-                    vm.execute(prog, EventKind::OnStart, &mut host);
-                    self.sub_scripts_dispatched_loaded.insert(eid);
-                }
-                vm.execute(prog, EventKind::OnTick, &mut host);
-                if !collisions.is_empty() {
-                    vm.execute(prog, EventKind::OnCollision, &mut host);
-                }
-                if !incoming_net.is_empty() {
-                    vm.execute(prog, EventKind::OnNetEvent, &mut host);
-                }
-            }
+            execute_sub_script_frame(
+                &self.entity_compiled_sub_scripts,
+                &mut self.entity_sub_script_vms,
+                &mut self.sub_scripts_dispatched_loaded,
+                &self.sub_script_id_scratch,
+                !collisions.is_empty(),
+                !incoming_net.is_empty(),
+                &mut host,
+            );
         }
         self.scene.update_transforms(dt);
 
