@@ -53,6 +53,16 @@ pub struct GpuMaterial {
     pub base_color: [f32; 4],
     pub emissive_ior: [f32; 4],
     pub metallic_roughness_trans_pad: [f32; 4],
+    pub base_color_uv: [f32; 4],
+    pub normal_uv: [f32; 4],
+    pub roughness_uv: [f32; 4],
+    pub metallic_uv: [f32; 4],
+    pub ao_uv: [f32; 4],
+    pub orm_uv: [f32; 4],
+    pub displacement_uv: [f32; 4],
+    pub uv_scale_offset: [f32; 4],
+    /// x/y/z/w indicate base-color/normal/roughness/metallic maps; a/o indicate AO/ORM/displacement/DirectX normal.
+    pub texture_flags: [u32; 4],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
