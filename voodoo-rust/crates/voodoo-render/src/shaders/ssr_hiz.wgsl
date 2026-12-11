@@ -121,7 +121,7 @@ fn cs_ssr_hiz(@builtin(global_invocation_id) gid: vec3<u32>) {
             // descend toward mip 0 for a full-resolution depth confirmation.
             loop {
                 let mip_dims = textureDimensions(hiz_tex, mip);
-                let mip_coord = min(sc >> (mip + 1u), mip_dims - vec2<u32>(1u));
+                let mip_coord = min(sc >> vec2<u32>(mip + 1u), mip_dims - vec2<u32>(1u));
                 let depth_range = textureLoad(hiz_tex, vec2<i32>(mip_coord), i32(mip)).xy;
 
                 if (ndc.z < depth_range.x - 0.012) {
