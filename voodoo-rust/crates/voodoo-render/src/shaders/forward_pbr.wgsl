@@ -26,6 +26,16 @@ struct GpuMaterial {
     base_color: vec4<f32>,
     emissive_ior: vec4<f32>,
     metallic_roughness_trans_pad: vec4<f32>,
+    base_color_uv: vec4<f32>,
+    normal_uv: vec4<f32>,
+    roughness_uv: vec4<f32>,
+    metallic_uv: vec4<f32>,
+    ao_uv: vec4<f32>,
+    orm_uv: vec4<f32>,
+    displacement_uv: vec4<f32>,
+    uv_scale_offset: vec4<f32>,
+    texture_flags: vec4<u32>,
+    extra_texture_flags: vec4<u32>,
 };
 
 struct GpuLight {
@@ -63,6 +73,8 @@ struct ClusterMask {
 @group(0) @binding(10) var contact_shadow_tex: texture_2d<f32>;
 @group(0) @binding(11) var<storage, read> mega_verts_f32: array<f32>;
 @group(0) @binding(12) var sprite_atlas_tex: texture_2d<f32>;
+@group(0) @binding(13) var material_atlas_tex: texture_2d<f32>;
+@group(0) @binding(14) var material_atlas_sampler: sampler;
 
 struct VsIn {
     @location(0) position: vec3<f32>,
@@ -80,6 +92,7 @@ struct VsOut {
     @location(2) uv: vec2<f32>,
     @location(3) @interpolate(flat) mat_id: u32,
     @location(4) @interpolate(flat) inst_flags: u32,
+    @location(5) world_tangent: vec4<f32>,
 };
 
 const PI: f32 = 3.14159265359;
@@ -97,6 +110,35 @@ const POISSON_16: array<vec2<f32>, 16> = array<vec2<f32>, 16>(
 
 fn ign(pixel: vec2<f32>) -> f32 {
     return fract(52.9829189 * fract(dot(pixel, vec2<f32>(0.06711056, 0.00583715))));
+}
+
+fn material_uv(uv: vec2<f32>, rect: vec4<f32>, transform: vec4<f32>) -> vec2<f32> {
+    let tiled = fract(uv * transform.xy + transform.zw);
+    return rect.xy + tiled * rect.zw;
+}
+
+fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
+    let low = c / 12.92;
+    let high = pow((c + vec3<f32>(0.055)) / 1.055, vec3<f32>(2.4));
+    return select(high, low, c <= vec3<f32>(0.04045));
+}
+
+fn mapped_normal(mat: GpuMaterial, uv: vec2<f32>, world_normal: vec3<f32>, world_tangent: vec4<f32>) -> vec3<f32> {
+    if (mat.texture_flags.y == 0u) {
+        return normalize(world_normal);
+    }
+    var tangent_normal = textureSample(
+        material_atlas_tex,
+        material_atlas_sampler,
+        material_uv(uv, mat.normal_uv, mat.uv_scale_offset)
+    ).xyz * 2.0 - 1.0;
+    if (mat.extra_texture_flags.w != 0u) {
+        tangent_normal.y = -tangent_normal.y;
+    }
+    let n = normalize(world_normal);
+    let t = normalize(world_tangent.xyz - n * dot(n, world_tangent.xyz));
+    let b = normalize(cross(n, t)) * world_tangent.w;
+    return normalize(t * tangent_normal.x + b * tangent_normal.y + n * tangent_normal.z);
 }
 
 fn distribution_ggx(n_dot_h: f32, roughness: f32) -> f32 {
@@ -213,6 +255,10 @@ fn vs_main(in: VsIn) -> VsOut {
     out.clip_pos = cam.view_proj * vec4<f32>(world_pos, 1.0);
     out.world_pos = world_pos;
     out.world_normal = normalize((inst.model * vec4<f32>(norm, 0.0)).xyz);
+    out.world_tangent = vec4<f32>(
+        normalize((inst.model * vec4<f32>(in.tangent.xyz, 0.0)).xyz),
+        in.tangent.w
+    );
     out.uv = select(
         in.uv,
         mix(inst.sprite_uv_rect.xy, inst.sprite_uv_rect.zw, in.uv),
@@ -226,9 +272,14 @@ fn vs_main(in: VsIn) -> VsOut {
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let mat = materials[in.mat_id];
-    let n = normalize(in.world_normal);
     let v = normalize(cam.position_time.xyz - in.world_pos);
+    let base_uv = material_uv(in.uv, mat.base_color_uv, mat.uv_scale_offset);
     var albedo = mat.base_color.rgb;
+    if (mat.texture_flags.x != 0u) {
+        let base_sample = textureSample(material_atlas_tex, material_atlas_sampler, base_uv);
+        albedo *= srgb_to_linear(base_sample.rgb);
+    }
+    let n = mapped_normal(mat, in.uv, in.world_normal, in.world_tangent);
     var sprite_emissive = vec3<f32>(0.0);
     if ((in.inst_flags & 4u) != 0u) {
         let dims = vec2<f32>(textureDimensions(sprite_atlas_tex, 0));
@@ -240,8 +291,31 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         albedo = texel.rgb * mat.base_color.rgb;
         sprite_emissive = albedo * 0.25;
     }
-    let metallic = mat.metallic_roughness_trans_pad.x;
-    let roughness = clamp(mat.metallic_roughness_trans_pad.y, 0.04, 1.0);
+    var metallic = mat.metallic_roughness_trans_pad.x;
+    var roughness = mat.metallic_roughness_trans_pad.y;
+    var ao = 1.0;
+    if (mat.extra_texture_flags.y != 0u) {
+        let orm = textureSample(material_atlas_tex, material_atlas_sampler,
+            material_uv(in.uv, mat.orm_uv, mat.uv_scale_offset));
+        ao *= orm.r;
+        roughness *= orm.g;
+        metallic *= orm.b;
+    }
+    if (mat.texture_flags.z != 0u) {
+        roughness *= textureSample(material_atlas_tex, material_atlas_sampler,
+            material_uv(in.uv, mat.roughness_uv, mat.uv_scale_offset)).r;
+    }
+    if (mat.texture_flags.w != 0u) {
+        metallic *= textureSample(material_atlas_tex, material_atlas_sampler,
+            material_uv(in.uv, mat.metallic_uv, mat.uv_scale_offset)).r;
+    }
+    if (mat.extra_texture_flags.x != 0u) {
+        ao *= textureSample(material_atlas_tex, material_atlas_sampler,
+            material_uv(in.uv, mat.ao_uv, mat.uv_scale_offset)).r;
+    }
+    let roughness_clamped = clamp(roughness, 0.04, 1.0);
+    metallic = clamp(metallic, 0.0, 1.0);
+    roughness = roughness_clamped;
     let f0 = mix(vec3<f32>(0.04), albedo, metallic);
 
     let view_z = (cam.view * vec4<f32>(in.world_pos, 1.0)).z;
@@ -300,7 +374,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
 
     // Procedural Sky Hemisphere IBL + Volumetric Aerial Perspective
     let sky_up = clamp(n.y * 0.5 + 0.5, 0.0, 1.0);
-    let ambient_ibl = mix(vec3<f32>(0.06, 0.07, 0.09), vec3<f32>(0.24, 0.34, 0.52), sky_up) * albedo * (1.0 - metallic * 0.65);
+    let ambient_ibl = mix(vec3<f32>(0.06, 0.07, 0.09), vec3<f32>(0.24, 0.34, 0.52), sky_up) * albedo * ao * (1.0 - metallic * 0.65);
     let is_ortho = cam.proj[3][3] > 0.5;
     let fog_dist = select(clamp((-view_z) / 140.0, 0.0, 1.0), 0.12, is_ortho);
     let fog_color = vec3<f32>(0.18, 0.25, 0.36);
