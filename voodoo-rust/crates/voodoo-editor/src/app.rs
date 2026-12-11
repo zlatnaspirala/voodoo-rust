@@ -6367,6 +6367,7 @@ impl VoodooEditorApp {
                     .insert(mesh, b.vertices.iter().map(|v| v.position).collect());
                 self.mesh_buckets.insert(mesh, b.clone());
                 let m = se.material.unwrap_or(SavedMaterial {
+                    textures: Default::default(),
                     base_color: [0.8, 0.84, 0.9, 1.0],
                     metallic: 0.3,
                     roughness: 0.35,
