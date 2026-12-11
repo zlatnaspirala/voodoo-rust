@@ -5466,8 +5466,6 @@ impl VoodooEditorApp {
                         self.mesh_hull_points
                             .insert(mesh, b.vertices.iter().map(|v| v.position).collect());
                         self.mesh_buckets.insert(mesh, b.clone());
-                        let material_textures = m.textures.clone();
-                let material_textures = m.textures.clone();
                 let mat = self.renderer.push_material(
                             rhi,
                             &PbrMaterialAsset {
@@ -5481,8 +5479,6 @@ impl VoodooEditorApp {
                             },
                         );
                         self.scene.attach_mesh(eid, mesh, mat, b.bounds);
-                self.hierarchy.material_textures.insert(mat, material_textures);
-                self.hierarchy.material_textures.insert(mat, material_textures);
                         let desc = BodyDesc {
                             shape: BodyShape::Box {
                                 half_extents: Vec3::splat(0.75),
@@ -6373,6 +6369,7 @@ impl VoodooEditorApp {
                     roughness: 0.35,
                     emissive: [0.0; 3],
                 });
+                let material_textures = m.textures.clone();
                 let mat = self.renderer.push_material(
                     rhi,
                     &PbrMaterialAsset {
@@ -6386,6 +6383,7 @@ impl VoodooEditorApp {
                     },
                 );
                 self.scene.attach_mesh(eid, mesh, mat, b.bounds);
+                self.hierarchy.material_textures.insert(mat, material_textures);
                 if let Some(inst) = self.scene.instances.iter_mut().find(|i| i.entity == eid) {
                     if let Some(va) = se.vertex_anim {
                         inst.vertex_anim = va;
