@@ -50,7 +50,7 @@ fn draw_texture_slot(
     changed
 }
 
-fn sync_material_texture_atlas(
+pub(crate) fn sync_material_texture_atlas(
     renderer: &mut VoodooRenderer,
     rhi: &mut dyn RhiDevice,
     material_sets: &HashMap<MaterialId, PbrMaterialTextureSet>,
