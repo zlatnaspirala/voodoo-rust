@@ -26,6 +26,16 @@ struct GpuMaterial {
     base_color: vec4<f32>,
     emissive_ior: vec4<f32>,
     metallic_roughness_trans_pad: vec4<f32>,
+    base_color_uv: vec4<f32>,
+    normal_uv: vec4<f32>,
+    roughness_uv: vec4<f32>,
+    metallic_uv: vec4<f32>,
+    ao_uv: vec4<f32>,
+    orm_uv: vec4<f32>,
+    displacement_uv: vec4<f32>,
+    uv_scale_offset: vec4<f32>,
+    texture_flags: vec4<u32>,
+    extra_texture_flags: vec4<u32>,
 };
 
 @group(0) @binding(0) var<uniform> cam: CameraUniforms;
@@ -34,6 +44,8 @@ struct GpuMaterial {
 @group(0) @binding(3) var<storage, read> materials: array<GpuMaterial>;
 @group(0) @binding(4) var<storage, read> mega_verts_f32: array<f32>;
 @group(0) @binding(5) var sprite_atlas_tex: texture_2d<f32>;
+@group(0) @binding(6) var material_atlas_tex: texture_2d<f32>;
+@group(0) @binding(7) var material_atlas_sampler: sampler;
 
 struct VsIn {
     @location(0) position: vec3<f32>,
@@ -52,6 +64,8 @@ struct VsOut {
     @location(3) @interpolate(flat) mat_id: u32,
     @location(4) @interpolate(flat) inst_flags: u32,
     @location(5) sprite_uv: vec2<f32>,
+    @location(6) uv: vec2<f32>,
+    @location(7) world_tangent: vec4<f32>,
 };
 
 struct DeformedVertex {
@@ -103,6 +117,25 @@ fn deform_vertex(pos_in: vec3<f32>, norm_in: vec3<f32>, vtx_idx: u32, inst: GpuI
     return DeformedVertex(pos, norm);
 }
 
+fn material_uv(uv: vec2<f32>, rect: vec4<f32>, transform: vec4<f32>) -> vec2<f32> {
+    return rect.xy + fract(uv * transform.xy + transform.zw) * rect.zw;
+}
+
+fn mapped_normal(mat: GpuMaterial, uv: vec2<f32>, world_normal: vec3<f32>, world_tangent: vec4<f32>) -> vec3<f32> {
+    if (mat.texture_flags.y == 0u) {
+        return normalize(world_normal);
+    }
+    var tangent_normal = textureSample(material_atlas_tex, material_atlas_sampler,
+        material_uv(uv, mat.normal_uv, mat.uv_scale_offset)).xyz * 2.0 - 1.0;
+    if (mat.extra_texture_flags.w != 0u) {
+        tangent_normal.y = -tangent_normal.y;
+    }
+    let n = normalize(world_normal);
+    let t = normalize(world_tangent.xyz - n * dot(n, world_tangent.xyz));
+    let b = normalize(cross(n, t)) * world_tangent.w;
+    return normalize(t * tangent_normal.x + b * tangent_normal.y + n * tangent_normal.z);
+}
+
 fn oct_encode(n_in: vec3<f32>) -> vec2<f32> {
     var n = n_in / (abs(n_in.x) + abs(n_in.y) + abs(n_in.z) + 1e-6);
     if (n.z < 0.0) {
@@ -130,6 +163,11 @@ fn vs_main(in: VsIn) -> VsOut {
     var out: VsOut;
     out.clip_pos = curr_clip;
     out.world_normal = normalize((inst.model * vec4<f32>(def_curr.norm, 0.0)).xyz);
+    out.world_tangent = vec4<f32>(
+        normalize((inst.model * vec4<f32>(in.tangent.xyz, 0.0)).xyz),
+        in.tangent.w
+    );
+    out.uv = in.uv;
     out.curr_clip = curr_clip;
     out.prev_clip = prev_clip;
     out.mat_id = inst.material_id;
@@ -159,7 +197,18 @@ fn fs_main(in: VsOut) -> FsOut {
     }
 
     let mat = materials[in.mat_id];
-    let oct_n = oct_encode(normalize(in.world_normal));
+    let mapped_n = mapped_normal(mat, in.uv, in.world_normal, in.world_tangent);
+    let oct_n = oct_encode(mapped_n);
+    var roughness = mat.metallic_roughness_trans_pad.y;
+    if (mat.extra_texture_flags.y != 0u) {
+        roughness *= textureSample(material_atlas_tex, material_atlas_sampler,
+            material_uv(in.uv, mat.orm_uv, mat.uv_scale_offset)).g;
+    }
+    if (mat.texture_flags.z != 0u) {
+        roughness *= textureSample(material_atlas_tex, material_atlas_sampler,
+            material_uv(in.uv, mat.roughness_uv, mat.uv_scale_offset)).r;
+    }
+    roughness = clamp(roughness, 0.04, 1.0);
     let curr_ndc = in.curr_clip.xy / max(in.curr_clip.w, 1e-5);
     let prev_ndc = in.prev_clip.xy / max(in.prev_clip.w, 1e-5);
     let velocity = (curr_ndc - prev_ndc) * vec2<f32>(0.5, -0.5);
@@ -168,7 +217,7 @@ fn fs_main(in: VsOut) -> FsOut {
     out.normal_roughness = vec4<f32>(
         oct_n.x,
         oct_n.y,
-        mat.metallic_roughness_trans_pad.y,
+        roughness,
         mat.metallic_roughness_trans_pad.x
     );
     out.motion_vectors = velocity;
