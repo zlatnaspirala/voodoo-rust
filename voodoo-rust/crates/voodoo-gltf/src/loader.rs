@@ -577,3 +577,40 @@ pub fn load_obj_bytes(bytes: &[u8]) -> Result<SceneImport, GltfError> {
         animations: Vec::new(),
     })
 }
+
+
+#[cfg(test)]
+mod obj_tangent_tests {
+    use super::*;
+
+    #[test]
+    fn generates_tangent_frame_from_obj_uvs() {
+        let mut vertices = vec![
+            PackedVertex {
+                position: [0.0, 0.0, 0.0],
+                normal: [0.0, 0.0, 1.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
+                uv: [0.0, 0.0],
+            },
+            PackedVertex {
+                position: [1.0, 0.0, 0.0],
+                normal: [0.0, 0.0, 1.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
+                uv: [1.0, 0.0],
+            },
+            PackedVertex {
+                position: [0.0, 1.0, 0.0],
+                normal: [0.0, 0.0, 1.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
+                uv: [0.0, 1.0],
+            },
+        ];
+        generate_obj_tangents(&mut vertices, &[0, 1, 2]);
+        for vertex in vertices {
+            assert!(vertex.tangent[0] > 0.99);
+            assert!(vertex.tangent[1].abs() < 1e-5);
+            assert!(vertex.tangent[2].abs() < 1e-5);
+            assert_eq!(vertex.tangent[3], 1.0);
+        }
+    }
+}
