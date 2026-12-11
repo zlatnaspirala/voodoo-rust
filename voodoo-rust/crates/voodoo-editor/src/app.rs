@@ -34,7 +34,7 @@ use voodoo_gltf::{
     parse_bvh_animation, terrain_entry_to_geometry,
 };
 use voodoo_graph::{EngineScriptHost, EventKind, ScriptVm};
-use voodoo_net::{NetEmitMask, NetTransport, NetworkSession, ReplicationPacket};
+use voodoo_net::{NetEmitMask, NetTransport, NetworkSession};
 use voodoo_physics::{BodyDesc, BodyShape, MotionType, PhysicsWorld};
 use voodoo_render::{CullModeKind, VoodooRenderer};
 use voodoo_rhi::RhiDevice;
@@ -1497,8 +1497,7 @@ impl<'a> EngineScriptHost for AppScriptHost<'a> {
             "torus_knot" | "knot" => create_torus_knot(3, 5, 0.45, 0.22, 64, 16),
             "cylinder" => create_cylinder(0.65, 0.65, 2.0, 28),
             "cone" => create_cone(0.85, 2.0, 28),
-            "capsule" => create_capsule(0.55, 0.85, 14, 24),
-            "icosphere" | "ico" => create_icosphere(1.0, 2),
+            "capsule" => create_capsule(0.55, 0.85, 14, 24),            "icosphere" | "ico" => create_icosphere(1.0, 2),
             "terrain" | "terrain_grid" => create_terrain_grid(14.0, 24, 2.5, 1.0),
             _ => create_box(Vec3::splat(0.75)),
         };
@@ -2997,8 +2996,7 @@ impl VoodooEditorApp {
             physics: &mut self.physics,
             renderer: &mut self.renderer,
             rhi,
-            imported_animations: &mut self.imported_animations,
-            hierarchy_hidden_entities: &mut self.hierarchy_hidden_entities,
+            imported_animations: &mut self.imported_animations,            hierarchy_hidden_entities: &mut self.hierarchy_hidden_entities,
             imported_asset_cache: &mut self.imported_asset_cache,
             mesh_hull_points: &mut self.mesh_hull_points,
             mesh_buckets: &mut self.mesh_buckets,
@@ -3702,144 +3700,24 @@ impl VoodooEditorApp {
         // 1. Physics & Visual Scripting VM tick
         let collisions = self.physics.step_and_sync(dt, &mut self.scene.transforms);
         let incoming_net = self.net.poll_packets();
-        for pkt in &incoming_net {
-            match pkt {
-                ReplicationPacket::TransformSnapshot {
-                    entity_slot,
-                    pos,
-                    rot,
-                } => {
-                    let slot = *entity_slot as usize;
-                    if slot < self.scene.transforms.len() {
-                        let eid = self.scene.transforms.entity_at_slot(slot);
-                        if let Some(mut tr) = self.scene.transforms.local(eid) {
-                            tr.translation = Vec3::from_array(*pos);
-                            tr.rotation = Quat::from_array(*rot).normalize();
-                            self.scene.transforms.set_local(eid, tr);
-                        }
-                    }
-                }
-                ReplicationPacket::PositionSync { entity_slot, pos } => {
-                    let slot = *entity_slot as usize;
-                    if slot < self.scene.transforms.len() {
-                        let eid = self.scene.transforms.entity_at_slot(slot);
-                        if let Some(mut tr) = self.scene.transforms.local(eid) {
-                            tr.translation = Vec3::from_array(*pos);
-                            self.scene.transforms.set_local(eid, tr);
-                        }
-                    }
-                }
-                ReplicationPacket::RotationSync { entity_slot, rot } => {
-                    let slot = *entity_slot as usize;
-                    if slot < self.scene.transforms.len() {
-                        let eid = self.scene.transforms.entity_at_slot(slot);
-                        if let Some(mut tr) = self.scene.transforms.local(eid) {
-                            tr.rotation = Quat::from_array(*rot).normalize();
-                            self.scene.transforms.set_local(eid, tr);
-                        }
-                    }
-                }
-                ReplicationPacket::ScaleSync { entity_slot, scale } => {
-                    let slot = *entity_slot as usize;
-                    if slot < self.scene.transforms.len() {
-                        let eid = self.scene.transforms.entity_at_slot(slot);
-                        if let Some(mut tr) = self.scene.transforms.local(eid) {
-                            tr.scale = Vec3::from_array(*scale);
-                            self.scene.transforms.set_local(eid, tr);
-                        }
-                    }
-                }
-                ReplicationPacket::VertexAnimSync {
-                    entity_slot,
-                    mode,
-                    speed,
-                    amplitude,
-                    frequency,
-                    morph_weight,
-                } => {
-                    let slot = *entity_slot as usize;
-                    if slot < self.scene.transforms.len() {
-                        let eid = self.scene.transforms.entity_at_slot(slot);
-                        let parsed = match *mode {
-                            1 => VertexAnimMode::Wave,
-                            2 => VertexAnimMode::Tornado,
-                            3 => VertexAnimMode::Pulse,
-                            4 => VertexAnimMode::FlagFlutter,
-                            5 => VertexAnimMode::MorphTarget,
-                            _ => VertexAnimMode::None,
-                        };
-                        for inst in &mut self.scene.instances {
-                            if inst.entity == eid {
-                                inst.vertex_anim.mode = parsed;
-                                inst.vertex_anim.speed = *speed;
-                                inst.vertex_anim.amplitude = *amplitude;
-                                inst.vertex_anim.frequency = *frequency;
-                                inst.vertex_anim.morph_weight = morph_weight.clamp(0.0, 1.0);
-                            }
-                        }
-                    }
-                }
-                ReplicationPacket::SpriteAnimSync {
-                    entity_slot,
-                    enabled,
-                    start_frame,
-                    frame_count,
-                    fps,
-                    flip_x,
-                } => {
-                    let slot = *entity_slot as usize;
-                    if slot < self.scene.transforms.len() {
-                        let eid = self.scene.transforms.entity_at_slot(slot);
-                        for inst in &mut self.scene.instances {
-                            if inst.entity == eid {
-                                inst.sprite.enabled = *enabled;
-                                inst.sprite.start_frame = *start_frame;
-                                inst.sprite.frame_count = (*frame_count).max(1);
-                                inst.sprite.fps = fps.max(0.0);
-                                inst.sprite.flip_x = *flip_x;
-                            }
-                        }
-                    }
-                }
-                ReplicationPacket::MaterialSync {
-                    entity_slot,
-                    base_color,
-                    metallic,
-                    roughness,
-                    emissive,
-                } => {
-                    let slot = *entity_slot as usize;
-                    if slot < self.scene.transforms.len() {
-                        let eid = self.scene.transforms.entity_at_slot(slot);
-                        if let Some(mat_id) = self
-                            .scene
-                            .instances
-                            .iter()
-                            .find(|i| i.entity == eid)
-                            .map(|i| i.material)
-                        {
-                            self.renderer.update_material(
-                                rhi,
-                                mat_id,
-                                *base_color,
-                                *metallic,
-                                *roughness,
-                                *emissive,
-                            );
-                        }
-                    }
-                }
-                ReplicationPacket::ApplyImpulseRpc {
-                    entity_slot,
-                    impulse,
-                } => {
-                    let slot = *entity_slot as usize;
-                    if slot < self.scene.transforms.len() {
-                        let eid = self.scene.transforms.entity_at_slot(slot);
-                        self.physics.apply_impulse(eid, Vec3::from_array(*impulse));
-                    }
-                }
-            }
+        {
+            let (scene, physics, renderer) =
+                (&mut self.scene, &mut self.physics, &mut self.renderer);
+            voodoo_runtime::apply_replication_packets(
+                scene,
+                physics,
+                &incoming_net,
+                |material_id, base_color, metallic, roughness, emissive| {
+                    renderer.update_material(
+                        rhi,
+                        material_id,
+                        base_color,
+                        metallic,
+                        roughness,
+                        emissive,
+                    );
+                },
+            );
         }
 
         if self.node_canvas.script_running {
@@ -4497,8 +4375,7 @@ impl VoodooEditorApp {
                             if let Some(index) = remove_keyframe {
                                 self.controllers.cinematic.path.keyframes.remove(index);
                                 self.project.dirty = true;
-                            }
-                            ui.label(format!("{} keyframes", self.controllers.cinematic.path.keyframes.len()));
+                            }                            ui.label(format!("{} keyframes", self.controllers.cinematic.path.keyframes.len()));
                             ui.horizontal(|ui| {
                                 if ui.button("Play Path").clicked() {
                                     self.controllers.cinematic.play();
@@ -5997,8 +5874,7 @@ impl VoodooEditorApp {
                 transmission: 0.0,
             },
         );
-        let ground_tr = Transform::from_position(Vec3::new(0.0, -0.2, 0.0));
-        let ground = self.scene.spawn_entity("GroundStage", ground_tr, None);
+        let ground_tr = Transform::from_position(Vec3::new(0.0, -0.2, 0.0));        let ground = self.scene.spawn_entity("GroundStage", ground_tr, None);
         self.scene
             .attach_mesh(ground, floor_mesh, stone_mat, floor_b.bounds);
         self.entity_primitives
