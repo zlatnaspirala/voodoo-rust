@@ -55,12 +55,22 @@ jobs:
               echo "FAILED: $target (details are in its report file)"
             fi
           done
+          echo "Capturing standalone runtime feature tree"
+          runtime_tree="../performance-baseline/dependency-trees/voodoo-runtime-x86_64-unknown-linux-gnu.txt"
+          cargo tree -e features -p voodoo-runtime --target x86_64-unknown-linux-gnu > "$runtime_tree"
+          if grep -qE '(^|[[:space:]])naga v' "$runtime_tree"; then
+            echo "ERROR: standalone voodoo-runtime unexpectedly enables naga"
+            exit 1
+          fi
+          echo "OK: standalone runtime excludes naga shader-authoring dependency"
+
           cargo tree -e features -p voodoo-signaling --target x86_64-unknown-linux-gnu \
             > ../performance-baseline/dependency-trees/voodoo-signaling-x86_64-unknown-linux-gnu.txt
 
       - name: Build Linux release with compiler timings
         working-directory: voodoo-rust
         run: |
+          cargo check -p voodoo-runtime --release
           cargo build -p voodoo-editor --release --timings
           cargo build -p voodoo-signaling --release --timings
 
