@@ -19,3 +19,5 @@ voodoo-rust/packages/
 voodoo-rust/target/.rustc_info.json
 voodoo-rust/Cargo.lock
 voodoo-rust/Cargo.lock
+voodoo-rust/target/flycheck0/stdout
+voodoo-rust/target/flycheck0/stderr

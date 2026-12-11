@@ -3,14 +3,41 @@
   "project_name": "voodoo_example_1",
   "camera_mode": 0,
   "cinematic_path": {
-    "keyframes": [],
-    "duration_sec": 8.0,
+    "keyframes": [
+      {
+        "position": [
+          -6.3644004,
+          26.662754,
+          15.044236
+        ],
+        "look_at": [
+          -4.2429323,
+          18.275164,
+          10.029488
+        ],
+        "fov_deg": 75.0
+      },
+      {
+        "position": [
+          -0.07533301,
+          31.088598,
+          4.9505587
+        ],
+        "look_at": [
+          -0.050221987,
+          21.225727,
+          3.3003714
+        ],
+        "fov_deg": 60.000004
+      }
+    ],
+    "duration_sec": 5.0,
     "interpolation": "CatmullRom",
-    "loop_mode": "Once"
+    "loop_mode": "Loop"
   },
-  "camera_yaw": 3.3449996,
-  "camera_pitch": -0.38500002,
-  "camera_dist": 29.99998,
+  "camera_yaw": -21.320004,
+  "camera_pitch": -0.5349996,
+  "camera_dist": 20.39997,
   "camera_target": [
     0.0,
     1.5,
@@ -38,9 +65,9 @@
       "active": true,
       "transform": {
         "translation": [
-          0.0,
+          0.100611106,
           1.25,
-          0.0
+          -0.5820199
         ],
         "rotation": [
           0.0,
@@ -59,7 +86,7 @@
       "light": null,
       "material": {
         "textures": {
-          "base_color": null,
+          "base_color": "Voodoo Rust Skull Emblem.png",
           "normal": null,
           "roughness": null,
           "metallic": null,
@@ -149,12 +176,12 @@
       "light": null,
       "material": {
         "textures": {
-          "base_color": null,
+          "base_color": "icons/html5.png",
           "normal": null,
           "roughness": null,
           "metallic": null,
           "ao": null,
-          "orm": null,
+          "orm": "Voodoo Rust Skull Emblem.png",
           "displacement": null,
           "normal_map_type": "OpenGL",
           "uv_scale": [
@@ -167,16 +194,16 @@
           ]
         },
         "base_color": [
-          0.96,
-          0.76,
-          0.34,
+          1.0,
+          1.0,
+          1.0,
           1.0
         ],
-        "metallic": 0.9,
-        "roughness": 0.24,
+        "metallic": 0.81,
+        "roughness": 0.77,
         "emissive": [
-          0.05,
-          0.02,
+          0.0,
+          0.0,
           0.0
         ]
       },
@@ -239,7 +266,7 @@
       "light": null,
       "material": {
         "textures": {
-          "base_color": null,
+          "base_color": "icons/android.png",
           "normal": null,
           "roughness": null,
           "metallic": null,
@@ -257,16 +284,16 @@
           ]
         },
         "base_color": [
-          0.96,
-          0.76,
-          0.34,
+          1.0,
+          1.0,
+          1.0,
           1.0
         ],
         "metallic": 0.9,
         "roughness": 0.24,
         "emissive": [
-          0.05,
-          0.02,
+          0.0,
+          0.0,
           0.0
         ]
       },
@@ -329,7 +356,7 @@
       "light": null,
       "material": {
         "textures": {
-          "base_color": null,
+          "base_color": "icons/linux.webp",
           "normal": null,
           "roughness": null,
           "metallic": null,
@@ -347,16 +374,16 @@
           ]
         },
         "base_color": [
-          0.96,
-          0.76,
-          0.34,
+          1.0,
+          1.0,
+          1.0,
           1.0
         ],
         "metallic": 0.9,
         "roughness": 0.24,
         "emissive": [
-          0.05,
-          0.02,
+          0.0,
+          0.0,
           0.0
         ]
       },
@@ -419,7 +446,7 @@
       "light": null,
       "material": {
         "textures": {
-          "base_color": null,
+          "base_color": "icons/vulkan.png",
           "normal": null,
           "roughness": null,
           "metallic": null,
@@ -437,16 +464,16 @@
           ]
         },
         "base_color": [
-          0.96,
-          0.76,
-          0.34,
+          1.0,
+          1.0,
+          1.0,
           1.0
         ],
         "metallic": 0.9,
         "roughness": 0.24,
         "emissive": [
-          0.05,
-          0.02,
+          0.0,
+          0.0,
           0.0
         ]
       },
@@ -509,13 +536,13 @@
       "light": null,
       "material": {
         "textures": {
-          "base_color": null,
+          "base_color": "textures/metal_plate_02_1k/textures/metal_plate_02_diff_1k.jpg",
           "normal": null,
-          "roughness": null,
-          "metallic": null,
+          "roughness": "Voodoo Rust Skull Emblem.png",
+          "metallic": "Voodoo Rust Skull Emblem.png",
           "ao": null,
-          "orm": null,
-          "displacement": null,
+          "orm": "Voodoo Rust Skull Emblem.png",
+          "displacement": "textures/metal_plate_02_1k/textures/metal_plate_02_disp_1k.png",
           "normal_map_type": "OpenGL",
           "uv_scale": [
             0.0,
@@ -568,7 +595,7 @@
       "transform": {
         "translation": [
           0.0,
-          20.0,
+          20.3,
           0.0
         ],
         "rotation": [
@@ -589,7 +616,7 @@
         "kind": "Directional",
         "position": [
           0.0,
-          20.0,
+          20.3,
           0.0
         ],
         "direction": [
@@ -873,7 +900,7 @@
     ]
   },
   "script_graph": {
-    "next_id": 13,
+    "next_id": 19,
     "nodes": [
       {
         "id": 1,
@@ -900,7 +927,7 @@
         "title": "Add GLB (assets/)",
         "kind": "AddGlb",
         "pos": [
-          280.0,
+          219.0,
           20.0
         ],
         "inputs": [
@@ -932,7 +959,7 @@
             "ty": "Vec3",
             "default_value": {
               "Vec3": [
-                3.2,
+                -8.5,
                 0.2,
                 0.0
               ]
@@ -983,8 +1010,8 @@
         "title": "Add Mesh / Asset",
         "kind": "AddMesh",
         "pos": [
-          672.0,
-          13.0
+          584.0,
+          14.0
         ],
         "inputs": [
           {
@@ -1015,7 +1042,7 @@
             "ty": "Vec3",
             "default_value": {
               "Vec3": [
-                -3.2,
+                6.9,
                 2.4,
                 0.0
               ]
@@ -1350,8 +1377,8 @@
         "title": "Set Scale",
         "kind": "SetScale",
         "pos": [
-          840.0,
-          270.0
+          932.0,
+          301.0
         ],
         "inputs": [
           {
@@ -1386,6 +1413,216 @@
             "name": "exec",
             "dir": "Output",
             "ty": "Exec",
+            "default_value": "None"
+          }
+        ]
+      },
+      {
+        "id": 13,
+        "title": "UI On Click (Element)",
+        "kind": "UiOnClickElement",
+        "pos": [
+          858.0,
+          -210.0
+        ],
+        "inputs": [
+          {
+            "name": "element_name",
+            "dir": "Input",
+            "ty": "String",
+            "default_value": {
+              "String": "ActionButton"
+            }
+          }
+        ],
+        "outputs": [
+          {
+            "name": "exec",
+            "dir": "Output",
+            "ty": "Exec",
+            "default_value": "None"
+          },
+          {
+            "name": "element_name",
+            "dir": "Output",
+            "ty": "String",
+            "default_value": "None"
+          },
+          {
+            "name": "is_checked",
+            "dir": "Output",
+            "ty": "Bool",
+            "default_value": "None"
+          }
+        ]
+      },
+      {
+        "id": 14,
+        "title": "UI Set Text",
+        "kind": "UiSetText",
+        "pos": [
+          1673.0,
+          -186.0
+        ],
+        "inputs": [
+          {
+            "name": "exec",
+            "dir": "Input",
+            "ty": "Exec",
+            "default_value": "None"
+          },
+          {
+            "name": "name",
+            "dir": "Input",
+            "ty": "String",
+            "default_value": {
+              "String": "SCORE"
+            }
+          },
+          {
+            "name": "text",
+            "dir": "Input",
+            "ty": "String",
+            "default_value": {
+              "String": "Click Me"
+            }
+          }
+        ],
+        "outputs": [
+          {
+            "name": "exec",
+            "dir": "Output",
+            "ty": "Exec",
+            "default_value": "None"
+          }
+        ]
+      },
+      {
+        "id": 15,
+        "title": "UI Get Text",
+        "kind": "UiGetText",
+        "pos": [
+          1098.0,
+          -77.0
+        ],
+        "inputs": [
+          {
+            "name": "name",
+            "dir": "Input",
+            "ty": "String",
+            "default_value": {
+              "String": "SCORE"
+            }
+          }
+        ],
+        "outputs": [
+          {
+            "name": "text",
+            "dir": "Output",
+            "ty": "String",
+            "default_value": "None"
+          }
+        ]
+      },
+      {
+        "id": 16,
+        "title": "String To Number",
+        "kind": "StringToNumber",
+        "pos": [
+          1124.0,
+          50.0
+        ],
+        "inputs": [
+          {
+            "name": "text",
+            "dir": "Input",
+            "ty": "String",
+            "default_value": {
+              "String": "12.5"
+            }
+          }
+        ],
+        "outputs": [
+          {
+            "name": "number",
+            "dir": "Output",
+            "ty": "Float",
+            "default_value": "None"
+          },
+          {
+            "name": "success",
+            "dir": "Output",
+            "ty": "Bool",
+            "default_value": "None"
+          }
+        ]
+      },
+      {
+        "id": 17,
+        "title": "Add",
+        "kind": "Add",
+        "pos": [
+          1390.0,
+          -99.0
+        ],
+        "inputs": [
+          {
+            "name": "a",
+            "dir": "Input",
+            "ty": "Float",
+            "default_value": {
+              "Float": 0.0
+            }
+          },
+          {
+            "name": "b",
+            "dir": "Input",
+            "ty": "Float",
+            "default_value": {
+              "Float": 1.0
+            }
+          }
+        ],
+        "outputs": [
+          {
+            "name": "out",
+            "dir": "Output",
+            "ty": "Float",
+            "default_value": "None"
+          }
+        ]
+      },
+      {
+        "id": 18,
+        "title": "Number To String",
+        "kind": "NumberToString",
+        "pos": [
+          1622.0,
+          47.0
+        ],
+        "inputs": [
+          {
+            "name": "number",
+            "dir": "Input",
+            "ty": "Float",
+            "default_value": {
+              "Float": 12.5
+            }
+          },
+          {
+            "name": "decimals",
+            "dir": "Input",
+            "ty": "Float",
+            "default_value": {
+              "Float": 3.0
+            }
+          }
+        ],
+        "outputs": [
+          {
+            "name": "text",
+            "dir": "Output",
+            "ty": "String",
             "default_value": "None"
           }
         ]
@@ -1469,12 +1706,42 @@
         "from_pin": 0,
         "to_node": 12,
         "to_pin": 2
+      },
+      {
+        "from_node": 15,
+        "from_pin": 0,
+        "to_node": 16,
+        "to_pin": 0
+      },
+      {
+        "from_node": 16,
+        "from_pin": 0,
+        "to_node": 17,
+        "to_pin": 0
+      },
+      {
+        "from_node": 17,
+        "from_pin": 0,
+        "to_node": 18,
+        "to_pin": 0
+      },
+      {
+        "from_node": 18,
+        "from_pin": 0,
+        "to_node": 14,
+        "to_pin": 2
+      },
+      {
+        "from_node": 13,
+        "from_pin": 0,
+        "to_node": 14,
+        "to_pin": 0
       }
     ]
   },
   "ui_canvas": {
     "enabled": true,
-    "next_id": 5,
+    "next_id": 6,
     "elements": [
       {
         "id": 1,
@@ -1524,7 +1791,7 @@
         "y": 40.0,
         "w": 200.0,
         "h": 26.0,
-        "text": "Score: 0000",
+        "text": "Score:",
         "font_size": 16.0,
         "text_color": [
           0.98,
@@ -1624,6 +1891,44 @@
         "border_width": 1.5,
         "corner_radius": 16.0,
         "is_on": false,
+        "value": 0.75,
+        "min_val": 0.0,
+        "max_val": 1.0
+      },
+      {
+        "id": 5,
+        "name": "SCORE",
+        "kind": "Label",
+        "parent_id": 1,
+        "visible": true,
+        "x": 70.0,
+        "y": 38.0,
+        "w": 160.0,
+        "h": 28.0,
+        "text": "24.000",
+        "font_size": 16.0,
+        "text_color": [
+          0.95,
+          0.97,
+          1.0,
+          1.0
+        ],
+        "align": "Left",
+        "bg_color": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "border_color": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "border_width": 0.0,
+        "corner_radius": 0.0,
+        "is_on": true,
         "value": 0.75,
         "min_val": 0.0,
         "max_val": 1.0

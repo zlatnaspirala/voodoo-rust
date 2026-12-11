@@ -3566,6 +3566,19 @@ impl VoodooEditorApp {
 
         app.hierarchy.selected_entity = Some(hero);
         app.undo_baseline = Some(app.capture_snapshot());
+
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let default_project = package_workspace_root()
+                .join("projects")
+                .join("voodoo_example_1.voodoo.json");
+            if default_project.is_file() {
+                if let Some(path) = default_project.to_str() {
+                    app.load_project_from_path(rhi, path);
+                }
+            }
+        }
+
         app
     }
 
