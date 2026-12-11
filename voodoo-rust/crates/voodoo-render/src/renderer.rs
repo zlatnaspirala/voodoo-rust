@@ -260,11 +260,13 @@ impl FrameTargets {
             return;
         }
 
+        let width = self.width;
+        let height = self.height;
         let create_hdr = |rhi: &mut dyn RhiDevice, label: &str| {
             let texture = rhi.create_texture(&TextureDescriptor {
                 label,
-                width: self.width,
-                height: self.height,
+                width,
+                height,
                 depth_or_layers: 1,
                 mip_levels: 1,
                 format: TextureFormat::Rgba16Float,
