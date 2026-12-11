@@ -10,7 +10,7 @@ voodoo-rhi = { path = "../voodoo-rhi" }
 voodoo-gltf = { path = "../voodoo-gltf" }
 voodoo-render = { path = "../voodoo-render" }
 voodoo-physics = { path = "../voodoo-physics" }
-voodoo-graph = { path = "../voodoo-graph" }
+voodoo-graph = { path = "../voodoo-graph", default-features = false }
 voodoo-net = { path = "../voodoo-net" }
 voodoo-ui = { path = "../voodoo-ui" }
 glam.workspace = true
