@@ -749,7 +749,7 @@ impl VoodooRenderer {
                 has_ao,
                 has_orm,
                 has_displacement,
-                u32::from(matches!(textures.normal_map_type, voodoo_gltf::NormalMapType::DirectX)),
+                if matches!(textures.normal_map_type, voodoo_gltf::NormalMapType::DirectX) { 1 } else { 0 },
             ];
         }
 
