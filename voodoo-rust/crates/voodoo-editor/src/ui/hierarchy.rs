@@ -239,8 +239,8 @@ impl HierarchyUiState {
         });
 
         ui.separator();
+        ui.collapsing("App & Game UI", |ui| {
         ui.horizontal(|ui| {
-            ui.heading("App & Game UI");
             ui.checkbox(&mut ui_canvas.enabled, "Active HUD");
         });
 
@@ -576,6 +576,7 @@ impl HierarchyUiState {
             self.selected_ui_element = None;
             self.scene_modified = true;
         }
+        });
 
         ui.separator();
         let mut delete_selected = false;

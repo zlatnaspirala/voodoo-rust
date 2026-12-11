@@ -2888,7 +2888,6 @@ pub struct VoodooEditorApp {
     pub keys: KeyboardState,
     pub controllers: ControllerRuntime,
     pub show_panels: bool,
-    pub show_app_game_ui: bool,
     pub show_hierarchy: bool,
     pub show_render_panel: bool,
     pub show_node_canvas: bool,
@@ -3373,7 +3372,6 @@ impl VoodooEditorApp {
             keys: KeyboardState::default(),
             controllers: ControllerRuntime::default(),
             show_panels: true,
-            show_app_game_ui: true,
             show_hierarchy: true,
             show_render_panel: true,
             show_node_canvas: true,
@@ -4525,7 +4523,6 @@ impl VoodooEditorApp {
 
                     ui.menu_button("View", |ui| {
                         ui.checkbox(&mut self.show_panels, "Master Editor Panels");
-                        ui.checkbox(&mut self.show_app_game_ui, "App & Game UI");
                         ui.separator();
                         ui.checkbox(
                             &mut self.subscript_window.is_open,
@@ -5259,7 +5256,7 @@ impl VoodooEditorApp {
                 self.has_uncommitted_edit = true;
             }
 
-            if self.show_app_game_ui && !self.subscript_window.is_open && self.ui_canvas.enabled && !self.ui_canvas.elements.is_empty() {
+            if !self.subscript_window.is_open && self.ui_canvas.enabled && !self.ui_canvas.elements.is_empty() {
                 egui::Area::new(egui::Id::new("game_ui_overlay_area"))
                     .order(egui::Order::Middle)
                     .fixed_pos(viewport_rect.min)
@@ -6362,7 +6359,7 @@ impl VoodooEditorApp {
                 self.mesh_hull_points
                     .insert(mesh, b.vertices.iter().map(|v| v.position).collect());
                 self.mesh_buckets.insert(mesh, b.clone());
-                let m = se.material.unwrap_or(SavedMaterial {
+                let m = se.material.clone().unwrap_or(SavedMaterial {
                     textures: Default::default(),
                     base_color: [0.8, 0.84, 0.9, 1.0],
                     metallic: 0.3,

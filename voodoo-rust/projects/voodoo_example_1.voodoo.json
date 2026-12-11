@@ -8,8 +8,8 @@
     "interpolation": "CatmullRom",
     "loop_mode": "Once"
   },
-  "camera_yaw": 1.0349997,
-  "camera_pitch": -0.57500005,
+  "camera_yaw": 3.3449996,
+  "camera_pitch": -0.38500002,
   "camera_dist": 29.99998,
   "camera_target": [
     0.0,
@@ -58,6 +58,24 @@
       "water": null,
       "light": null,
       "material": {
+        "textures": {
+          "base_color": null,
+          "normal": null,
+          "roughness": null,
+          "metallic": null,
+          "ao": null,
+          "orm": null,
+          "displacement": null,
+          "normal_map_type": "OpenGL",
+          "uv_scale": [
+            0.0,
+            0.0
+          ],
+          "uv_offset": [
+            0.0,
+            0.0
+          ]
+        },
         "base_color": [
           0.88,
           0.92,
@@ -130,6 +148,24 @@
       "water": null,
       "light": null,
       "material": {
+        "textures": {
+          "base_color": null,
+          "normal": null,
+          "roughness": null,
+          "metallic": null,
+          "ao": null,
+          "orm": null,
+          "displacement": null,
+          "normal_map_type": "OpenGL",
+          "uv_scale": [
+            0.0,
+            0.0
+          ],
+          "uv_offset": [
+            0.0,
+            0.0
+          ]
+        },
         "base_color": [
           0.96,
           0.76,
@@ -202,6 +238,24 @@
       "water": null,
       "light": null,
       "material": {
+        "textures": {
+          "base_color": null,
+          "normal": null,
+          "roughness": null,
+          "metallic": null,
+          "ao": null,
+          "orm": null,
+          "displacement": null,
+          "normal_map_type": "OpenGL",
+          "uv_scale": [
+            0.0,
+            0.0
+          ],
+          "uv_offset": [
+            0.0,
+            0.0
+          ]
+        },
         "base_color": [
           0.96,
           0.76,
@@ -274,6 +328,24 @@
       "water": null,
       "light": null,
       "material": {
+        "textures": {
+          "base_color": null,
+          "normal": null,
+          "roughness": null,
+          "metallic": null,
+          "ao": null,
+          "orm": null,
+          "displacement": null,
+          "normal_map_type": "OpenGL",
+          "uv_scale": [
+            0.0,
+            0.0
+          ],
+          "uv_offset": [
+            0.0,
+            0.0
+          ]
+        },
         "base_color": [
           0.96,
           0.76,
@@ -346,6 +418,24 @@
       "water": null,
       "light": null,
       "material": {
+        "textures": {
+          "base_color": null,
+          "normal": null,
+          "roughness": null,
+          "metallic": null,
+          "ao": null,
+          "orm": null,
+          "displacement": null,
+          "normal_map_type": "OpenGL",
+          "uv_scale": [
+            0.0,
+            0.0
+          ],
+          "uv_offset": [
+            0.0,
+            0.0
+          ]
+        },
         "base_color": [
           0.96,
           0.76,
@@ -418,6 +508,24 @@
       "water": null,
       "light": null,
       "material": {
+        "textures": {
+          "base_color": null,
+          "normal": null,
+          "roughness": null,
+          "metallic": null,
+          "ao": null,
+          "orm": null,
+          "displacement": null,
+          "normal_map_type": "OpenGL",
+          "uv_scale": [
+            0.0,
+            0.0
+          ],
+          "uv_offset": [
+            0.0,
+            0.0
+          ]
+        },
         "base_color": [
           0.16,
           0.18,
@@ -451,54 +559,6 @@
         "flip_x": false,
         "billboard_y": false
       },
-      "parent_name": null,
-      "sub_script": null
-    },
-    {
-      "name": "PlanarWater",
-      "active": true,
-      "transform": {
-        "translation": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "rotation": [
-          0.0,
-          0.0,
-          0.0,
-          1.0
-        ],
-        "scale": [
-          1.0,
-          1.0,
-          1.0
-        ]
-      },
-      "primitive": "PlanarWater",
-      "water": {
-        "height": 0.0,
-        "size": 120.0,
-        "wave_scale": 0.28,
-        "wave_speed": 1.25,
-        "distortion": 0.045,
-        "shallow_color": [
-          0.07,
-          0.34,
-          0.38
-        ],
-        "deep_color": [
-          0.01,
-          0.08,
-          0.14
-        ],
-        "enabled": true
-      },
-      "light": null,
-      "material": null,
-      "physics": null,
-      "vertex_anim": null,
-      "sprite": null,
       "parent_name": null,
       "sub_script": null
     },
