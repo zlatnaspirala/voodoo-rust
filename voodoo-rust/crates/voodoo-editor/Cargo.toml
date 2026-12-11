@@ -58,8 +58,8 @@ voodoo-runtime = { path = "../voodoo-runtime" }
 voodoo-ui = { path = "../voodoo-ui" }
 voodoo-core = { path = "../voodoo-core" }
 voodoo-rhi = { path = "../voodoo-rhi" }
-voodoo-gltf = { path = "../voodoo-gltf" }
-voodoo-render = { path = "../voodoo-render" }
+voodoo-gltf = { path = "../voodoo-gltf", features = ["editor-inspection"] }
+voodoo-render = { path = "../voodoo-render", features = ["debug-stats"] }
 voodoo-physics = { path = "../voodoo-physics" }
 voodoo-graph = { path = "../voodoo-graph" }
 voodoo-net = { path = "../voodoo-net" }
