@@ -92,8 +92,8 @@ impl HiZPass {
         if hiz_mips.is_empty() {
             return;
         }
-        let mut w = (width / 2).max(1);
-        let mut h = (height / 2).max(1);
+        let mut w = width.div_ceil(2).max(1);
+        let mut h = height.div_ceil(2).max(1);
 
         let bg0 = rhi.create_bind_group(
             "HiZMip0BG",
