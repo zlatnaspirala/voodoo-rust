@@ -58,6 +58,7 @@ pub struct CompatForwardPass {
     frame_buf: BufferHandle,
     draws_buf: BufferHandle,
     sampler: SamplerHandle,
+    material_sampler: SamplerHandle,
     bound_atlas: Option<TextureViewHandle>,
     bound_material_atlas: Option<TextureViewHandle>,
     slot_bgs: Vec<BindGroupHandle>,
@@ -189,6 +190,14 @@ impl CompatForwardPass {
             address_mode: AddressMode::ClampToEdge,
             compare: None,
         });
+        let material_sampler = rhi.create_sampler(&SamplerDescriptor {
+            label: "CompatMaterialSampler",
+            mag_filter: FilterMode::Linear,
+            min_filter: FilterMode::Linear,
+            mipmap_filter: FilterMode::Nearest,
+            address_mode: AddressMode::ClampToEdge,
+            compare: None,
+        });
 
         Self {
             bgl,
@@ -196,6 +205,7 @@ impl CompatForwardPass {
             frame_buf,
             draws_buf,
             sampler,
+            material_sampler,
             bound_atlas: None,
             bound_material_atlas: None,
             slot_bgs: Vec::new(),
@@ -257,7 +267,7 @@ impl CompatForwardPass {
                     },
                     BindGroupEntry {
                         binding: 5,
-                        resource: BindingResource::Sampler(self.sampler),
+                        resource: BindingResource::Sampler(self.material_sampler),
                     },
                 ],
             );
