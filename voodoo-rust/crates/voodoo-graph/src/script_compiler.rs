@@ -109,6 +109,9 @@ pub enum ScriptNodeKind {
 
     // Type Conversions & Parsing
     StringToNumber,
+    StringEqual,
+    StringStartsWith,
+    StringReplace,
     NumberToString,
     StringToBool,
     BoolToString,
@@ -304,6 +307,9 @@ pub fn script_node_category(kind: ScriptNodeKind) -> ScriptNodeCategory {
         | ScriptNodeKind::Distance => ScriptNodeCategory::MathAndVector,
 
         ScriptNodeKind::StringToNumber
+        | ScriptNodeKind::StringEqual
+        | ScriptNodeKind::StringStartsWith
+        | ScriptNodeKind::StringReplace
         | ScriptNodeKind::NumberToString
         | ScriptNodeKind::StringToBool
         | ScriptNodeKind::BoolToString
@@ -470,6 +476,9 @@ pub fn script_node_catalog() -> &'static [ScriptNodeKind] {
         ScriptNodeKind::Distance,
         // Conversions & Parsing
         ScriptNodeKind::StringToNumber,
+        ScriptNodeKind::StringEqual,
+        ScriptNodeKind::StringStartsWith,
+        ScriptNodeKind::StringReplace,
         ScriptNodeKind::NumberToString,
         ScriptNodeKind::StringToBool,
         ScriptNodeKind::BoolToString,
@@ -934,6 +943,21 @@ pub fn script_node_spec(kind: ScriptNodeKind) -> (&'static str, Vec<PinDef>, Vec
             "String To Number",
             vec![PinDef::input("text", PinType::String, PinDefault::String("12.5".into()))],
             vec![PinDef::output("number", PinType::Float), PinDef::output("success", PinType::Bool)],
+        ),
+        ScriptNodeKind::StringEqual => (
+            "String Is Equal",
+            vec![PinDef::input("a", PinType::String, PinDefault::String("hello".into())), PinDef::input("b", PinType::String, PinDefault::String("hello".into()))],
+            vec![PinDef::output("equal", PinType::Bool)],
+        ),
+        ScriptNodeKind::StringStartsWith => (
+            "String Starts With",
+            vec![PinDef::input("text", PinType::String, PinDefault::String("hello world".into())), PinDef::input("prefix", PinType::String, PinDefault::String("hello".into()))],
+            vec![PinDef::output("starts_with", PinType::Bool)],
+        ),
+        ScriptNodeKind::StringReplace => (
+            "String Replace",
+            vec![PinDef::input("text", PinType::String, PinDefault::String("hello world".into())), PinDef::input("find", PinType::String, PinDefault::String("world".into())), PinDef::input("replace_with", PinType::String, PinDefault::String("there".into()))],
+            vec![PinDef::output("result", PinType::String)],
         ),
         ScriptNodeKind::NumberToString => (
             "Number To String",
@@ -2419,6 +2443,21 @@ pub fn compile_visual_script(
                 data_ops.push(OpCode::StringToNumber { dst, success, src });
                 reg_map.insert((*id, 0), dst);
                 reg_map.insert((*id, 1), success);
+            }
+            ScriptNodeKind::StringEqual | ScriptNodeKind::StringStartsWith | ScriptNodeKind::StringReplace => {
+                let a = resolve(0, &reg_map, &mut next_reg, &mut data_ops);
+                let b = resolve(1, &reg_map, &mut next_reg, &mut data_ops);
+                let dst = alloc_reg(&mut next_reg);
+                match node.kind {
+                    ScriptNodeKind::StringEqual => data_ops.push(OpCode::StringEqual { dst, a, b }),
+                    ScriptNodeKind::StringStartsWith => data_ops.push(OpCode::StringStartsWith { dst, text: a, prefix: b }),
+                    ScriptNodeKind::StringReplace => {
+                        let replacement = resolve(2, &reg_map, &mut next_reg, &mut data_ops);
+                        data_ops.push(OpCode::StringReplace { dst, text: a, find: b, replacement });
+                    }
+                    _ => unreachable!(),
+                }
+                reg_map.insert((*id, 0), dst);
             }
             ScriptNodeKind::NumberToString => {
                 let src = resolve(0, &reg_map, &mut next_reg, &mut data_ops);

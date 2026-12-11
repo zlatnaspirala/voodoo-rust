@@ -437,6 +437,9 @@ pub enum OpCode {
     PrintLog { msg_reg: u16, val_reg: u16 },
 
     // String, scalar, boolean and vector conversions
+    StringEqual { dst: u16, a: u16, b: u16 },
+    StringStartsWith { dst: u16, text: u16, prefix: u16 },
+    StringReplace { dst: u16, text: u16, find: u16, replacement: u16 },
     StringToNumber { dst: u16, success: u16, src: u16 },
     NumberToString { dst: u16, src: u16, decimals: u16 },
     StringToBool { dst: u16, success: u16, src: u16 },

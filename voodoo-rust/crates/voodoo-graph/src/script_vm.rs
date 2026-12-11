@@ -1223,6 +1223,18 @@ impl ScriptVm {
                     let emissive = self.registers[*emissive_reg as usize].as_vec3();
                     host.net_emit_material(slot, color, alpha, metallic, roughness, emissive);
                 }
+                OpCode::StringEqual { dst, a, b } => {
+                    self.registers[*dst as usize] = Value::Bool(self.registers[*a as usize].as_str() == self.registers[*b as usize].as_str());
+                }
+                OpCode::StringStartsWith { dst, text, prefix } => {
+                    self.registers[*dst as usize] = Value::Bool(self.registers[*text as usize].as_str().starts_with(&self.registers[*prefix as usize].as_str()));
+                }
+                OpCode::StringReplace { dst, text, find, replacement } => {
+                    let source = self.registers[*text as usize].as_str();
+                    let needle = self.registers[*find as usize].as_str();
+                    let replacement = self.registers[*replacement as usize].as_str();
+                    self.registers[*dst as usize] = Value::Str(if needle.is_empty() { source } else { source.replace(&needle, &replacement) });
+                }
                 OpCode::StringToNumber { dst, success, src } => {
                     let text = self.registers[*src as usize].as_str();
                     match text.trim().parse::<f32>().ok().filter(|v| v.is_finite()) {
