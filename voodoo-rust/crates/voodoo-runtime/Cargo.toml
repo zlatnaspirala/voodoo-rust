@@ -7,8 +7,8 @@ license.workspace = true
 [dependencies]
 voodoo-core = { path = "../voodoo-core" }
 voodoo-rhi = { path = "../voodoo-rhi" }
-voodoo-gltf = { path = "../voodoo-gltf" }
-voodoo-render = { path = "../voodoo-render" }
+voodoo-gltf = { path = "../voodoo-gltf", default-features = false }
+voodoo-render = { path = "../voodoo-render", default-features = false }
 voodoo-physics = { path = "../voodoo-physics" }
 voodoo-graph = { path = "../voodoo-graph", default-features = false }
 voodoo-net = { path = "../voodoo-net" }
