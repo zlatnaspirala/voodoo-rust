@@ -91,22 +91,62 @@ fn cs_ssr_hiz(@builtin(global_invocation_id) gid: vec3<u32>) {
 
     if (roughness < 0.65) {
         var ray_pos = world_pos + n * 0.04;
-        for (var i = 0; i < 24; i = i + 1) {
-            ray_pos += refl * (0.18 + f32(i) * 0.08);
+        var previous_uv = uv;
+        var ray_step = 0.18;
+        let max_hiz_mip = textureNumLevels(hiz_tex) - 1u;
+
+        // Hierarchical screen-space ray march. The existing min/max Hi-Z pyramid
+        // represents 2x2 full-resolution pixels at mip 0, so mip coordinates
+        // are shifted by mip + 1 relative to the full-resolution depth buffer.
+        for (var i = 0; i < 48; i = i + 1) {
+            ray_pos += refl * ray_step;
             let clip = cam.view_proj * vec4<f32>(ray_pos, 1.0);
             if (clip.w <= 0.001) { break; }
             let ndc = clip.xyz / clip.w;
             let r_uv = ndc.xy * vec2<f32>(0.5, -0.5) + 0.5;
             if (r_uv.x < 0.0 || r_uv.x > 1.0 || r_uv.y < 0.0 || r_uv.y > 1.0) { break; }
-            let sc = clamp(vec2<i32>(r_uv * vec2<f32>(dims)), vec2<i32>(0), vec2<i32>(dims) - 1);
-            let scene_d = textureLoad(depth_tex, sc, 0);
-            let diff = ndc.z - scene_d;
-            if (diff > 0.0 && diff < 0.012) {
-                ssr_col = textureLoad(scene_hdr, sc, 0).rgb;
-                let edge_fade = min(min(r_uv.x, 1.0 - r_uv.x), min(r_uv.y, 1.0 - r_uv.y)) * 8.0;
-                hit_conf = clamp(edge_fade, 0.0, 1.0) * (1.0 - roughness / 0.65);
-                break;
+
+            let sc = clamp(
+                vec2<u32>(r_uv * vec2<f32>(dims)),
+                vec2<u32>(0u),
+                dims - vec2<u32>(1u)
+            );
+            let pixel_step = length((r_uv - previous_uv) * vec2<f32>(dims));
+            let mip_from_footprint = floor(log2(max(pixel_step, 2.0))) - 1.0;
+            var mip = u32(clamp(mip_from_footprint, 0.0, f32(max_hiz_mip)));
+            var possible_hit = true;
+
+            // Reject a ray sample while it is in front of every depth represented
+            // by this cell. If it overlaps or has passed the cell's depth interval,
+            // descend toward mip 0 for a full-resolution depth confirmation.
+            loop {
+                let mip_dims = textureDimensions(hiz_tex, i32(mip));
+                let mip_coord = min(sc >> (mip + 1u), mip_dims - vec2<u32>(1u));
+                let depth_range = textureLoad(hiz_tex, vec2<i32>(mip_coord), i32(mip)).xy;
+
+                if (ndc.z < depth_range.x - 0.012) {
+                    possible_hit = false;
+                    break;
+                }
+                if (ndc.z > depth_range.y + 0.012 || mip == 0u) {
+                    break;
+                }
+                mip -= 1u;
             }
+
+            if (possible_hit) {
+                let scene_d = textureLoad(depth_tex, vec2<i32>(sc), 0);
+                let diff = ndc.z - scene_d;
+                if (diff > 0.0 && diff < 0.012) {
+                    ssr_col = textureLoad(scene_hdr, vec2<i32>(sc), 0).rgb;
+                    let edge_fade = min(min(r_uv.x, 1.0 - r_uv.x), min(r_uv.y, 1.0 - r_uv.y)) * 8.0;
+                    hit_conf = clamp(edge_fade, 0.0, 1.0) * (1.0 - roughness / 0.65);
+                    break;
+                }
+            }
+
+            previous_uv = r_uv;
+            ray_step = min(ray_step * select(1.25, 1.05, possible_hit), 0.9);
         }
     }
 
