@@ -83,7 +83,7 @@ pub(crate) fn sync_material_texture_atlas(
         }
     }
     let atlas_images: Vec<AtlasImage> = images.into_values().collect();
-    if let Ok(atlas) = build_texture_atlas(&atlas_images, 8192) {
+    if let Ok(atlas) = build_texture_atlas(&atlas_images, 4096) {
         renderer.upload_material_texture_atlas(rhi, &atlas, material_sets);
     }
 }
