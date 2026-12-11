@@ -6,7 +6,8 @@ use crate::splat_pool::SplatPool;
 use bytemuck::{bytes_of, cast_slice};
 use glam::Mat4;
 use voodoo_core::{Frustum, LightKind, Scene};
-use voodoo_gltf::PbrMaterialAsset;
+use voodoo_gltf::{PbrMaterialAsset, PbrMaterialTextureSet};
+use std::collections::HashMap;
 use voodoo_rhi::*;
 
 #[derive(Debug, Clone)]
@@ -404,6 +405,9 @@ pub struct VoodooRenderer {
     materials: Vec<GpuMaterial>,
     sprite_atlas_tex: TextureHandle,
     sprite_atlas_view: TextureViewHandle,
+    material_atlas_tex: TextureHandle,
+    material_atlas_view: TextureViewHandle,
+    material_atlas_sampler: SamplerHandle,
     prev_view_proj: Mat4,
     backend_path: ActiveBackendPath,
     graph: RenderGraph,
@@ -420,6 +424,16 @@ impl VoodooRenderer {
             base_color: [0.8, 0.82, 0.88, 1.0],
             emissive_ior: [0.0, 0.0, 0.0, 1.5],
             metallic_roughness_trans_pad: [0.15, 0.35, 0.0, 0.0],
+            base_color_uv: [0.0; 4],
+            normal_uv: [0.0; 4],
+            roughness_uv: [0.0; 4],
+            metallic_uv: [0.0; 4],
+            ao_uv: [0.0; 4],
+            orm_uv: [0.0; 4],
+            displacement_uv: [0.0; 4],
+            uv_scale_offset: [1.0, 1.0, 0.0, 0.0],
+            texture_flags: [0; 4],
+            extra_texture_flags: [0; 4],
         };
 
         let (atlas_w, atlas_h, atlas_rgba) = crate::sprite_atlas::generate_default_sprite_atlas();
@@ -450,6 +464,36 @@ impl VoodooRenderer {
             base_array_layer: 0,
             array_layer_count: 1,
             dimension: TextureDimension::D2,
+        });
+
+        // White fallback atlas keeps all material texture bindings valid before maps are assigned.
+        let material_atlas_tex = rhi.create_texture(&TextureDescriptor {
+            label: "MaterialTextureAtlas",
+            width: 1,
+            height: 1,
+            depth_or_layers: 1,
+            mip_levels: 1,
+            format: TextureFormat::Rgba8Unorm,
+            usage: TextureUsage::SAMPLED | TextureUsage::COPY_DST,
+            dimension: TextureDimension::D2,
+        });
+        rhi.write_texture_2d(material_atlas_tex, 0, 0, 1, 1, 4, &[255, 255, 255, 255]);
+        let material_atlas_view = rhi.create_texture_view(&TextureViewDescriptor {
+            label: "MaterialTextureAtlasView",
+            texture: material_atlas_tex,
+            base_mip_level: 0,
+            mip_level_count: 1,
+            base_array_layer: 0,
+            array_layer_count: 1,
+            dimension: TextureDimension::D2,
+        });
+        let material_atlas_sampler = rhi.create_sampler(&SamplerDescriptor {
+            label: "MaterialTextureAtlasSampler",
+            mag_filter: FilterMode::Linear,
+            min_filter: FilterMode::Linear,
+            mipmap_filter: FilterMode::Nearest,
+            address_mode: AddressMode::ClampToEdge,
+            compare: None,
         });
 
         let backend_path = if caps.tier() == RenderTier::Tier3DirectCompat {
@@ -550,6 +594,9 @@ impl VoodooRenderer {
             materials: vec![default_mat],
             sprite_atlas_tex,
             sprite_atlas_view,
+            material_atlas_tex,
+            material_atlas_view,
+            material_atlas_sampler,
             prev_view_proj: Mat4::IDENTITY,
             backend_path,
             graph: RenderGraph::new(),
@@ -600,6 +647,16 @@ impl VoodooRenderer {
             base_color: mat.base_color,
             emissive_ior: [mat.emissive[0], mat.emissive[1], mat.emissive[2], mat.ior],
             metallic_roughness_trans_pad: [mat.metallic, mat.roughness, mat.transmission, 0.0],
+            base_color_uv: [0.0; 4],
+            normal_uv: [0.0; 4],
+            roughness_uv: [0.0; 4],
+            metallic_uv: [0.0; 4],
+            ao_uv: [0.0; 4],
+            orm_uv: [0.0; 4],
+            displacement_uv: [0.0; 4],
+            uv_scale_offset: [1.0, 1.0, 0.0, 0.0],
+            texture_flags: [0; 4],
+            extra_texture_flags: [0; 4],
         });
         if let ActiveBackendPath::GpuDriven(gpu) = &self.backend_path {
             rhi.write_buffer(gpu.materials_buf, 0, cast_slice(&self.materials));
