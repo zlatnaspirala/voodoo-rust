@@ -962,7 +962,7 @@ impl VoodooRenderer {
                     );
                 });
 
-                if self.settings.enable_hiz_occlusion {
+                if self.settings.enable_hiz_occlusion || self.settings.enable_ssr {
                     self.graph.record("HiZBuild", encoder, |enc| {
                         gpu.hiz_pass.execute(
                             rhi,
@@ -973,7 +973,8 @@ impl VoodooRenderer {
                             targets.height,
                         );
                     });
-                    gpu.hiz_valid = true;
+                    // SSR consumes the pyramid independently of occlusion culling.
+                    gpu.hiz_valid = self.settings.enable_hiz_occlusion;
                 } else {
                     gpu.hiz_valid = false;
                 }
