@@ -8,6 +8,9 @@ use voodoo_gltf::{
 use voodoo_net::{NetEmitMask, NetTransport, NetworkSession, ReplicationPacket};
 use voodoo_physics::{MotionType, PhysicsWorld};
 use crate::ui::game_ui::{UiCanvas, UiElementKind, UiTextAlign};
+use crate::assets::{AssetKind, AssetRegistry};
+use voodoo_gltf::{NormalMapType, PbrMaterialTextureSet};
+use std::collections::HashMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PendingSpawnKind {
@@ -16,11 +19,43 @@ pub enum PendingSpawnKind {
     PlanarWater,
 }
 
+fn draw_texture_slot(
+    ui: &mut egui::Ui,
+    label: &str,
+    tooltip: &str,
+    material_id: MaterialId,
+    selected: &mut Option<String>,
+    paths: &[String],
+) -> bool {
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        ui.label(label).on_hover_text(tooltip);
+        egui::ComboBox::from_id_salt((label, material_id))
+            .width(155.0)
+            .selected_text(selected.as_deref().unwrap_or("None"))
+            .show_ui(ui, |ui| {
+                if ui.selectable_label(selected.is_none(), "None").clicked() {
+                    *selected = None;
+                    changed = true;
+                }
+                for path in paths {
+                    if ui.selectable_label(selected.as_deref() == Some(path.as_str()), path).clicked() {
+                        *selected = Some(path.clone());
+                        changed = true;
+                    }
+                }
+            });
+    });
+    changed
+}
+
 fn draw_material_controls(
     ui: &mut egui::Ui,
     renderer: &mut VoodooRenderer,
     rhi: &mut dyn RhiDevice,
     material_id: MaterialId,
+    textures: &mut PbrMaterialTextureSet,
+    assets: &AssetRegistry,
 ) -> bool {
     let Some((mut base_color, mut metallic, mut roughness, mut emissive)) =
         renderer.material_snapshot(material_id)
@@ -30,6 +65,28 @@ fn draw_material_controls(
     };
 
     let mut changed = false;
+    let texture_paths: Vec<String> = assets.entries.iter()
+        .filter(|entry| entry.kind == AssetKind::Texture)
+        .map(|entry| entry.rel_path.clone())
+        .collect();
+    ui.separator();
+    ui.label("PBR Texture Maps");
+    changed |= draw_texture_slot(ui, "Diffuse / Base Color", "Albedo texture. Surface color without baked lighting.", material_id, &mut textures.base_color, &texture_paths);
+    changed |= draw_texture_slot(ui, "AO", "Grayscale ambient occlusion: creases, corners and cavities.", material_id, &mut textures.ao, &texture_paths);
+    changed |= draw_texture_slot(ui, "AO / Rough / Metal (ORM)", "Packed channels: R = AO, G = Roughness, B = Metallic.", material_id, &mut textures.orm, &texture_paths);
+    changed |= draw_texture_slot(ui, "Rough", "Black = smooth reflections; white = rough, blurry reflections.", material_id, &mut textures.roughness, &texture_paths);
+    changed |= draw_texture_slot(ui, "Displacement", "Height map for geometry displacement or parallax mapping.", material_id, &mut textures.displacement, &texture_paths);
+    changed |= draw_texture_slot(ui, "Normal", "Tangent-space normal map used for lighting.", material_id, &mut textures.normal, &texture_paths);
+    ui.horizontal(|ui| {
+        ui.label("Normal convention");
+        egui::ComboBox::from_id_salt(("normal_map_type", material_id))
+            .selected_text(match textures.normal_map_type { NormalMapType::DirectX => "DirectX (Y−)", NormalMapType::OpenGL => "OpenGL (Y+)" })
+            .show_ui(ui, |ui| {
+                changed |= ui.selectable_value(&mut textures.normal_map_type, NormalMapType::DirectX, "DirectX (Y−)").changed();
+                changed |= ui.selectable_value(&mut textures.normal_map_type, NormalMapType::OpenGL, "OpenGL (Y+)").changed();
+            });
+    });
+    ui.separator();
     ui.horizontal(|ui| {
         ui.label("Base Color");
         let mut rgb = [base_color[0], base_color[1], base_color[2]];
@@ -78,6 +135,7 @@ pub struct HierarchyUiState {
     pub pending_open_subscript: Option<EntityId>,
     pub pending_delete_entity: Option<EntityId>,
     pub scene_modified: bool,
+    pub material_textures: HashMap<MaterialId, PbrMaterialTextureSet>,
 }
 
 impl Default for HierarchyUiState {
@@ -103,6 +161,7 @@ impl Default for HierarchyUiState {
             pending_open_subscript: None,
             pending_delete_entity: None,
             scene_modified: false,
+            material_textures: HashMap::new(),
         }
     }
 }
@@ -115,6 +174,7 @@ impl HierarchyUiState {
         physics: &mut PhysicsWorld,
         net: &mut NetworkSession,
         renderer: &mut VoodooRenderer,
+        assets: &AssetRegistry,
         rhi: &mut dyn RhiDevice,
         ui_canvas: &mut UiCanvas,
         sub_scripts: &std::collections::HashMap<EntityId, crate::project::SubScriptData>,
@@ -653,7 +713,11 @@ impl HierarchyUiState {
                                     ui.label(format!("Mesh {} Material", index + 1));
                                 }
                                 material_changed |=
-                                    draw_material_controls(ui, renderer, rhi, material_id);
+                                    draw_material_controls(
+                                        ui, renderer, rhi, material_id,
+                                        self.material_textures.entry(material_id).or_default(),
+                                        assets,
+                                    );
                                 if material_ids.len() > 1 && index + 1 < material_ids.len() {
                                     ui.separator();
                                 }

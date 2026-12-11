@@ -16,8 +16,10 @@ pub enum SavedPrimitiveKind {
     Light,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SavedMaterial {
+    #[serde(default)]
+    pub textures: voodoo_gltf::PbrMaterialTextureSet,
     pub base_color: [f32; 4],
     pub metallic: f32,
     pub roughness: f32,

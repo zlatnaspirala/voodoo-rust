@@ -4668,6 +4668,7 @@ impl VoodooEditorApp {
                                         &mut self.physics,
                                         &mut self.net,
                                         &mut self.renderer,
+                                        &self.assets,
                                         rhi,
                                         &mut self.ui_canvas,
                                         &self.entity_sub_scripts,
@@ -5465,7 +5466,7 @@ impl VoodooEditorApp {
                         self.mesh_hull_points
                             .insert(mesh, b.vertices.iter().map(|v| v.position).collect());
                         self.mesh_buckets.insert(mesh, b.clone());
-                        let mat = self.renderer.push_material(
+                let mat = self.renderer.push_material(
                             rhi,
                             &PbrMaterialAsset {
                                 name: format!("{name}_Mat"),
@@ -6138,6 +6139,7 @@ impl VoodooEditorApp {
             let material = inst_opt
                 .and_then(|i| self.renderer.material_snapshot(i.material))
                 .map(|(base_color, metallic, roughness, emissive)| SavedMaterial {
+                    textures: inst_opt.and_then(|i| self.hierarchy.material_textures.get(&i.material)).cloned().unwrap_or_default(),
                     base_color,
                     metallic,
                     roughness,
@@ -6361,11 +6363,13 @@ impl VoodooEditorApp {
                     .insert(mesh, b.vertices.iter().map(|v| v.position).collect());
                 self.mesh_buckets.insert(mesh, b.clone());
                 let m = se.material.unwrap_or(SavedMaterial {
+                    textures: Default::default(),
                     base_color: [0.8, 0.84, 0.9, 1.0],
                     metallic: 0.3,
                     roughness: 0.35,
                     emissive: [0.0; 3],
                 });
+                let material_textures = m.textures.clone();
                 let mat = self.renderer.push_material(
                     rhi,
                     &PbrMaterialAsset {
@@ -6379,6 +6383,7 @@ impl VoodooEditorApp {
                     },
                 );
                 self.scene.attach_mesh(eid, mesh, mat, b.bounds);
+                self.hierarchy.material_textures.insert(mat, material_textures);
                 if let Some(inst) = self.scene.instances.iter_mut().find(|i| i.entity == eid) {
                     if let Some(va) = se.vertex_anim {
                         inst.vertex_anim = va;
