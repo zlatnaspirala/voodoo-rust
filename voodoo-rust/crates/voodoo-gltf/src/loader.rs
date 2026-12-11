@@ -96,16 +96,17 @@ pub fn load_glb_bytes(bytes: &[u8]) -> Result<SceneImport, GltfError> {
                 .read_normals()
                 .map(|it| it.collect())
                 .unwrap_or_else(|| vec![[0.0, 1.0, 0.0]; positions.len()]);
-            let tangents: Vec<[f32; 4]> = reader
-                .read_tangents()
-                .map(|it| it.collect())
+            let imported_tangents: Option<Vec<[f32; 4]>> =
+                reader.read_tangents().map(|it| it.collect());
+            let has_imported_tangents = imported_tangents.is_some();
+            let tangents = imported_tangents
                 .unwrap_or_else(|| vec![[1.0, 0.0, 0.0, 1.0]; positions.len()]);
             let uvs: Vec<[f32; 2]> = reader
                 .read_tex_coords(0)
                 .map(|tc| tc.into_f32().collect())
                 .unwrap_or_else(|| vec![[0.0, 0.0]; positions.len()]);
 
-            let vertices: Vec<PackedVertex> = (0..positions.len())
+            let mut vertices: Vec<PackedVertex> = (0..positions.len())
                 .map(|i| PackedVertex {
                     position: positions[i],
                     normal: normals[i],
@@ -118,6 +119,9 @@ pub fn load_glb_bytes(bytes: &[u8]) -> Result<SceneImport, GltfError> {
                 .read_indices()
                 .map(|ind| ind.into_u32().collect())
                 .unwrap_or_else(|| (0..vertices.len() as u32).collect());
+            if !has_imported_tangents {
+                generate_tangents(&mut vertices, &indices);
+            }
 
             let optimize_geometry = prim.material().alpha_mode() == gltf::material::AlphaMode::Opaque;
             let (mut lod_indices, lod_thresholds) =
@@ -317,7 +321,7 @@ pub async fn load_obj_async<R: AsyncRead + Unpin>(mut reader: R) -> Result<Scene
     load_obj_bytes(&bytes)
 }
 
-fn generate_obj_tangents(vertices: &mut [PackedVertex], indices: &[u32]) {
+fn generate_tangents(vertices: &mut [PackedVertex], indices: &[u32]) {
     let mut tangent_sum = vec![Vec3::ZERO; vertices.len()];
     let mut bitangent_sum = vec![Vec3::ZERO; vertices.len()];
 
