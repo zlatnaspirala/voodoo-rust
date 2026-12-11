@@ -36,6 +36,10 @@ jobs:
         working-directory: voodoo-rust
         run: cargo build -p voodoo-editor --release
 
+      - name: Validate renderer shaders and texture atlas
+        working-directory: voodoo-rust
+        run: cargo test -p voodoo-render
+
       - name: Build Signaling
         working-directory: voodoo-rust
         run: cargo build -p voodoo-signaling --release
