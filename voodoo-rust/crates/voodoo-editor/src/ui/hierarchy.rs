@@ -114,6 +114,7 @@ fn draw_material_controls(
     changed |= draw_texture_slot(ui, "AO", "Grayscale ambient occlusion: creases, corners and cavities.", material_id, &mut textures.ao, &texture_paths);
     changed |= draw_texture_slot(ui, "AO / Rough / Metal (ORM)", "Packed channels: R = AO, G = Roughness, B = Metallic.", material_id, &mut textures.orm, &texture_paths);
     changed |= draw_texture_slot(ui, "Rough", "Black = smooth reflections; white = rough, blurry reflections.", material_id, &mut textures.roughness, &texture_paths);
+    changed |= draw_texture_slot(ui, "Metallic", "Grayscale metalness: black = dielectric, white = metal.", material_id, &mut textures.metallic, &texture_paths);
     changed |= draw_texture_slot(ui, "Displacement", "Height map for geometry displacement or parallax mapping.", material_id, &mut textures.displacement, &texture_paths);
     changed |= draw_texture_slot(ui, "Normal", "Tangent-space normal map used for lighting.", material_id, &mut textures.normal, &texture_paths);
     ui.horizontal(|ui| {
