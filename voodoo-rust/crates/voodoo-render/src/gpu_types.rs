@@ -63,6 +63,7 @@ pub struct GpuMaterial {
     pub uv_scale_offset: [f32; 4],
     /// x/y/z/w indicate base-color/normal/roughness/metallic maps; a/o indicate AO/ORM/displacement/DirectX normal.
     pub texture_flags: [u32; 4],
+    pub extra_texture_flags: [u32; 4],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
