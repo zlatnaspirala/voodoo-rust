@@ -23,13 +23,14 @@ fn draw_texture_slot(
     ui: &mut egui::Ui,
     label: &str,
     tooltip: &str,
+    material_id: MaterialId,
     selected: &mut Option<String>,
     paths: &[String],
 ) -> bool {
     let mut changed = false;
     ui.horizontal(|ui| {
         ui.label(label).on_hover_text(tooltip);
-        egui::ComboBox::from_id_salt(label)
+        egui::ComboBox::from_id_salt((label, material_id))
             .width(155.0)
             .selected_text(selected.as_deref().unwrap_or("None"))
             .show_ui(ui, |ui| {
@@ -70,12 +71,12 @@ fn draw_material_controls(
         .collect();
     ui.separator();
     ui.label("PBR Texture Maps");
-    changed |= draw_texture_slot(ui, "Diffuse / Base Color", "Albedo texture. Surface color without baked lighting.", &mut textures.base_color, &texture_paths);
-    changed |= draw_texture_slot(ui, "AO", "Grayscale ambient occlusion: creases, corners and cavities.", &mut textures.ao, &texture_paths);
-    changed |= draw_texture_slot(ui, "AO / Rough / Metal (ORM)", "Packed channels: R = AO, G = Roughness, B = Metallic.", &mut textures.orm, &texture_paths);
-    changed |= draw_texture_slot(ui, "Rough", "Black = smooth reflections; white = rough, blurry reflections.", &mut textures.roughness, &texture_paths);
-    changed |= draw_texture_slot(ui, "Displacement", "Height map for geometry displacement or parallax mapping.", &mut textures.displacement, &texture_paths);
-    changed |= draw_texture_slot(ui, "Normal", "Tangent-space normal map used for lighting.", &mut textures.normal, &texture_paths);
+    changed |= draw_texture_slot(ui, "Diffuse / Base Color", "Albedo texture. Surface color without baked lighting.", material_id, &mut textures.base_color, &texture_paths);
+    changed |= draw_texture_slot(ui, "AO", "Grayscale ambient occlusion: creases, corners and cavities.", material_id, &mut textures.ao, &texture_paths);
+    changed |= draw_texture_slot(ui, "AO / Rough / Metal (ORM)", "Packed channels: R = AO, G = Roughness, B = Metallic.", material_id, &mut textures.orm, &texture_paths);
+    changed |= draw_texture_slot(ui, "Rough", "Black = smooth reflections; white = rough, blurry reflections.", material_id, &mut textures.roughness, &texture_paths);
+    changed |= draw_texture_slot(ui, "Displacement", "Height map for geometry displacement or parallax mapping.", material_id, &mut textures.displacement, &texture_paths);
+    changed |= draw_texture_slot(ui, "Normal", "Tangent-space normal map used for lighting.", material_id, &mut textures.normal, &texture_paths);
     ui.horizontal(|ui| {
         ui.label("Normal convention");
         egui::ComboBox::from_id_salt(("normal_map_type", material_id))
