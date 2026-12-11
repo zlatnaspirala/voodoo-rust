@@ -63,6 +63,15 @@ jobs:
             exit 1
           fi
           echo "OK: standalone runtime excludes naga shader-authoring dependency"
+          if grep -q 'voodoo-gltf feature "editor-inspection"' "$runtime_tree"; then
+            echo "ERROR: standalone voodoo-runtime unexpectedly enables PLY editor inspection"
+            exit 1
+          fi
+          if grep -q 'voodoo-render feature "debug-stats"' "$runtime_tree"; then
+            echo "ERROR: standalone voodoo-runtime unexpectedly enables render debug statistics"
+            exit 1
+          fi
+          echo "OK: standalone runtime excludes editor inspection and render diagnostics"
 
           cargo tree -e features -p voodoo-signaling --target x86_64-unknown-linux-gnu \
             > ../performance-baseline/dependency-trees/voodoo-signaling-x86_64-unknown-linux-gnu.txt

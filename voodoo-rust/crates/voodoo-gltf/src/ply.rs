@@ -40,6 +40,7 @@ impl PlyKind {
     }
 }
 
+#[cfg(feature = "editor-inspection")]
 #[derive(Debug, Clone)]
 pub struct PlySummary {
     pub format: PlyFormat,
@@ -239,6 +240,7 @@ fn parse_ply_header(bytes: &[u8]) -> Result<PlyHeader, GltfError> {
     })
 }
 
+#[cfg(feature = "editor-inspection")]
 pub fn inspect_ply_summary(bytes: &[u8]) -> Result<PlySummary, GltfError> {
     let header = parse_ply_header(bytes)?;
     let vertex_elem = header.elements.iter().find(|e| e.name == "vertex");
@@ -932,6 +934,7 @@ pub fn load_ply_bytes(bytes: &[u8]) -> Result<SceneImport, GltfError> {
 mod tests {
     use super::*;
 
+    #[cfg(feature = "editor-inspection")]
     #[test]
     fn ascii_mesh_ply_triangulates_quad_and_generates_normals() {
         let ply = b"\
@@ -988,6 +991,7 @@ end_header\n\
         assert_eq!(imported.meshes[0].geometry.lod_indices[0].len(), 3);
     }
 
+    #[cfg(feature = "editor-inspection")]
     #[test]
     fn binary_be_gaussian_splat_decodes_sh_opacity_scale_rot() {
         let header = "ply\nformat binary_big_endian 1.0\nelement vertex 2\nproperty float x\nproperty float y\nproperty float z\nproperty float f_dc_0\nproperty float f_dc_1\nproperty float f_dc_2\nproperty float opacity\nproperty float scale_0\nproperty float scale_1\nproperty float scale_2\nproperty float rot_0\nproperty float rot_1\nproperty float rot_2\nproperty float rot_3\nend_header\n";
@@ -1022,6 +1026,7 @@ end_header\n\
         assert!((s0.rotation[3] - 1.0).abs() < 1e-5);
     }
 
+    #[cfg(feature = "editor-inspection")]
     #[test]
     fn ascii_point_cloud_synthesizes_adaptive_splats() {
         let ply = b"\

@@ -4,10 +4,14 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+default = ["debug-stats"]
+debug-stats = []
+
 [dependencies]
 voodoo-core = { path = "../voodoo-core" }
 voodoo-rhi = { path = "../voodoo-rhi" }
-voodoo-gltf = { path = "../voodoo-gltf" }
+voodoo-gltf = { path = "../voodoo-gltf", default-features = false }
 glam = { workspace = true }
 bytemuck = { workspace = true }
 log = { workspace = true }
