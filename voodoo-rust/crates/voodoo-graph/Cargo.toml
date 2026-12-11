@@ -4,8 +4,12 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+default = ["shader-authoring"]
+shader-authoring = ["dep:naga"]
+
 [dependencies]
 glam = { workspace = true }
-naga = { workspace = true }
+naga = { workspace = true, optional = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
