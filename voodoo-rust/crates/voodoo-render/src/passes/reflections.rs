@@ -11,12 +11,12 @@ pub struct ReflectionPass {
     water_pipe: RenderPipelineHandle,
     water_uniform_buf: BufferHandle,
     water_sampler: SamplerHandle,
-    pub planar_tex: TextureHandle,
-    pub planar_view: TextureViewHandle,
+    pub planar_tex: Option<TextureHandle>,
+    pub planar_view: Option<TextureViewHandle>,
 }
 
 impl ReflectionPass {
-    pub fn new(rhi: &mut dyn RhiDevice, width: u32, height: u32) -> Self {
+    pub fn new(rhi: &mut dyn RhiDevice) -> Self {
         let ssr_bgl = rhi.create_bind_group_layout(
             "SsrHiZBGL",
             &[
@@ -166,8 +166,6 @@ impl ReflectionPass {
             compare: None,
         });
 
-        let (planar_tex, planar_view) = Self::create_planar_target(rhi, width, height);
-
         Self {
             ssr_bgl,
             ssr_pipe,
@@ -175,8 +173,8 @@ impl ReflectionPass {
             water_pipe,
             water_uniform_buf,
             water_sampler,
-            planar_tex,
-            planar_view,
+            planar_tex: None,
+            planar_view: None,
         }
     }
 
@@ -207,12 +205,34 @@ impl ReflectionPass {
         (tex, view)
     }
 
+    /// Allocates the half-resolution water reflection target only when a scene needs water.
+    pub fn ensure_planar_target(
+        &mut self,
+        rhi: &mut dyn RhiDevice,
+        width: u32,
+        height: u32,
+    ) {
+        if self.planar_view.is_some() {
+            return;
+        }
+        let (texture, view) = Self::create_planar_target(rhi, width, height);
+        self.planar_tex = Some(texture);
+        self.planar_view = Some(view);
+    }
+
     pub fn resize(&mut self, rhi: &mut dyn RhiDevice, width: u32, height: u32) {
-        rhi.destroy_texture_view(self.planar_view);
-        rhi.destroy_texture(self.planar_tex);
-        let (t, v) = Self::create_planar_target(rhi, width, height);
-        self.planar_tex = t;
-        self.planar_view = v;
+        if self.planar_view.is_none() {
+            return;
+        }
+        if let Some(view) = self.planar_view.take() {
+            rhi.destroy_texture_view(view);
+        }
+        if let Some(texture) = self.planar_tex.take() {
+            rhi.destroy_texture(texture);
+        }
+        let (texture, view) = Self::create_planar_target(rhi, width, height);
+        self.planar_tex = Some(texture);
+        self.planar_view = Some(view);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -303,9 +323,12 @@ impl ReflectionPass {
         if !water.enabled {
             return;
         }
+        let Some(planar_view) = self.planar_view else {
+            return;
+        };
         // Clear planar reflection buffer with horizon sky gradient until mirrored pass populates it
         let clear_attachments = [ColorAttachment {
-            view: self.planar_view,
+            view: planar_view,
             load: LoadOp::Clear([0.24, 0.36, 0.56, 1.0]),
             store: true,
         }];
@@ -356,7 +379,7 @@ impl ReflectionPass {
                 },
                 BindGroupEntry {
                     binding: 2,
-                    resource: BindingResource::TextureView(self.planar_view),
+                    resource: BindingResource::TextureView(planar_view),
                 },
                 BindGroupEntry {
                     binding: 3,

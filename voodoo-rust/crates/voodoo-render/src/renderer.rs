@@ -464,7 +464,7 @@ impl VoodooRenderer {
                 hiz_pass: HiZPass::new(rhi),
                 shadow_pass: ShadowPass::new(rhi, w, h, 2048),
                 lighting_pass: LightingPass::new(rhi),
-                reflection_pass: ReflectionPass::new(rhi, w, h),
+                reflection_pass: ReflectionPass::new(rhi),
                 splat_pass: SplatPass::new(rhi),
                 postfx_pass: PostFxPass::new(rhi),
                 gpu_instances_scratch: Vec::with_capacity(256),
@@ -666,6 +666,22 @@ impl VoodooRenderer {
                 }
             }
             ActiveBackendPath::GpuDriven(gpu) => {
+                // Water is optional scene content. Keep its half-resolution reflection
+                // target unallocated until an enabled water plane is actually present.
+                if self.settings.enable_planar_water {
+                    if let Some(water) = scene.water.as_ref() {
+                        if water.enabled {
+                            if let Some(targets) = gpu.targets.as_ref() {
+                                gpu.reflection_pass.ensure_planar_target(
+                                    rhi,
+                                    targets.width,
+                                    targets.height,
+                                );
+                            }
+                        }
+                    }
+                }
+
                 let Some(targets) = gpu.targets.as_ref() else {
                     return;
                 };
