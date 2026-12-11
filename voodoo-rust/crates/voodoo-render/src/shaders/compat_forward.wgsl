@@ -61,6 +61,19 @@ fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
     return select(high, low, c <= vec3<f32>(0.04045));
 }
 
+fn parallax_uv(uv: vec2<f32>, view_dir: vec3<f32>, world_normal: vec3<f32>, world_tangent: vec4<f32>) -> vec2<f32> {
+    if (inst.extra_texture_flags.z == 0u) {
+        return uv;
+    }
+    let n = normalize(world_normal);
+    let t = normalize(world_tangent.xyz - n * dot(n, world_tangent.xyz));
+    let b = normalize(cross(n, t)) * world_tangent.w;
+    let view_ts = vec3<f32>(dot(view_dir, t), dot(view_dir, b), max(dot(view_dir, n), 0.15));
+    let height = textureSample(material_atlas_tex, material_sampler,
+        material_uv(uv, inst.displacement_uv)).r;
+    return uv - (view_ts.xy / view_ts.z) * ((height - 0.5) * 0.035);
+}
+
 fn mapped_normal(uv: vec2<f32>, world_normal: vec3<f32>, world_tangent: vec4<f32>) -> vec3<f32> {
     if (inst.texture_flags.y == 0u) {
         return normalize(world_normal);
@@ -157,12 +170,13 @@ fn vs_main(in: VsIn) -> VsOut {
 
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
-    let n = mapped_normal(in.uv, in.world_normal, in.world_tangent);
     let v = normalize(frame.cam_pos_time.xyz - in.world_pos);
+    let material_coord = parallax_uv(in.uv, v, in.world_normal, in.world_tangent);
+    let n = mapped_normal(material_coord, in.world_normal, in.world_tangent);
     var albedo = inst.base_color.rgb;
     if (inst.texture_flags.x != 0u) {
         let texel = textureSample(material_atlas_tex, material_sampler,
-            material_uv(in.uv, inst.base_color_uv));
+            material_uv(material_coord, inst.base_color_uv));
         albedo *= srgb_to_linear(texel.rgb);
     }
     var sprite_emissive = vec3<f32>(0.0);
@@ -181,22 +195,22 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     var ao = 1.0;
     if (inst.extra_texture_flags.y != 0u) {
         let orm = textureSample(material_atlas_tex, material_sampler,
-            material_uv(in.uv, inst.orm_uv));
+            material_uv(material_coord, inst.orm_uv));
         ao *= orm.r;
         roughness *= orm.g;
         metallic *= orm.b;
     }
     if (inst.texture_flags.z != 0u) {
         roughness *= textureSample(material_atlas_tex, material_sampler,
-            material_uv(in.uv, inst.roughness_uv)).r;
+            material_uv(material_coord, inst.roughness_uv)).r;
     }
     if (inst.texture_flags.w != 0u) {
         metallic *= textureSample(material_atlas_tex, material_sampler,
-            material_uv(in.uv, inst.metallic_uv)).r;
+            material_uv(material_coord, inst.metallic_uv)).r;
     }
     if (inst.extra_texture_flags.x != 0u) {
         ao *= textureSample(material_atlas_tex, material_sampler,
-            material_uv(in.uv, inst.ao_uv)).r;
+            material_uv(material_coord, inst.ao_uv)).r;
     }
     metallic = clamp(metallic, 0.0, 1.0);
     roughness = clamp(roughness, 0.04, 1.0);
