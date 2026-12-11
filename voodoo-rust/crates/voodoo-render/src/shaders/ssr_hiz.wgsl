@@ -120,7 +120,7 @@ fn cs_ssr_hiz(@builtin(global_invocation_id) gid: vec3<u32>) {
             // by this cell. If it overlaps or has passed the cell's depth interval,
             // descend toward mip 0 for a full-resolution depth confirmation.
             loop {
-                let mip_dims = textureDimensions(hiz_tex, i32(mip));
+                let mip_dims = textureDimensions(hiz_tex, mip);
                 let mip_coord = min(sc >> (mip + 1u), mip_dims - vec2<u32>(1u));
                 let depth_range = textureLoad(hiz_tex, vec2<i32>(mip_coord), i32(mip)).xy;
 
