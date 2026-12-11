@@ -2,7 +2,10 @@ pub mod node;
 pub mod script_bytecode;
 pub mod script_compiler;
 pub mod script_vm;
+
+#[cfg(feature = "shader-authoring")]
 pub mod shader_graph;
+#[cfg(feature = "shader-authoring")]
 pub mod wgsl_validate;
 
 pub use node::{
@@ -15,8 +18,11 @@ pub use script_compiler::{
     script_node_spec,
 };
 pub use script_vm::{EngineScriptHost, ScriptVm};
+
+#[cfg(feature = "shader-authoring")]
 pub use shader_graph::{
     ShaderNodeKind, add_shader_node, compile_shader_graph_wgsl, demo_shader_graph,
     shader_node_catalog, shader_node_spec,
 };
+#[cfg(feature = "shader-authoring")]
 pub use wgsl_validate::{WgslValidationReport, validate_wgsl};
