@@ -6426,6 +6426,12 @@ impl VoodooEditorApp {
             }
         }
         self.scene.transforms.propagate();
+        crate::ui::hierarchy::sync_material_texture_atlas(
+            &mut self.renderer,
+            rhi,
+            &self.hierarchy.material_textures,
+            &self.assets,
+        );
 
         self.controllers.active = match doc.camera_mode {
             1 => ControllerKind::FirstPerson,
