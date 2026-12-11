@@ -1,3 +1,5 @@
+pub mod networking;
+
 //! Backend-independent runtime dependency boundary for Voodoo Rust.
 //!
 //! This crate intentionally does not depend on editor UI, windowing, packaging,
@@ -12,3 +14,5 @@ pub use voodoo_physics as physics;
 pub use voodoo_render as render;
 pub use voodoo_rhi as rhi;
 pub use voodoo_ui as ui;
+
+pub use networking::apply_replication_packets;
