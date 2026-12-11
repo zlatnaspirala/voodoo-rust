@@ -842,6 +842,7 @@ impl VoodooRenderer {
                         &mut self.geometry,
                         &self.materials,
                         self.sprite_atlas_view,
+                        self.material_atlas_view,
                         surface_view,
                         compat.depth_view,
                         self.settings.exposure,
