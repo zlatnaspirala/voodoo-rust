@@ -76,9 +76,9 @@ impl PbrMaterialTextureSet {
     /// Resolve an individually configured map, falling back to packed ORM when applicable.
     pub fn map_path(&self, channel: PbrMapChannel) -> Option<&str> {
         match channel {
-            PbrMapChannel::Roughness => self.orm.as_deref().or(self.roughness.as_deref()),
-            PbrMapChannel::Metallic => self.orm.as_deref().or(self.metallic.as_deref()),
-            PbrMapChannel::Ao => self.orm.as_deref().or(self.ao.as_deref()),
+            PbrMapChannel::Roughness => self.roughness.as_deref().or(self.orm.as_deref()),
+            PbrMapChannel::Metallic => self.metallic.as_deref().or(self.orm.as_deref()),
+            PbrMapChannel::Ao => self.ao.as_deref().or(self.orm.as_deref()),
             PbrMapChannel::BaseColor => self.base_color.as_deref(),
             PbrMapChannel::Normal => self.normal.as_deref(),
             PbrMapChannel::Displacement => self.displacement.as_deref(),
