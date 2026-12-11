@@ -609,7 +609,7 @@ mod obj_tangent_tests {
                 uv: [0.0, 1.0],
             },
         ];
-        generate_obj_tangents(&mut vertices, &[0, 1, 2]);
+        generate_tangents(&mut vertices, &[0, 1, 2]);
         for vertex in vertices {
             assert!(vertex.tangent[0] > 0.99);
             assert!(vertex.tangent[1].abs() < 1e-5);
