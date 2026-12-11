@@ -146,8 +146,9 @@ impl FrameTargets {
             dimension: TextureDimension::D2,
         });
 
-        let hiz_w = (w / 2).max(1);
-        let hiz_h = (h / 2).max(1);
+        // Mip 0 covers each 2x2 depth block; ceil division preserves odd edge pixels.
+        let hiz_w = w.div_ceil(2).max(1);
+        let hiz_h = h.div_ceil(2).max(1);
         let hiz_mips = ((hiz_w.max(hiz_h) as f32).log2().floor() as u32 + 1).clamp(1, 8);
         let hiz_tex = rhi.create_texture(&TextureDescriptor {
             label: "HiZPyramid",
