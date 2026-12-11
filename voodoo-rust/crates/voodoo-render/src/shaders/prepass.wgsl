@@ -66,6 +66,7 @@ struct VsOut {
     @location(5) sprite_uv: vec2<f32>,
     @location(6) uv: vec2<f32>,
     @location(7) world_tangent: vec4<f32>,
+    @location(8) world_pos: vec3<f32>,
 };
 
 struct DeformedVertex {
@@ -121,6 +122,19 @@ fn material_uv(uv: vec2<f32>, rect: vec4<f32>, transform: vec4<f32>) -> vec2<f32
     return rect.xy + fract(uv * transform.xy + transform.zw) * rect.zw;
 }
 
+fn parallax_uv(mat: GpuMaterial, uv: vec2<f32>, view_dir: vec3<f32>, world_normal: vec3<f32>, world_tangent: vec4<f32>) -> vec2<f32> {
+    if (mat.extra_texture_flags.z == 0u) {
+        return uv;
+    }
+    let n = normalize(world_normal);
+    let t = normalize(world_tangent.xyz - n * dot(n, world_tangent.xyz));
+    let b = normalize(cross(n, t)) * world_tangent.w;
+    let view_ts = vec3<f32>(dot(view_dir, t), dot(view_dir, b), max(dot(view_dir, n), 0.15));
+    let height = textureSample(material_atlas_tex, material_atlas_sampler,
+        material_uv(uv, mat.displacement_uv, mat.uv_scale_offset)).r;
+    return uv - (view_ts.xy / view_ts.z) * ((height - 0.5) * 0.035);
+}
+
 fn mapped_normal(mat: GpuMaterial, uv: vec2<f32>, world_normal: vec3<f32>, world_tangent: vec4<f32>) -> vec3<f32> {
     if (mat.texture_flags.y == 0u) {
         return normalize(world_normal);
@@ -162,6 +176,7 @@ fn vs_main(in: VsIn) -> VsOut {
 
     var out: VsOut;
     out.clip_pos = curr_clip;
+    out.world_pos = world_pos.xyz;
     out.world_normal = normalize((inst.model * vec4<f32>(def_curr.norm, 0.0)).xyz);
     out.world_tangent = vec4<f32>(
         normalize((inst.model * vec4<f32>(in.tangent.xyz, 0.0)).xyz),
@@ -197,16 +212,18 @@ fn fs_main(in: VsOut) -> FsOut {
     }
 
     let mat = materials[in.mat_id];
-    let mapped_n = mapped_normal(mat, in.uv, in.world_normal, in.world_tangent);
+    let view_dir = normalize(cam.position_time.xyz - in.world_pos);
+    let material_coord = parallax_uv(mat, in.uv, view_dir, in.world_normal, in.world_tangent);
+    let mapped_n = mapped_normal(mat, material_coord, in.world_normal, in.world_tangent);
     let oct_n = oct_encode(mapped_n);
     var roughness = mat.metallic_roughness_trans_pad.y;
     if (mat.extra_texture_flags.y != 0u) {
         roughness *= textureSample(material_atlas_tex, material_atlas_sampler,
-            material_uv(in.uv, mat.orm_uv, mat.uv_scale_offset)).g;
+            material_uv(material_coord, mat.orm_uv, mat.uv_scale_offset)).g;
     }
     if (mat.texture_flags.z != 0u) {
         roughness *= textureSample(material_atlas_tex, material_atlas_sampler,
-            material_uv(in.uv, mat.roughness_uv, mat.uv_scale_offset)).r;
+            material_uv(material_coord, mat.roughness_uv, mat.uv_scale_offset)).r;
     }
     roughness = clamp(roughness, 0.04, 1.0);
     let curr_ndc = in.curr_clip.xy / max(in.curr_clip.w, 1e-5);
