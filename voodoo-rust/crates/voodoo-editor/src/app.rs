@@ -3044,6 +3044,7 @@ impl VoodooEditorApp {
             scene: &mut self.scene,
             physics: &mut self.physics,
             renderer: &mut self.renderer,
+                                        &self.assets,
             rhi,
             imported_animations: &mut self.imported_animations,
             hierarchy_hidden_entities: &mut self.hierarchy_hidden_entities,
@@ -5467,6 +5468,7 @@ impl VoodooEditorApp {
                             .insert(mesh, b.vertices.iter().map(|v| v.position).collect());
                         self.mesh_buckets.insert(mesh, b.clone());
                         let material_textures = m.textures.clone();
+                let material_textures = m.textures.clone();
                 let mat = self.renderer.push_material(
                             rhi,
                             &PbrMaterialAsset {
@@ -5480,6 +5482,7 @@ impl VoodooEditorApp {
                             },
                         );
                         self.scene.attach_mesh(eid, mesh, mat, b.bounds);
+                self.hierarchy.material_textures.insert(mat, material_textures);
                 self.hierarchy.material_textures.insert(mat, material_textures);
                         let desc = BodyDesc {
                             shape: BodyShape::Box {
