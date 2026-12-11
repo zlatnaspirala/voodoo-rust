@@ -123,6 +123,20 @@ fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
     return select(high, low, c <= vec3<f32>(0.04045));
 }
 
+fn parallax_uv(mat: GpuMaterial, uv: vec2<f32>, view_dir: vec3<f32>, world_normal: vec3<f32>, world_tangent: vec4<f32>) -> vec2<f32> {
+    if (mat.extra_texture_flags.z == 0u) {
+        return uv;
+    }
+    let n = normalize(world_normal);
+    let t = normalize(world_tangent.xyz - n * dot(n, world_tangent.xyz));
+    let b = normalize(cross(n, t)) * world_tangent.w;
+    let view_ts = vec3<f32>(dot(view_dir, t), dot(view_dir, b), max(dot(view_dir, n), 0.15));
+    let height = textureSample(material_atlas_tex, material_atlas_sampler,
+        material_uv(uv, mat.displacement_uv, mat.uv_scale_offset)).r;
+    let offset = (view_ts.xy / view_ts.z) * ((height - 0.5) * 0.035);
+    return uv - offset;
+}
+
 fn mapped_normal(mat: GpuMaterial, uv: vec2<f32>, world_normal: vec3<f32>, world_tangent: vec4<f32>) -> vec3<f32> {
     if (mat.texture_flags.y == 0u) {
         return normalize(world_normal);
@@ -273,13 +287,14 @@ fn vs_main(in: VsIn) -> VsOut {
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let mat = materials[in.mat_id];
     let v = normalize(cam.position_time.xyz - in.world_pos);
-    let base_uv = material_uv(in.uv, mat.base_color_uv, mat.uv_scale_offset);
+    let material_coord = parallax_uv(mat, in.uv, v, in.world_normal, in.world_tangent);
+    let base_uv = material_uv(material_coord, mat.base_color_uv, mat.uv_scale_offset);
     var albedo = mat.base_color.rgb;
     if (mat.texture_flags.x != 0u) {
         let base_sample = textureSample(material_atlas_tex, material_atlas_sampler, base_uv);
         albedo *= srgb_to_linear(base_sample.rgb);
     }
-    let n = mapped_normal(mat, in.uv, in.world_normal, in.world_tangent);
+    let n = mapped_normal(mat, material_coord, in.world_normal, in.world_tangent);
     var sprite_emissive = vec3<f32>(0.0);
     if ((in.inst_flags & 4u) != 0u) {
         let dims = vec2<f32>(textureDimensions(sprite_atlas_tex, 0));
@@ -296,22 +311,22 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     var ao = 1.0;
     if (mat.extra_texture_flags.y != 0u) {
         let orm = textureSample(material_atlas_tex, material_atlas_sampler,
-            material_uv(in.uv, mat.orm_uv, mat.uv_scale_offset));
+            material_uv(material_coord, mat.orm_uv, mat.uv_scale_offset));
         ao *= orm.r;
         roughness *= orm.g;
         metallic *= orm.b;
     }
     if (mat.texture_flags.z != 0u) {
         roughness *= textureSample(material_atlas_tex, material_atlas_sampler,
-            material_uv(in.uv, mat.roughness_uv, mat.uv_scale_offset)).r;
+            material_uv(material_coord, mat.roughness_uv, mat.uv_scale_offset)).r;
     }
     if (mat.texture_flags.w != 0u) {
         metallic *= textureSample(material_atlas_tex, material_atlas_sampler,
-            material_uv(in.uv, mat.metallic_uv, mat.uv_scale_offset)).r;
+            material_uv(material_coord, mat.metallic_uv, mat.uv_scale_offset)).r;
     }
     if (mat.extra_texture_flags.x != 0u) {
         ao *= textureSample(material_atlas_tex, material_atlas_sampler,
-            material_uv(in.uv, mat.ao_uv, mat.uv_scale_offset)).r;
+            material_uv(material_coord, mat.ao_uv, mat.uv_scale_offset)).r;
     }
     let roughness_clamped = clamp(roughness, 0.04, 1.0);
     metallic = clamp(metallic, 0.0, 1.0);
