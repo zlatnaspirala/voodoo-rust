@@ -27,7 +27,17 @@ pub struct CompatDrawUniforms {
     pub rough_flags_isortho: [f32; 4],
     pub anim_mode_speed_amp_freq: [f32; 4],
     pub sprite_uv_rect: [f32; 4],
-    pub _align_pad: [[f32; 4]; 7], // 144 + 112 = 256 bytes aligned UBO slice
+    pub base_color_uv: [f32; 4],
+    pub normal_uv: [f32; 4],
+    pub roughness_uv: [f32; 4],
+    pub metallic_uv: [f32; 4],
+    pub ao_uv: [f32; 4],
+    pub orm_uv: [f32; 4],
+    pub displacement_uv: [f32; 4],
+    pub uv_scale_offset: [f32; 4],
+    pub texture_flags: [u32; 4],
+    pub extra_texture_flags: [u32; 4],
+    pub _align_pad: [[f32; 4]; 13], // 512 bytes, preserving uniform offset alignment
 }
 
 impl Default for CompatDrawUniforms {
@@ -49,6 +59,7 @@ pub struct CompatForwardPass {
     draws_buf: BufferHandle,
     sampler: SamplerHandle,
     bound_atlas: Option<TextureViewHandle>,
+    bound_material_atlas: Option<TextureViewHandle>,
     slot_bgs: Vec<BindGroupHandle>,
     draw_uniforms_scratch: Vec<CompatDrawUniforms>,
     cmds_scratch: Vec<CompatDrawCmd>,
@@ -80,6 +91,19 @@ impl CompatForwardPass {
                 },
                 BindGroupLayoutEntry {
                     binding: 3,
+                    visibility: ShaderStages::FRAGMENT,
+                    kind: BindingKind::Sampler { comparison: false },
+                },
+                BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: ShaderStages::FRAGMENT,
+                    kind: BindingKind::SampledTexture {
+                        dimension: TextureDimension::D2,
+                        filterable: true,
+                    },
+                },
+                BindGroupLayoutEntry {
+                    binding: 5,
                     visibility: ShaderStages::FRAGMENT,
                     kind: BindingKind::Sampler { comparison: false },
                 },
@@ -173,6 +197,7 @@ impl CompatForwardPass {
             draws_buf,
             sampler,
             bound_atlas: None,
+            bound_material_atlas: None,
             slot_bgs: Vec::new(),
             draw_uniforms_scratch: Vec::with_capacity(64),
             cmds_scratch: Vec::with_capacity(64),
@@ -183,13 +208,17 @@ impl CompatForwardPass {
         &mut self,
         rhi: &mut dyn RhiDevice,
         sprite_atlas_view: TextureViewHandle,
+        material_atlas_view: TextureViewHandle,
         needed_slots: usize,
     ) {
-        if self.bound_atlas != Some(sprite_atlas_view) {
+        if self.bound_atlas != Some(sprite_atlas_view)
+            || self.bound_material_atlas != Some(material_atlas_view)
+        {
             for bg in self.slot_bgs.drain(..) {
                 rhi.destroy_bind_group(bg);
             }
             self.bound_atlas = Some(sprite_atlas_view);
+            self.bound_material_atlas = Some(material_atlas_view);
         }
         let slot_stride = std::mem::size_of::<CompatDrawUniforms>() as u64;
         while self.slot_bgs.len() < needed_slots {
@@ -222,6 +251,14 @@ impl CompatForwardPass {
                         binding: 3,
                         resource: BindingResource::Sampler(self.sampler),
                     },
+                    BindGroupEntry {
+                        binding: 4,
+                        resource: BindingResource::TextureView(material_atlas_view),
+                    },
+                    BindGroupEntry {
+                        binding: 5,
+                        resource: BindingResource::Sampler(self.sampler),
+                    },
                 ],
             );
             self.slot_bgs.push(bg);
@@ -237,6 +274,7 @@ impl CompatForwardPass {
         geometry: &mut MegaGeometryPool,
         materials: &[GpuMaterial],
         sprite_atlas_view: TextureViewHandle,
+        material_atlas_view: TextureViewHandle,
         surface_view: TextureViewHandle,
         depth_view: TextureViewHandle,
         exposure: f32,
@@ -334,6 +372,16 @@ impl CompatForwardPass {
                     base_color: [0.8, 0.82, 0.88, 1.0],
                     emissive_ior: [0.0, 0.0, 0.0, 1.5],
                     metallic_roughness_trans_pad: [0.15, 0.35, 0.0, 0.0],
+                    base_color_uv: [0.0; 4],
+                    normal_uv: [0.0; 4],
+                    roughness_uv: [0.0; 4],
+                    metallic_uv: [0.0; 4],
+                    ao_uv: [0.0; 4],
+                    orm_uv: [0.0; 4],
+                    displacement_uv: [0.0; 4],
+                    uv_scale_offset: [1.0, 1.0, 0.0, 0.0],
+                    texture_flags: [0; 4],
+                    extra_texture_flags: [0; 4],
                 });
 
             self.draw_uniforms_scratch.push(CompatDrawUniforms {
@@ -358,7 +406,17 @@ impl CompatForwardPass {
                     inst.vertex_anim.frequency,
                 ],
                 sprite_uv_rect: inst.sprite.uv_rect(scene.time_sec),
-                _align_pad: [[0.0; 4]; 7],
+                base_color_uv: mat.base_color_uv,
+                normal_uv: mat.normal_uv,
+                roughness_uv: mat.roughness_uv,
+                metallic_uv: mat.metallic_uv,
+                ao_uv: mat.ao_uv,
+                orm_uv: mat.orm_uv,
+                displacement_uv: mat.displacement_uv,
+                uv_scale_offset: mat.uv_scale_offset,
+                texture_flags: mat.texture_flags,
+                extra_texture_flags: mat.extra_texture_flags,
+                _align_pad: [[0.0; 4]; 13],
             });
             self.cmds_scratch.push(CompatDrawCmd {
                 first_index: lod0.first_index,
@@ -371,7 +429,7 @@ impl CompatForwardPass {
             rhi.write_buffer(self.draws_buf, 0, cast_slice(&self.draw_uniforms_scratch));
         }
         let cmd_count = self.cmds_scratch.len();
-        self.ensure_slot_bind_groups(rhi, sprite_atlas_view, cmd_count);
+        self.ensure_slot_bind_groups(rhi, sprite_atlas_view, material_atlas_view, cmd_count);
 
         let color_attachments = [ColorAttachment {
             view: surface_view,
