@@ -15,7 +15,9 @@ pub use loader::{
 };
 pub use lod_builder::{build_lod_chain, build_lod_chain_with_optimization, build_meshlets};
 pub use morph::{blend_morph_vertices, build_morph_to_target};
-pub use ply::{PlyFormat, PlyKind, PlySummary, inspect_ply_summary, load_ply_bytes};
+pub use ply::{PlyFormat, PlyKind, load_ply_bytes};
+#[cfg(feature = "editor-inspection")]
+pub use ply::{PlySummary, inspect_ply_summary};
 pub use procedural::{
     create_box, create_capsule, create_cone, create_cylinder, create_icosphere, create_pbr_sphere,
     create_plane, create_sprite_quad, create_subdivided_box, create_terrain_grid, create_torus,
