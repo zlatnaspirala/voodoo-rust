@@ -13,6 +13,10 @@ use crate::ui::node_canvas::{GraphEditorTab, NodeCanvasState};
 use crate::ui::subscript_window::SubScriptWindowState;
 use crate::ui::viewport::draw_render_debugger;
 use glam::{EulerRot, Mat4, Quat, Vec3};
+use voodoo_runtime::{
+    core as voodoo_core, gltf as voodoo_gltf, graph as voodoo_graph, net as voodoo_net,
+    physics as voodoo_physics, render as voodoo_render, rhi as voodoo_rhi,
+};
 use voodoo_graph::compile_visual_script;
 use voodoo_core::{
     Aabb, EntityId, KinematicCollider, KinematicRole, LightData, LightId, LightKind, MaterialId,
