@@ -13,6 +13,7 @@ members = [
     "crates/voodoo-signaling",
     "crates/voodoo-editor",
     "crates/voodoo-ui",
+    "crates/voodoo-runtime",
 ]
 
 [workspace.package]
