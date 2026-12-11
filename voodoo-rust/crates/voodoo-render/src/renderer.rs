@@ -664,6 +664,100 @@ impl VoodooRenderer {
         voodoo_core::MaterialId(idx)
     }
 
+    /// Replaces the shared material texture atlas and updates per-material UV regions.
+    /// Texture paths remain project-relative; missing atlas entries simply disable that map.
+    pub fn upload_material_texture_atlas(
+        &mut self,
+        rhi: &mut dyn RhiDevice,
+        atlas: &crate::texture_atlas::PackedTextureAtlas,
+        material_sets: &HashMap<voodoo_core::MaterialId, PbrMaterialTextureSet>,
+    ) {
+        let width = atlas.width.max(1);
+        let height = atlas.height.max(1);
+        if atlas.rgba8.len() != width as usize * height as usize * 4 {
+            return;
+        }
+
+        rhi.destroy_texture_view(self.material_atlas_view);
+        rhi.destroy_texture(self.material_atlas_tex);
+        self.material_atlas_tex = rhi.create_texture(&TextureDescriptor {
+            label: "MaterialTextureAtlas",
+            width,
+            height,
+            depth_or_layers: 1,
+            mip_levels: 1,
+            format: TextureFormat::Rgba8Unorm,
+            usage: TextureUsage::SAMPLED | TextureUsage::COPY_DST,
+            dimension: TextureDimension::D2,
+        });
+        rhi.write_texture_2d(
+            self.material_atlas_tex,
+            0,
+            0,
+            width,
+            height,
+            width * 4,
+            &atlas.rgba8,
+        );
+        self.material_atlas_view = rhi.create_texture_view(&TextureViewDescriptor {
+            label: "MaterialTextureAtlasView",
+            texture: self.material_atlas_tex,
+            base_mip_level: 0,
+            mip_level_count: 1,
+            base_array_layer: 0,
+            array_layer_count: 1,
+            dimension: TextureDimension::D2,
+        });
+
+        for (material_id, textures) in material_sets {
+            let Some(material) = self.materials.get_mut(material_id.0 as usize) else {
+                continue;
+            };
+            let region = |path: &Option<String>| -> ([f32; 4], u32) {
+                path.as_ref()
+                    .and_then(|key| atlas.regions.get(key))
+                    .map(|entry| (entry.uv_rect, 1))
+                    .unwrap_or(([0.0; 4], 0))
+            };
+            let (base, has_base) = region(&textures.base_color);
+            let (normal, has_normal) = region(&textures.normal);
+            let (rough, has_rough) = region(&textures.roughness);
+            let (metal, has_metal) = region(&textures.metallic);
+            let (ao, has_ao) = region(&textures.ao);
+            let (orm, has_orm) = region(&textures.orm);
+            let (displacement, has_displacement) = region(&textures.displacement);
+            material.base_color_uv = base;
+            material.normal_uv = normal;
+            material.roughness_uv = rough;
+            material.metallic_uv = metal;
+            material.ao_uv = ao;
+            material.orm_uv = orm;
+            material.displacement_uv = displacement;
+            let scale = if textures.uv_scale == [0.0, 0.0] {
+                [1.0, 1.0]
+            } else {
+                textures.uv_scale
+            };
+            material.uv_scale_offset = [
+                scale[0],
+                scale[1],
+                textures.uv_offset[0],
+                textures.uv_offset[1],
+            ];
+            material.texture_flags = [has_base, has_normal, has_rough, has_metal];
+            material.extra_texture_flags = [
+                has_ao,
+                has_orm,
+                has_displacement,
+                u32::from(matches!(textures.normal_map_type, voodoo_gltf::NormalMapType::DirectX)),
+            ];
+        }
+
+        if let ActiveBackendPath::GpuDriven(gpu) = &self.backend_path {
+            rhi.write_buffer(gpu.materials_buf, 0, cast_slice(&self.materials));
+        }
+    }
+
     /// Updates an existing PBR material slot live and uploads the modified materials buffer.
     pub fn update_material(
         &mut self,
