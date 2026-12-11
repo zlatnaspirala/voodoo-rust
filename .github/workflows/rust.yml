@@ -38,7 +38,7 @@ jobs:
 
       - name: Validate renderer shaders and texture atlas
         working-directory: voodoo-rust
-        run: cargo test -p voodoo-render
+        run: cargo test -p voodoo-gltf -p voodoo-render
 
       - name: Build Signaling
         working-directory: voodoo-rust
