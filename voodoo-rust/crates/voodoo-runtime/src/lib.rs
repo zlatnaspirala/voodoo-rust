@@ -1,10 +1,10 @@
-pub mod networking;
-
 //! Backend-independent runtime dependency boundary for Voodoo Rust.
 //!
 //! This crate intentionally does not depend on editor UI, windowing, packaging,
 //! or graphics-backend implementation crates. Games can depend on this facade
 //! to access the engine systems without pulling in the editor application.
+
+pub mod networking;
 
 pub use voodoo_core as core;
 pub use voodoo_gltf as gltf;
