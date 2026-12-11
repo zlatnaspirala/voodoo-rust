@@ -73,10 +73,10 @@ struct FrameTargets {
     hiz_mip_views: Vec<TextureViewHandle>,
     hdr_tex: TextureHandle,
     hdr_view: TextureViewHandle,
-    ssr_tex: TextureHandle,
-    ssr_view: TextureViewHandle,
-    ssr_hist_tex: TextureHandle,
-    ssr_hist_view: TextureViewHandle,
+    ssr_tex: Option<TextureHandle>,
+    ssr_view: Option<TextureViewHandle>,
+    ssr_hist_tex: Option<TextureHandle>,
+    ssr_hist_view: Option<TextureViewHandle>,
     post_ldr_tex: TextureHandle,
     post_ldr_view: TextureViewHandle,
 }
@@ -146,8 +146,9 @@ impl FrameTargets {
             dimension: TextureDimension::D2,
         });
 
-        let hiz_w = (w / 2).max(1);
-        let hiz_h = (h / 2).max(1);
+        // Mip 0 covers each 2x2 depth block; ceil division preserves odd edge pixels.
+        let hiz_w = w.div_ceil(2).max(1);
+        let hiz_h = h.div_ceil(2).max(1);
         let hiz_mips = ((hiz_w.max(hiz_h) as f32).log2().floor() as u32 + 1).clamp(1, 8);
         let hiz_tex = rhi.create_texture(&TextureDescriptor {
             label: "HiZPyramid",
@@ -208,8 +209,6 @@ impl FrameTargets {
         };
 
         let (hdr_tex, hdr_view) = make_hdr(rhi, "SceneHDR");
-        let (ssr_tex, ssr_view) = make_hdr(rhi, "SceneSSR");
-        let (ssr_hist_tex, ssr_hist_view) = make_hdr(rhi, "SceneSSRHistory");
 
         let surface_fmt = rhi.caps().surface_format;
         let post_ldr_tex = rhi.create_texture(&TextureDescriptor {
@@ -246,12 +245,58 @@ impl FrameTargets {
             hiz_mip_views,
             hdr_tex,
             hdr_view,
-            ssr_tex,
-            ssr_view,
-            ssr_hist_tex,
-            ssr_hist_view,
+            ssr_tex: None,
+            ssr_view: None,
+            ssr_hist_tex: None,
+            ssr_hist_view: None,
             post_ldr_tex,
             post_ldr_view,
+        }
+    }
+
+    /// Lazily creates the full-resolution SSR output and temporal history targets.
+    /// They remain cached after first use to avoid allocation churn when SSR is toggled.
+    fn ensure_ssr_targets(&mut self, rhi: &mut dyn RhiDevice) {
+        if self.ssr_view.is_some() && self.ssr_hist_view.is_some() {
+            return;
+        }
+
+        let width = self.width;
+        let height = self.height;
+        let create_hdr = |rhi: &mut dyn RhiDevice, label: &str| {
+            let texture = rhi.create_texture(&TextureDescriptor {
+                label,
+                width,
+                height,
+                depth_or_layers: 1,
+                mip_levels: 1,
+                format: TextureFormat::Rgba16Float,
+                usage: TextureUsage::RENDER_TARGET
+                    | TextureUsage::STORAGE_BINDING
+                    | TextureUsage::SAMPLED,
+                dimension: TextureDimension::D2,
+            });
+            let view = rhi.create_texture_view(&TextureViewDescriptor {
+                label,
+                texture,
+                base_mip_level: 0,
+                mip_level_count: 1,
+                base_array_layer: 0,
+                array_layer_count: 1,
+                dimension: TextureDimension::D2,
+            });
+            (texture, view)
+        };
+
+        if self.ssr_view.is_none() {
+            let (texture, view) = create_hdr(rhi, "SceneSSR");
+            self.ssr_tex = Some(texture);
+            self.ssr_view = Some(view);
+        }
+        if self.ssr_hist_view.is_none() {
+            let (texture, view) = create_hdr(rhi, "SceneSSRHistory");
+            self.ssr_hist_tex = Some(texture);
+            self.ssr_hist_view = Some(view);
         }
     }
 
@@ -269,10 +314,18 @@ impl FrameTargets {
         rhi.destroy_texture(self.hiz_tex);
         rhi.destroy_texture_view(self.hdr_view);
         rhi.destroy_texture(self.hdr_tex);
-        rhi.destroy_texture_view(self.ssr_view);
-        rhi.destroy_texture(self.ssr_tex);
-        rhi.destroy_texture_view(self.ssr_hist_view);
-        rhi.destroy_texture(self.ssr_hist_tex);
+        if let Some(view) = self.ssr_view {
+            rhi.destroy_texture_view(view);
+        }
+        if let Some(texture) = self.ssr_tex {
+            rhi.destroy_texture(texture);
+        }
+        if let Some(view) = self.ssr_hist_view {
+            rhi.destroy_texture_view(view);
+        }
+        if let Some(texture) = self.ssr_hist_tex {
+            rhi.destroy_texture(texture);
+        }
         rhi.destroy_texture_view(self.post_ldr_view);
         rhi.destroy_texture(self.post_ldr_tex);
     }
@@ -666,6 +719,14 @@ impl VoodooRenderer {
                 }
             }
             ActiveBackendPath::GpuDriven(gpu) => {
+                // SSR is optional. Avoid allocating its two full-resolution HDR targets
+                // until the feature is enabled for the first time.
+                if self.settings.enable_ssr {
+                    if let Some(targets) = gpu.targets.as_mut() {
+                        targets.ensure_ssr_targets(rhi);
+                    }
+                }
+
                 // Water is optional scene content. Keep its half-resolution reflection
                 // target unallocated until an enabled water plane is actually present.
                 if self.settings.enable_planar_water {
@@ -902,7 +963,7 @@ impl VoodooRenderer {
                     );
                 });
 
-                if self.settings.enable_hiz_occlusion {
+                if self.settings.enable_hiz_occlusion || self.settings.enable_ssr {
                     self.graph.record("HiZBuild", encoder, |enc| {
                         gpu.hiz_pass.execute(
                             rhi,
@@ -913,7 +974,8 @@ impl VoodooRenderer {
                             targets.height,
                         );
                     });
-                    gpu.hiz_valid = true;
+                    // SSR consumes the pyramid independently of occlusion culling.
+                    gpu.hiz_valid = self.settings.enable_hiz_occlusion;
                 } else {
                     gpu.hiz_valid = false;
                 }
@@ -997,13 +1059,13 @@ impl VoodooRenderer {
                             targets.normal_rough_view,
                             targets.motion_view,
                             targets.hdr_view,
-                            targets.ssr_hist_view,
-                            targets.ssr_view,
+                            targets.ssr_hist_view.expect("SSR history target initialized"),
+                            targets.ssr_view.expect("SSR output target initialized"),
                             targets.width,
                             targets.height,
                         );
                     });
-                    targets.ssr_view
+                    targets.ssr_view.expect("SSR output target initialized")
                 } else {
                     targets.hdr_view
                 };
@@ -1072,8 +1134,10 @@ impl VoodooRenderer {
 
                 if self.settings.enable_ssr {
                     if let Some(targets_mut) = gpu.targets.as_mut() {
-                        std::mem::swap(&mut targets_mut.ssr_tex, &mut targets_mut.ssr_hist_tex);
-                        std::mem::swap(&mut targets_mut.ssr_view, &mut targets_mut.ssr_hist_view);
+                        if targets_mut.ssr_view.is_some() && targets_mut.ssr_hist_view.is_some() {
+                            std::mem::swap(&mut targets_mut.ssr_tex, &mut targets_mut.ssr_hist_tex);
+                            std::mem::swap(&mut targets_mut.ssr_view, &mut targets_mut.ssr_hist_view);
+                        }
                     }
                 }
             }
