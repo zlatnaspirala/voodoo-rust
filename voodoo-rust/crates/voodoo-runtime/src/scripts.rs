@@ -47,9 +47,10 @@ pub fn execute_sub_script_frame<H: EngineScriptHost>(
         };
         let vm = vms.entry(entity).or_insert_with(ScriptVm::new);
 
-        if loaded.insert(entity) {
+        if !loaded.contains(&entity) {
             vm.execute(program, EventKind::LoadedInScene, host);
             vm.execute(program, EventKind::OnStart, host);
+            loaded.insert(entity);
         }
 
         vm.execute(program, EventKind::OnTick, host);
