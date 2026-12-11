@@ -123,7 +123,7 @@ impl HierarchyUiState {
         signaling_status: &str,
         signaling_log: &[String],
     ) {
-        ui.heading("Scene Hierarchy (3D Objects)");
+        ui.heading("Scene Hierarchy");
         ui.label(format!(
             "Entities: {} | Meshes: {} | Splats: {}",
             scene.entities.len(),
