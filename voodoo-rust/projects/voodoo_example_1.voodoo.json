@@ -1,10 +1,16 @@
 {
   "version": 1,
-  "project_name": "basic-scene",
-  "camera_mode": 1,
-  "camera_yaw": -3.3300028,
-  "camera_pitch": -0.41499963,
-  "camera_dist": 50.700012,
+  "project_name": "voodoo_example_1",
+  "camera_mode": 0,
+  "cinematic_path": {
+    "keyframes": [],
+    "duration_sec": 8.0,
+    "interpolation": "CatmullRom",
+    "loop_mode": "Once"
+  },
+  "camera_yaw": 1.0349997,
+  "camera_pitch": -0.57500005,
+  "camera_dist": 29.99998,
   "camera_target": [
     0.0,
     1.5,
@@ -16,9 +22,13 @@
     "enable_ssr": true,
     "enable_contact_shadows": true,
     "enable_planar_water": true,
+    "enable_postfx": true,
     "enable_bloom": true,
+    "enable_fxaa": true,
+    "enable_motion_blur": true,
     "pcss_softness": 1.5,
     "bloom_strength": 0.45,
+    "motion_blur_strength": 0.5,
     "exposure": 1.15,
     "cull_meshlet64": false
   },
@@ -91,7 +101,9 @@
         "fps": 10.0,
         "flip_x": false,
         "billboard_y": false
-      }
+      },
+      "parent_name": null,
+      "sub_script": null
     },
     {
       "name": "Monolith_0",
@@ -109,9 +121,9 @@
           1.0
         ],
         "scale": [
-          0.9983255,
-          0.9983255,
-          0.9983255
+          1.0,
+          1.0,
+          1.0
         ]
       },
       "primitive": "Box",
@@ -161,7 +173,9 @@
         "fps": 10.0,
         "flip_x": false,
         "billboard_y": false
-      }
+      },
+      "parent_name": null,
+      "sub_script": null
     },
     {
       "name": "Monolith_1",
@@ -231,7 +245,9 @@
         "fps": 10.0,
         "flip_x": false,
         "billboard_y": false
-      }
+      },
+      "parent_name": null,
+      "sub_script": null
     },
     {
       "name": "Monolith_2",
@@ -301,7 +317,9 @@
         "fps": 10.0,
         "flip_x": false,
         "billboard_y": false
-      }
+      },
+      "parent_name": null,
+      "sub_script": null
     },
     {
       "name": "Monolith_3",
@@ -371,7 +389,9 @@
         "fps": 10.0,
         "flip_x": false,
         "billboard_y": false
-      }
+      },
+      "parent_name": null,
+      "sub_script": null
     },
     {
       "name": "GroundStage",
@@ -430,7 +450,9 @@
         "fps": 10.0,
         "flip_x": false,
         "billboard_y": false
-      }
+      },
+      "parent_name": null,
+      "sub_script": null
     },
     {
       "name": "PlanarWater",
@@ -476,7 +498,9 @@
       "material": null,
       "physics": null,
       "vertex_anim": null,
-      "sprite": null
+      "sprite": null,
+      "parent_name": null,
+      "sub_script": null
     },
     {
       "name": "SunLight",
@@ -518,135 +542,19 @@
           0.96,
           0.9
         ],
-        "intensity": 30.0,
+        "intensity": 4.5,
         "range": 50.0,
         "inner_cone_cos": 0.92,
         "outer_cone_cos": 0.8,
         "casts_shadows": true,
-        "volumetric_scattering": 1.5
+        "volumetric_scattering": 0.35
       },
       "material": null,
       "physics": null,
       "vertex_anim": null,
-      "sprite": null
-    },
-    {
-      "name": "ScriptPyramid",
-      "active": true,
-      "transform": {
-        "translation": [
-          7.211985,
-          0.25977764,
-          0.0
-        ],
-        "rotation": [
-          0.0,
-          0.7071065,
-          0.0,
-          -0.70710707
-        ],
-        "scale": [
-          1.0,
-          1.0,
-          1.0
-        ]
-      },
-      "primitive": "Empty",
-      "water": null,
-      "light": null,
-      "material": {
-        "base_color": [
-          0.95,
-          0.78,
-          0.28,
-          1.0
-        ],
-        "metallic": 0.85,
-        "roughness": 0.22,
-        "emissive": [
-          0.0,
-          0.0,
-          0.0
-        ]
-      },
-      "physics": null,
-      "vertex_anim": {
-        "mode": "None",
-        "speed": 2.0,
-        "amplitude": 0.25,
-        "frequency": 2.5,
-        "morph_weight": 0.0,
-        "morph_base_vertex": -1
-      },
-      "sprite": {
-        "enabled": false,
-        "cols": 8,
-        "rows": 4,
-        "start_frame": 0,
-        "frame_count": 1,
-        "fps": 10.0,
-        "flip_x": false,
-        "billboard_y": false
-      }
-    },
-    {
-      "name": "ScriptKnot",
-      "active": true,
-      "transform": {
-        "translation": [
-          -3.2,
-          2.4,
-          0.0
-        ],
-        "rotation": [
-          0.0,
-          -0.0,
-          0.0,
-          1.0
-        ],
-        "scale": [
-          0.76910055,
-          0.76910055,
-          0.76910055
-        ]
-      },
-      "primitive": "Empty",
-      "water": null,
-      "light": null,
-      "material": {
-        "base_color": [
-          0.25,
-          0.82,
-          0.96,
-          1.0
-        ],
-        "metallic": 0.85,
-        "roughness": 0.18,
-        "emissive": [
-          0.0,
-          0.0,
-          0.0
-        ]
-      },
-      "physics": null,
-      "vertex_anim": {
-        "mode": "None",
-        "speed": 2.0,
-        "amplitude": 0.25,
-        "frequency": 2.5,
-        "morph_weight": 0.0,
-        "morph_base_vertex": -1
-      },
-      "sprite": {
-        "enabled": false,
-        "cols": 8,
-        "rows": 4,
-        "start_frame": 0,
-        "frame_count": 1,
-        "fps": 10.0,
-        "flip_x": false,
-        "billboard_y": false
-      }
+      "sprite": null,
+      "parent_name": null,
+      "sub_script": null
     }
   ],
   "lights": [],
@@ -674,8 +582,8 @@
         "title": "Time",
         "kind": "Time",
         "pos": [
-          -17.0,
-          19.0
+          30.0,
+          30.0
         ],
         "inputs": [],
         "outputs": [
@@ -692,8 +600,8 @@
         "title": "WorldPos",
         "kind": "WorldPos",
         "pos": [
-          0.0,
-          185.0
+          30.0,
+          120.0
         ],
         "inputs": [],
         "outputs": [
@@ -710,8 +618,8 @@
         "title": "Triplanar Wave",
         "kind": "TriplanarWave",
         "pos": [
-          339.0,
-          62.0
+          240.0,
+          70.0
         ],
         "inputs": [
           {
@@ -757,8 +665,8 @@
         "title": "Mix Color",
         "kind": "Mix",
         "pos": [
-          611.0,
-          208.0
+          470.0,
+          120.0
         ],
         "inputs": [
           {
@@ -808,7 +716,7 @@
         "title": "Fresnel Rim",
         "kind": "Fresnel",
         "pos": [
-          626.0,
+          470.0,
           20.0
         ],
         "inputs": [
@@ -835,8 +743,8 @@
         "title": "PBR Surface Output",
         "kind": "PbrOutput",
         "pos": [
-          968.0,
-          66.0
+          710.0,
+          90.0
         ],
         "inputs": [
           {
@@ -905,7 +813,7 @@
     ]
   },
   "script_graph": {
-    "next_id": 14,
+    "next_id": 13,
     "nodes": [
       {
         "id": 1,
@@ -1015,8 +923,8 @@
         "title": "Add Mesh / Asset",
         "kind": "AddMesh",
         "pos": [
-          580.0,
-          20.0
+          672.0,
+          13.0
         ],
         "inputs": [
           {
@@ -1421,89 +1329,6 @@
             "default_value": "None"
           }
         ]
-      },
-      {
-        "id": 13,
-        "title": "Add GLB (assets/)",
-        "kind": "AddGlb",
-        "pos": [
-          1069.0,
-          -11.0
-        ],
-        "inputs": [
-          {
-            "name": "exec",
-            "dir": "Input",
-            "ty": "Exec",
-            "default_value": "None"
-          },
-          {
-            "name": "asset_path",
-            "dir": "Input",
-            "ty": "String",
-            "default_value": {
-              "String": "models/glb/beast_animator_robot.glb"
-            }
-          },
-          {
-            "name": "name",
-            "dir": "Input",
-            "ty": "String",
-            "default_value": {
-              "String": "GlbAsset"
-            }
-          },
-          {
-            "name": "pos",
-            "dir": "Input",
-            "ty": "Vec3",
-            "default_value": {
-              "Vec3": [
-                3.0,
-                0.5,
-                0.0
-              ]
-            }
-          },
-          {
-            "name": "rot_deg",
-            "dir": "Input",
-            "ty": "Vec3",
-            "default_value": {
-              "Vec3": [
-                0.0,
-                0.0,
-                0.0
-              ]
-            }
-          },
-          {
-            "name": "scale",
-            "dir": "Input",
-            "ty": "Vec3",
-            "default_value": {
-              "Vec3": [
-                1.0,
-                1.0,
-                1.0
-              ]
-            }
-          }
-        ],
-        "outputs": [
-          {
-            "name": "exec",
-            "dir": "Output",
-            "ty": "Exec",
-            "default_value": "None"
-          },
-          {
-            "name": "slot",
-            "dir": "Output",
-            "ty": "Float",
-            "default_value": "None"
-          }
-        ]
       }
     ],
     "edges": [
@@ -1584,6 +1409,164 @@
         "from_pin": 0,
         "to_node": 12,
         "to_pin": 2
+      }
+    ]
+  },
+  "ui_canvas": {
+    "enabled": true,
+    "next_id": 5,
+    "elements": [
+      {
+        "id": 1,
+        "name": "HUD_Panel",
+        "kind": "Panel",
+        "parent_id": null,
+        "visible": true,
+        "x": 24.0,
+        "y": 24.0,
+        "w": 240.0,
+        "h": 180.0,
+        "text": "🎮 In-Game HUD",
+        "font_size": 16.0,
+        "text_color": [
+          0.95,
+          0.97,
+          1.0,
+          1.0
+        ],
+        "align": "Left",
+        "bg_color": [
+          0.07,
+          0.1,
+          0.16,
+          0.85
+        ],
+        "border_color": [
+          0.24,
+          0.35,
+          0.52,
+          0.95
+        ],
+        "border_width": 1.5,
+        "corner_radius": 8.0,
+        "is_on": true,
+        "value": 0.75,
+        "min_val": 0.0,
+        "max_val": 1.0
+      },
+      {
+        "id": 2,
+        "name": "ScoreLabel",
+        "kind": "Label",
+        "parent_id": 1,
+        "visible": true,
+        "x": 16.0,
+        "y": 40.0,
+        "w": 200.0,
+        "h": 26.0,
+        "text": "Score: 0000",
+        "font_size": 16.0,
+        "text_color": [
+          0.98,
+          0.85,
+          0.25,
+          1.0
+        ],
+        "align": "Left",
+        "bg_color": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "border_color": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "border_width": 0.0,
+        "corner_radius": 0.0,
+        "is_on": true,
+        "value": 0.75,
+        "min_val": 0.0,
+        "max_val": 1.0
+      },
+      {
+        "id": 3,
+        "name": "ActionButton",
+        "kind": "Button",
+        "parent_id": 1,
+        "visible": true,
+        "x": 16.0,
+        "y": 76.0,
+        "w": 208.0,
+        "h": 38.0,
+        "text": "⚡ Fire Pulse",
+        "font_size": 15.0,
+        "text_color": [
+          0.95,
+          0.97,
+          1.0,
+          1.0
+        ],
+        "align": "Center",
+        "bg_color": [
+          0.18,
+          0.38,
+          0.68,
+          0.95
+        ],
+        "border_color": [
+          0.35,
+          0.6,
+          0.95,
+          1.0
+        ],
+        "border_width": 1.5,
+        "corner_radius": 6.0,
+        "is_on": true,
+        "value": 0.75,
+        "min_val": 0.0,
+        "max_val": 1.0
+      },
+      {
+        "id": 4,
+        "name": "SoundSwitch",
+        "kind": "Switch",
+        "parent_id": 1,
+        "visible": true,
+        "x": 16.0,
+        "y": 126.0,
+        "w": 208.0,
+        "h": 30.0,
+        "text": "Audio FX",
+        "font_size": 14.0,
+        "text_color": [
+          0.95,
+          0.97,
+          1.0,
+          1.0
+        ],
+        "align": "Left",
+        "bg_color": [
+          0.14,
+          0.18,
+          0.25,
+          0.9
+        ],
+        "border_color": [
+          0.28,
+          0.38,
+          0.55,
+          0.9
+        ],
+        "border_width": 1.5,
+        "corner_radius": 16.0,
+        "is_on": false,
+        "value": 0.75,
+        "min_val": 0.0,
+        "max_val": 1.0
       }
     ]
   }

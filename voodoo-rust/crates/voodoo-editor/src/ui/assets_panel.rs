@@ -309,7 +309,7 @@ impl AssetsPanelState {
 
         // Top Header
         ui.horizontal(|ui| {
-            ui.heading("Assets Browser");
+            ui.heading("Assets");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.small_button("Import PBR folder").on_hover_text("Detect maps in the current subfolder and save reusable .material assets").clicked() {
                     let folder = self.subfolder_filter.trim().trim_matches('/').to_string();
