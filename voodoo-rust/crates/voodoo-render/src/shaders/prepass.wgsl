@@ -217,15 +217,23 @@ fn fs_main(in: VsOut) -> FsOut {
     let mapped_n = mapped_normal(mat, material_coord, in.world_normal, in.world_tangent);
     let oct_n = oct_encode(mapped_n);
     var roughness = mat.metallic_roughness_trans_pad.y;
+    var metallic = mat.metallic_roughness_trans_pad.x;
     if (mat.extra_texture_flags.y != 0u) {
-        roughness *= textureSample(material_atlas_tex, material_atlas_sampler,
-            material_uv(material_coord, mat.orm_uv, mat.uv_scale_offset)).g;
+        let orm = textureSample(material_atlas_tex, material_atlas_sampler,
+            material_uv(material_coord, mat.orm_uv, mat.uv_scale_offset));
+        roughness *= orm.g;
+        metallic *= orm.b;
     }
     if (mat.texture_flags.z != 0u) {
         roughness *= textureSample(material_atlas_tex, material_atlas_sampler,
             material_uv(material_coord, mat.roughness_uv, mat.uv_scale_offset)).r;
     }
+    if (mat.texture_flags.w != 0u) {
+        metallic *= textureSample(material_atlas_tex, material_atlas_sampler,
+            material_uv(material_coord, mat.metallic_uv, mat.uv_scale_offset)).r;
+    }
     roughness = clamp(roughness, 0.04, 1.0);
+    metallic = clamp(metallic, 0.0, 1.0);
     let curr_ndc = in.curr_clip.xy / max(in.curr_clip.w, 1e-5);
     let prev_ndc = in.prev_clip.xy / max(in.prev_clip.w, 1e-5);
     let velocity = (curr_ndc - prev_ndc) * vec2<f32>(0.5, -0.5);
@@ -235,7 +243,7 @@ fn fs_main(in: VsOut) -> FsOut {
         oct_n.x,
         oct_n.y,
         roughness,
-        mat.metallic_roughness_trans_pad.x
+        metallic
     );
     out.motion_vectors = velocity;
     return out;
