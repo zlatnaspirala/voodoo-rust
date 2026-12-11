@@ -317,6 +317,58 @@ pub async fn load_obj_async<R: AsyncRead + Unpin>(mut reader: R) -> Result<Scene
     load_obj_bytes(&bytes)
 }
 
+fn generate_obj_tangents(vertices: &mut [PackedVertex], indices: &[u32]) {
+    let mut tangent_sum = vec![Vec3::ZERO; vertices.len()];
+    let mut bitangent_sum = vec![Vec3::ZERO; vertices.len()];
+
+    for triangle in indices.chunks_exact(3) {
+        let ids = [triangle[0] as usize, triangle[1] as usize, triangle[2] as usize];
+        if ids.iter().any(|&index| index >= vertices.len()) {
+            continue;
+        }
+        let v0 = &vertices[ids[0]];
+        let v1 = &vertices[ids[1]];
+        let v2 = &vertices[ids[2]];
+        let p0 = Vec3::from_array(v0.position);
+        let p1 = Vec3::from_array(v1.position);
+        let p2 = Vec3::from_array(v2.position);
+        let uv0 = glam::Vec2::from_array(v0.uv);
+        let uv1 = glam::Vec2::from_array(v1.uv);
+        let uv2 = glam::Vec2::from_array(v2.uv);
+        let edge1 = p1 - p0;
+        let edge2 = p2 - p0;
+        let delta1 = uv1 - uv0;
+        let delta2 = uv2 - uv0;
+        let determinant = delta1.x * delta2.y - delta1.y * delta2.x;
+        if determinant.abs() <= 1e-8 {
+            continue;
+        }
+        let reciprocal = determinant.recip();
+        let tangent = (edge1 * delta2.y - edge2 * delta1.y) * reciprocal;
+        let bitangent = (edge2 * delta1.x - edge1 * delta2.x) * reciprocal;
+        for index in ids {
+            tangent_sum[index] += tangent;
+            bitangent_sum[index] += bitangent;
+        }
+    }
+
+    for (index, vertex) in vertices.iter_mut().enumerate() {
+        let normal = Vec3::from_array(vertex.normal).normalize_or_zero();
+        let mut tangent = (tangent_sum[index] - normal * normal.dot(tangent_sum[index]))
+            .normalize_or_zero();
+        if tangent.length_squared() <= 1e-8 {
+            let axis = if normal.x.abs() < 0.9 { Vec3::X } else { Vec3::Y };
+            tangent = axis.cross(normal).normalize_or_zero();
+        }
+        let handedness = if normal.cross(tangent).dot(bitangent_sum[index]) < 0.0 {
+            -1.0
+        } else {
+            1.0
+        };
+        vertex.tangent = [tangent.x, tangent.y, tangent.z, handedness];
+    }
+}
+
 fn resolve_obj_index(raw: &str, len: usize) -> Option<usize> {
     if raw.is_empty() || len == 0 {
         return None;
@@ -384,6 +436,7 @@ pub fn load_obj_bytes(bytes: &[u8]) -> Result<SceneImport, GltfError> {
                     name
                 };
                 if !current.indices.is_empty() {
+                    generate_obj_tangents(&mut current.vertices, &current.indices);
                     builders.push(current);
                     current = MeshBuilder::new(next_name);
                 } else {
@@ -479,6 +532,7 @@ pub fn load_obj_bytes(bytes: &[u8]) -> Result<SceneImport, GltfError> {
     }
 
     if !current.indices.is_empty() {
+        generate_obj_tangents(&mut current.vertices, &current.indices);
         builders.push(current);
     }
     if builders.is_empty() {
