@@ -37,6 +37,27 @@ pub struct AssetEntry {
     pub byte_len: usize,
 }
 
+/// Decoded CPU-side texture data ready for upload by the renderer.
+/// Pixel rows are tightly packed RGBA8; the renderer chooses sRGB or linear GPU formats
+/// according to the material channel using the image.
+#[derive(Debug, Clone)]
+pub struct DecodedTexture {
+    pub width: u32,
+    pub height: u32,
+    pub rgba8: Vec<u8>,
+}
+
+pub fn decode_texture_rgba8(bytes: &[u8]) -> Result<DecodedTexture, image::ImageError> {
+    let decoded = image::load_from_memory(bytes)?;
+    let rgba = decoded.to_rgba8();
+    let (width, height) = rgba.dimensions();
+    Ok(DecodedTexture {
+        width,
+        height,
+        rgba8: rgba.into_raw(),
+    })
+}
+
 /// Editor sidecar format. Runtime factors remain `voodoo_gltf::PbrMaterialAsset`; this file
 /// supplies texture references until the renderer's material texture bindings are available.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -189,6 +210,15 @@ impl AssetRegistry {
         let bytes = self.read_bytes(rel_path)?;
         String::from_utf8(bytes).ok()
     }
+
+    /// Reads and decodes a project texture. Missing paths return None; corrupt or unsupported
+    /// image data is returned as an ImageError so the editor can report the exact asset failure.
+    pub fn decode_texture(&self, rel_path: &str) -> Result<Option<DecodedTexture>, image::ImageError> {
+        let Some(bytes) = self.read_bytes(rel_path) else {
+            return Ok(None);
+        };
+        decode_texture_rgba8(&bytes).map(Some)
+    }
 }
 
 fn legacy_alias(normalized: &str) -> Option<&'static str> {
@@ -297,5 +327,16 @@ fn scan_dir_recursive(root: &Path, dir: &Path, out: &mut BTreeMap<String, AssetE
                 byte_len,
             },
         );
+    }
+}
+
+
+#[cfg(test)]
+mod texture_decode_tests {
+    use super::decode_texture_rgba8;
+
+    #[test]
+    fn rejects_non_image_texture_bytes() {
+        assert!(decode_texture_rgba8(b"not an image").is_err());
     }
 }

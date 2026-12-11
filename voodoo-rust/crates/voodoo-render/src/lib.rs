@@ -5,6 +5,7 @@ pub mod passes;
 pub mod renderer;
 pub mod splat_pool;
 pub mod sprite_atlas;
+pub mod texture_atlas;
 
 pub use gpu_types::*;
 pub use mega_buffer::MegaGeometryPool;
