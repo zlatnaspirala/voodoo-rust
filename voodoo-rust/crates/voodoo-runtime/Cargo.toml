@@ -13,3 +13,4 @@ voodoo-physics = { path = "../voodoo-physics" }
 voodoo-graph = { path = "../voodoo-graph" }
 voodoo-net = { path = "../voodoo-net" }
 voodoo-ui = { path = "../voodoo-ui" }
+glam.workspace = true
