@@ -44,6 +44,19 @@ impl PrePass {
                         filterable: false,
                     },
                 },
+                BindGroupLayoutEntry {
+                    binding: 6,
+                    visibility: ShaderStages::FRAGMENT,
+                    kind: BindingKind::SampledTexture {
+                        dimension: TextureDimension::D2,
+                        filterable: true,
+                    },
+                },
+                BindGroupLayoutEntry {
+                    binding: 7,
+                    visibility: ShaderStages::FRAGMENT,
+                    kind: BindingKind::Sampler { comparison: false },
+                },
             ],
         );
 
@@ -117,6 +130,8 @@ impl PrePass {
         materials_buf: BufferHandle,
         vertex_buf: BufferHandle,
         sprite_atlas_view: TextureViewHandle,
+        material_atlas_view: TextureViewHandle,
+        material_atlas_sampler: SamplerHandle,
         index_buf: BufferHandle,
         indirect_buf: BufferHandle,
         draw_count_buf: BufferHandle,
@@ -173,6 +188,14 @@ impl PrePass {
                 BindGroupEntry {
                     binding: 5,
                     resource: BindingResource::TextureView(sprite_atlas_view),
+                },
+                BindGroupEntry {
+                    binding: 6,
+                    resource: BindingResource::TextureView(material_atlas_view),
+                },
+                BindGroupEntry {
+                    binding: 7,
+                    resource: BindingResource::Sampler(material_atlas_sampler),
                 },
             ],
         );
