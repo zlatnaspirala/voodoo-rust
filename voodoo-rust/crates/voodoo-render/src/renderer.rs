@@ -464,7 +464,7 @@ impl VoodooRenderer {
                 hiz_pass: HiZPass::new(rhi),
                 shadow_pass: ShadowPass::new(rhi, w, h, 2048),
                 lighting_pass: LightingPass::new(rhi),
-                reflection_pass: ReflectionPass::new(rhi, w, h),
+                reflection_pass: ReflectionPass::new(rhi),
                 splat_pass: SplatPass::new(rhi),
                 postfx_pass: PostFxPass::new(rhi),
                 gpu_instances_scratch: Vec::with_capacity(256),

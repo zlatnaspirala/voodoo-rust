@@ -16,7 +16,7 @@ pub struct ReflectionPass {
 }
 
 impl ReflectionPass {
-    pub fn new(rhi: &mut dyn RhiDevice, width: u32, height: u32) -> Self {
+    pub fn new(rhi: &mut dyn RhiDevice) -> Self {
         let ssr_bgl = rhi.create_bind_group_layout(
             "SsrHiZBGL",
             &[
