@@ -88,6 +88,9 @@ pub struct SavedEntity {
     #[serde(default)]
     pub light: Option<LightData>,
     pub material: Option<SavedMaterial>,
+    /// Optional shared material asset path, relative to the project's assets root.
+    #[serde(default)]
+    pub material_asset: Option<String>,
     pub physics: Option<SavedPhysics>,
     pub vertex_anim: Option<VertexAnimParams>,
     pub sprite: Option<SpriteSheetAnim>,
@@ -287,5 +290,38 @@ impl ProjectState {
             let _ = path;
             Err("Filesystem load is unavailable on WASM".into())
         }
+    }
+}
+
+#[cfg(test)]
+mod material_reference_tests {
+    use super::SavedEntity;
+
+    #[test]
+    fn legacy_entity_without_material_asset_still_deserializes() {
+        let json = r#"{
+            "name":"LegacyCube","active":true,
+            "transform":{"translation":[0.0,0.0,0.0],"rotation":[0.0,0.0,0.0,1.0],"scale":[1.0,1.0,1.0]},
+            "primitive":"Box","water":null,"light":null,"material":null,
+            "physics":null,"vertex_anim":null,"sprite":null
+        }"#;
+        let entity: SavedEntity = serde_json::from_str(json).unwrap();
+        assert!(entity.material_asset.is_none());
+    }
+
+    #[test]
+    fn entity_material_asset_reference_round_trips() {
+        let json = r#"{
+            "name":"SharedCube","active":true,
+            "transform":{"translation":[0.0,0.0,0.0],"rotation":[0.0,0.0,0.0,1.0],"scale":[1.0,1.0,1.0]},
+            "primitive":"Box","water":null,"light":null,"material":null,
+            "material_asset":"materials/Stone.material",
+            "physics":null,"vertex_anim":null,"sprite":null
+        }"#;
+        let entity: SavedEntity = serde_json::from_str(json).unwrap();
+        assert_eq!(entity.material_asset.as_deref(), Some("materials/Stone.material"));
+        let encoded = serde_json::to_string(&entity).unwrap();
+        let decoded: SavedEntity = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded.material_asset, entity.material_asset);
     }
 }

@@ -4673,6 +4673,112 @@ impl VoodooEditorApp {
                                         &self.dedicated_server_status,
                                         &self.signaling_log,
                                     );
+
+                                    let pending = std::mem::take(&mut self.hierarchy.pending_material_assignments);
+                                    for (entity, previous_id, asset_path) in pending {
+                                        if asset_path.is_empty() {
+                                            let Some((base_color, metallic, roughness, emissive)) = self.renderer.material_snapshot(previous_id) else {
+                                                continue;
+                                            };
+                                            let textures = self.hierarchy.material_textures.get(&previous_id).cloned().unwrap_or_default();
+                                            let detached_id = self.renderer.push_material(
+                                                rhi,
+                                                &PbrMaterialAsset {
+                                                    name: "DetachedMaterial".into(),
+                                                    base_color,
+                                                    metallic,
+                                                    roughness,
+                                                    emissive,
+                                                    ior: 1.5,
+                                                    transmission: 0.0,
+                                                },
+                                            );
+                                            for instance in self.scene.instances.iter_mut()
+                                                .filter(|instance| instance.entity == entity && instance.material == previous_id)
+                                            {
+                                                instance.material = detached_id;
+                                            }
+                                            self.hierarchy.material_assets.remove(&(entity, previous_id));
+                                            self.hierarchy.material_textures.insert(detached_id, textures);
+                                            self.project.dirty = true;
+                                            self.hierarchy.scene_modified = true;
+                                            continue;
+                                        }
+                                        let cached_id = self.hierarchy.material_assets.iter()
+                                            .find_map(|((_, material_id), path)| (path == &asset_path).then_some(*material_id));
+                                        let material_id = if let Some(cached_id) = cached_id {
+                                            cached_id
+                                        } else {
+                                            match self.assets.load_material_document(&asset_path) {
+                                                Ok(Some(document)) => {
+                                                    let material_id = self.renderer.push_material(
+                                                        rhi,
+                                                        &PbrMaterialAsset {
+                                                            name: document.name.clone(),
+                                                            base_color: document.base_color_factor,
+                                                            metallic: document.metallic_factor,
+                                                            roughness: document.roughness_factor,
+                                                            emissive: document.emissive_factor,
+                                                            ior: 1.5,
+                                                            transmission: 0.0,
+                                                        },
+                                                    );
+                                                    self.hierarchy.material_textures.insert(material_id, document.textures);
+                                                    material_id
+                                                }
+                                                Ok(None) => {
+                                                    self.project.status_message = format!("Material asset not found: {asset_path}");
+                                                    continue;
+                                                }
+                                                Err(error) => {
+                                                    self.project.status_message = error;
+                                                    continue;
+                                                }
+                                            }
+                                        };
+                                        let mut assigned = false;
+                                        for instance in self.scene.instances.iter_mut()
+                                            .filter(|instance| instance.entity == entity && instance.material == previous_id)
+                                        {
+                                            instance.material = material_id;
+                                            assigned = true;
+                                        }
+                                        if assigned {
+                                            self.hierarchy.material_assets.remove(&(entity, previous_id));
+                                            self.hierarchy.material_assets.insert((entity, material_id), asset_path);
+                                            self.project.dirty = true;
+                                            self.hierarchy.scene_modified = true;
+                                        }
+                                    }
+                                    let edited_materials = std::mem::take(&mut self.hierarchy.pending_material_edits);
+                                    for material_id in edited_materials {
+                                        let Some(asset_path) = self.hierarchy.material_assets.iter()
+                                            .find_map(|((_, id), path)| (*id == material_id).then(|| path.clone()))
+                                        else {
+                                            continue;
+                                        };
+                                        let Some((base_color, metallic, roughness, emissive)) = self.renderer.material_snapshot(material_id) else {
+                                            continue;
+                                        };
+                                        if let Ok(Some(mut document)) = self.assets.load_material_document(&asset_path) {
+                                            document.base_color_factor = base_color;
+                                            document.metallic_factor = metallic;
+                                            document.roughness_factor = roughness;
+                                            document.emissive_factor = emissive;
+                                            document.textures = self.hierarchy.material_textures.get(&material_id).cloned().unwrap_or_default();
+                                            if let Err(error) = self.assets.save_material_document(&asset_path, &document) {
+                                                self.project.status_message = error;
+                                            } else {
+                                                self.project.status_message = format!("Updated shared material: {asset_path}");
+                                            }
+                                        }
+                                    }
+                                    crate::ui::hierarchy::sync_material_texture_atlas(
+                                        &mut self.renderer,
+                                        rhi,
+                                        &self.hierarchy.material_textures,
+                                        &self.assets,
+                                    );
                                 });
                         });
                 }
@@ -6174,6 +6280,7 @@ impl VoodooEditorApp {
                 water,
                 light: light_data,
                 material,
+                material_asset: inst_opt.and_then(|i| self.hierarchy.material_assets.get(&(eid, i.material))).cloned(),
                 physics,
                 vertex_anim: inst_opt.map(|i| i.vertex_anim),
                 sprite: inst_opt.map(|i| i.sprite),
@@ -6253,6 +6360,10 @@ impl VoodooEditorApp {
         preserve_project_meta: bool,
     ) {
         self.scene = Scene::new();
+        self.hierarchy.material_textures.clear();
+        self.hierarchy.material_assets.clear();
+        self.hierarchy.pending_material_assignments.clear();
+        self.hierarchy.pending_material_edits.clear();
         self.scene.lights.clear();
         self.scene.probes.clear();
         self.physics.clear();
@@ -6277,6 +6388,7 @@ impl VoodooEditorApp {
             self.scene.probes.insert(ReflectionProbeData::default());
         }
 
+        let mut restored_material_ids: HashMap<String, MaterialId> = HashMap::new();
         let mut name_to_eid = HashMap::new();
         let mut first_entity = None;
         for se in &doc.entities {
@@ -6358,6 +6470,10 @@ impl VoodooEditorApp {
                 self.mesh_hull_points
                     .insert(mesh, b.vertices.iter().map(|v| v.position).collect());
                 self.mesh_buckets.insert(mesh, b.clone());
+                let asset_material = se.material_asset.as_deref().and_then(|path| {
+                    self.assets.load_material_document(path).ok().flatten()
+                        .map(|document| (path.to_string(), document))
+                });
                 let m = se.material.clone().unwrap_or(SavedMaterial {
                     textures: Default::default(),
                     base_color: [0.8, 0.84, 0.9, 1.0],
@@ -6365,21 +6481,47 @@ impl VoodooEditorApp {
                     roughness: 0.35,
                     emissive: [0.0; 3],
                 });
-                let material_textures = m.textures.clone();
-                let mat = self.renderer.push_material(
-                    rhi,
-                    &PbrMaterialAsset {
-                        name: format!("{}_Mat", se.name),
-                        base_color: m.base_color,
-                        metallic: m.metallic,
-                        roughness: m.roughness,
-                        emissive: m.emissive,
-                        ior: 1.5,
-                        transmission: 0.0,
-                    },
-                );
+                let material_textures = asset_material.as_ref()
+                    .map(|(_, document)| document.textures.clone())
+                    .unwrap_or_else(|| m.textures.clone());
+                let mat = if let Some((asset_path, document)) = asset_material.as_ref() {
+                    if let Some(existing) = restored_material_ids.get(asset_path) {
+                        *existing
+                    } else {
+                        let material_id = self.renderer.push_material(
+                            rhi,
+                            &PbrMaterialAsset {
+                                name: document.name.clone(),
+                                base_color: document.base_color_factor,
+                                metallic: document.metallic_factor,
+                                roughness: document.roughness_factor,
+                                emissive: document.emissive_factor,
+                                ior: 1.5,
+                                transmission: 0.0,
+                            },
+                        );
+                        restored_material_ids.insert(asset_path.clone(), material_id);
+                        material_id
+                    }
+                } else {
+                    self.renderer.push_material(
+                        rhi,
+                        &PbrMaterialAsset {
+                            name: format!("{}_Mat", se.name),
+                            base_color: m.base_color,
+                            metallic: m.metallic,
+                            roughness: m.roughness,
+                            emissive: m.emissive,
+                            ior: 1.5,
+                            transmission: 0.0,
+                        },
+                    )
+                };
                 self.scene.attach_mesh(eid, mesh, mat, b.bounds);
-                self.hierarchy.material_textures.insert(mat, material_textures);
+                self.hierarchy.material_textures.entry(mat).or_insert(material_textures);
+                if let Some((asset_path, _)) = asset_material {
+                    self.hierarchy.material_assets.insert((eid, mat), asset_path);
+                }
                 if let Some(inst) = self.scene.instances.iter_mut().find(|i| i.entity == eid) {
                     if let Some(va) = se.vertex_anim {
                         inst.vertex_anim = va;
