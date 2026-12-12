@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use voodoo_graph::{NodeGraph, ShaderNodeKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AssetKind {
@@ -58,20 +59,49 @@ pub fn decode_texture_rgba8(bytes: &[u8]) -> Result<DecodedTexture, image::Image
     })
 }
 
-/// Editor sidecar format. Runtime factors remain `voodoo_gltf::PbrMaterialAsset`; this file
-/// supplies texture references until the renderer's material texture bindings are available.
+/// Reusable material asset document stored as a `.material` file.
+/// The shader graph is optional: a material without one uses the built-in PBR shader.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct PbrMaterialDocument {
+    #[serde(default = "default_material_schema_version")]
+    pub schema_version: u32,
     pub type_name: String,
     pub name: String,
-    #[serde(default)] pub textures: voodoo_gltf::PbrMaterialTextureSet,
-    #[serde(default = "default_factor")] pub metallic_factor: f32,
-    #[serde(default = "default_factor")] pub roughness_factor: f32,
-    #[serde(default = "default_color")] pub base_color_factor: [f32; 4],
+    #[serde(default)]
+    pub textures: voodoo_gltf::PbrMaterialTextureSet,
+    #[serde(default = "default_factor")]
+    pub metallic_factor: f32,
+    #[serde(default = "default_factor")]
+    pub roughness_factor: f32,
+    #[serde(default = "default_color")]
+    pub base_color_factor: [f32; 4],
+    #[serde(default = "default_emissive")]
+    pub emissive_factor: [f32; 3],
+    /// Material-owned shader graph. None means use the standard PBR material pipeline.
+    #[serde(default)]
+    pub shader_graph: Option<NodeGraph<ShaderNodeKind>>,
 }
 
+fn default_material_schema_version() -> u32 { 1 }
 fn default_factor() -> f32 { 1.0 }
 fn default_color() -> [f32; 4] { [1.0; 4] }
+fn default_emissive() -> [f32; 3] { [0.0; 3] }
+
+impl PbrMaterialDocument {
+    pub fn new_pbr(name: impl Into<String>) -> Self {
+        Self {
+            schema_version: default_material_schema_version(),
+            type_name: "PBR".into(),
+            name: name.into(),
+            textures: Default::default(),
+            metallic_factor: 1.0,
+            roughness_factor: 1.0,
+            base_color_factor: [1.0; 4],
+            emissive_factor: [0.0; 3],
+            shader_graph: None,
+        }
+    }
+}
 
 /// Infer common PBR filename suffixes from assets in one folder, grouping by shared stem.
 pub fn detect_pbr_texture_sets(entries: &[AssetEntry], folder: &str) -> Vec<PbrMaterialDocument> {
@@ -209,6 +239,73 @@ impl AssetRegistry {
     pub fn read_text(&self, rel_path: &str) -> Option<String> {
         let bytes = self.read_bytes(rel_path)?;
         String::from_utf8(bytes).ok()
+    }
+
+    /// Load a reusable material asset by its path relative to the assets root.
+    pub fn load_material_document(
+        &self,
+        rel_path: &str,
+    ) -> Result<Option<PbrMaterialDocument>, String> {
+        let Some(text) = self.read_text(rel_path) else {
+            return Ok(None);
+        };
+        let document = serde_json::from_str::<PbrMaterialDocument>(&text)
+            .map_err(|error| format!("Invalid material asset {rel_path}: {error}"))?;
+        Ok(Some(document))
+    }
+
+    /// Save a material asset beneath the configured assets root. Paths are sanitized so
+    /// material references cannot escape the assets directory.
+    pub fn save_material_document(
+        &mut self,
+        rel_path: &str,
+        document: &PbrMaterialDocument,
+    ) -> Result<(), String> {
+        let normalized = sanitize_rel_path(rel_path)
+            .ok_or_else(|| "Invalid material asset path".to_string())?;
+        if Path::new(&normalized).extension().and_then(|ext| ext.to_str()) != Some("material") {
+            return Err("Material assets must use the .material extension".into());
+        }
+        let root = self.root_dir.as_ref()
+            .ok_or_else(|| "Assets folder is unavailable".to_string())?;
+        let path = root.join(&normalized);
+        let parent = path.parent()
+            .ok_or_else(|| "Invalid material asset destination".to_string())?;
+        std::fs::create_dir_all(parent)
+            .map_err(|error| format!("Could not create material directory: {error}"))?;
+        let json = serde_json::to_vec_pretty(document)
+            .map_err(|error| format!("Could not serialize material asset: {error}"))?;
+        std::fs::write(&path, json)
+            .map_err(|error| format!("Could not save {}: {error}", path.display()))?;
+        self.rescan();
+        Ok(())
+    }
+
+    /// Create a uniquely named standard PBR material in materials/ and return its asset path.
+    pub fn create_pbr_material(&mut self, base_name: &str) -> Result<String, String> {
+        let safe_name: String = base_name.trim().chars()
+            .map(|character| {
+                if character.is_ascii_alphanumeric() || character == '-' || character == '_' {
+                    character
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        let safe_name = if safe_name.is_empty() { "NewPBR".to_string() } else { safe_name };
+        let root = self.root_dir.as_ref()
+            .ok_or_else(|| "Assets folder is unavailable".to_string())?;
+        let dir = root.join("materials");
+        let mut name = safe_name.clone();
+        let mut suffix = 1usize;
+        while dir.join(format!("{name}.material")).exists() {
+            name = format!("{safe_name}{suffix}");
+            suffix += 1;
+        }
+        let rel_path = format!("materials/{name}.material");
+        let document = PbrMaterialDocument::new_pbr(name);
+        self.save_material_document(&rel_path, &document)?;
+        Ok(rel_path)
     }
 
     /// Reads and decodes a project texture. Missing paths return None; corrupt or unsupported
