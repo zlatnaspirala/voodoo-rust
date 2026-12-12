@@ -116,10 +116,7 @@ pub fn detect_pbr_texture_sets(entries: &[AssetEntry], folder: &str) -> Vec<PbrM
             ("_roughness", "rough"), ("_rough", "rough"), ("_metallic", "metal"), ("_metalness", "metal"),
             ("_ao", "ao"), ("_occlusion", "ao"), ("_height", "height"), ("_displacement", "height"),
         ].iter().find_map(|(suffix, role)| lower.strip_suffix(suffix).map(|base| (base.to_string(), *role))) else { continue };
-        let doc = groups.entry(base.clone()).or_insert_with(|| PbrMaterialDocument {
-            type_name: "PBR".into(), name: base, textures: Default::default(), metallic_factor: 1.0,
-            roughness_factor: 1.0, base_color_factor: [1.0; 4],
-        });
+        let doc = groups.entry(base.clone()).or_insert_with(|| PbrMaterialDocument::new_pbr(base));
         let path = entry.rel_path.clone();
         match role {
             "base" => doc.textures.base_color = Some(path),
