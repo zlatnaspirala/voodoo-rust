@@ -4677,7 +4677,31 @@ impl VoodooEditorApp {
                                     let pending = std::mem::take(&mut self.hierarchy.pending_material_assignments);
                                     for (entity, previous_id, asset_path) in pending {
                                         if asset_path.is_empty() {
+                                            let Some((base_color, metallic, roughness, emissive)) = self.renderer.material_snapshot(previous_id) else {
+                                                continue;
+                                            };
+                                            let textures = self.hierarchy.material_textures.get(&previous_id).cloned().unwrap_or_default();
+                                            let detached_id = self.renderer.push_material(
+                                                rhi,
+                                                &PbrMaterialAsset {
+                                                    name: "DetachedMaterial".into(),
+                                                    base_color,
+                                                    metallic,
+                                                    roughness,
+                                                    emissive,
+                                                    ior: 1.5,
+                                                    transmission: 0.0,
+                                                },
+                                            );
+                                            for instance in self.scene.instances.iter_mut()
+                                                .filter(|instance| instance.entity == entity && instance.material == previous_id)
+                                            {
+                                                instance.material = detached_id;
+                                            }
                                             self.hierarchy.material_assets.remove(&(entity, previous_id));
+                                            self.hierarchy.material_textures.insert(detached_id, textures);
+                                            self.project.dirty = true;
+                                            self.hierarchy.scene_modified = true;
                                             continue;
                                         }
                                         let cached_id = self.hierarchy.material_assets.iter()
@@ -4724,6 +4748,30 @@ impl VoodooEditorApp {
                                             self.hierarchy.material_assets.insert((entity, material_id), asset_path);
                                             self.project.dirty = true;
                                             self.hierarchy.scene_modified = true;
+                                        }
+                                    }
+                                    let edited_materials = std::mem::take(&mut self.hierarchy.pending_material_edits);
+                                    for material_id in edited_materials {
+                                        let Some(asset_path) = self.hierarchy.material_assets.iter()
+                                            .find(|((_, id), _)| *id == material_id)
+                                            .map(|(_, path)| path.clone())
+                                        else {
+                                            continue;
+                                        };
+                                        let Some((base_color, metallic, roughness, emissive)) = self.renderer.material_snapshot(material_id) else {
+                                            continue;
+                                        };
+                                        if let Ok(Some(mut document)) = self.assets.load_material_document(&asset_path) {
+                                            document.base_color_factor = base_color;
+                                            document.metallic_factor = metallic;
+                                            document.roughness_factor = roughness;
+                                            document.emissive_factor = emissive;
+                                            document.textures = self.hierarchy.material_textures.get(&material_id).cloned().unwrap_or_default();
+                                            if let Err(error) = self.assets.save_material_document(&asset_path, &document) {
+                                                self.project.status_message = error;
+                                            } else {
+                                                self.project.status_message = format!("Updated shared material: {asset_path}");
+                                            }
                                         }
                                     }
                                     crate::ui::hierarchy::sync_material_texture_atlas(
