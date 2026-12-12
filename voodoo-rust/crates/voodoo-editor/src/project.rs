@@ -324,7 +324,7 @@ mod material_reference_tests {
 
     #[test]
     fn multiple_mesh_material_slots_round_trip_independently() {
-        use super::{SavedEntity, SavedMeshMaterial, SavedMaterial};
+        use super::SavedEntity;
         let json = r#"{
             "name":"MultiMesh","active":true,
             "transform":{"translation":[0.0,0.0,0.0],"rotation":[0.0,0.0,0.0,1.0],"scale":[1.0,1.0,1.0]},
