@@ -180,6 +180,7 @@ pub struct HierarchyUiState {
     pub material_assets: HashMap<(EntityId, MaterialId), String>,
     /// Material asset assignments are applied by the app after the hierarchy UI pass.
     pub pending_material_assignments: Vec<(EntityId, MaterialId, String)>,
+    pub pending_material_edits: Vec<MaterialId>,
 }
 
 impl Default for HierarchyUiState {
@@ -208,6 +209,7 @@ impl Default for HierarchyUiState {
             material_textures: HashMap::new(),
             material_assets: HashMap::new(),
             pending_material_assignments: Vec::new(),
+            pending_material_edits: Vec::new(),
         }
     }
 }
@@ -788,6 +790,11 @@ impl HierarchyUiState {
                     });
                 if material_changed {
                     sync_material_texture_atlas(renderer, rhi, &self.material_textures, assets);
+                    for material_id in material_ids.iter().copied() {
+                        if !self.pending_material_edits.contains(&material_id) {
+                            self.pending_material_edits.push(material_id);
+                        }
+                    }
                     self.scene_modified = true;
                 }
 
