@@ -176,6 +176,10 @@ pub struct HierarchyUiState {
     pub pending_delete_entity: Option<EntityId>,
     pub scene_modified: bool,
     pub material_textures: HashMap<MaterialId, PbrMaterialTextureSet>,
+    /// Asset path associated with each renderer material handle.
+    pub material_assets: HashMap<MaterialId, String>,
+    /// Material asset assignments are applied by the app after the hierarchy UI pass.
+    pub pending_material_assignments: Vec<(EntityId, MaterialId, String)>,
 }
 
 impl Default for HierarchyUiState {
@@ -202,6 +206,8 @@ impl Default for HierarchyUiState {
             pending_delete_entity: None,
             scene_modified: false,
             material_textures: HashMap::new(),
+            material_assets: HashMap::new(),
+            pending_material_assignments: Vec::new(),
         }
     }
 }
@@ -753,6 +759,21 @@ impl HierarchyUiState {
                                 if material_ids.len() > 1 {
                                     ui.label(format!("Mesh {} Material", index + 1));
                                 }
+                                let selected_asset = self.material_assets.get(&material_id).cloned();
+                                let selected_label = selected_asset.as_deref().unwrap_or("Inline material");
+                                egui::ComboBox::from_id_salt(("material_asset_picker", eid, index))
+                                    .selected_text(selected_label)
+                                    .width(190.0)
+                                    .show_ui(ui, |ui| {
+                                        if ui.selectable_label(selected_asset.is_none(), "Inline material").clicked() {
+                                            self.pending_material_assignments.push((eid, material_id, String::new()));
+                                        }
+                                        for entry in assets.entries.iter().filter(|entry| entry.kind == AssetKind::Material) {
+                                            if ui.selectable_label(selected_asset.as_deref() == Some(entry.rel_path.as_str()), &entry.rel_path).clicked() {
+                                                self.pending_material_assignments.push((eid, material_id, entry.rel_path.clone()));
+                                            }
+                                        }
+                                    });
                                 material_changed |=
                                     draw_material_controls(
                                         ui, renderer, rhi, material_id,
