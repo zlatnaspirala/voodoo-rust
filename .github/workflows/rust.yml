@@ -3,7 +3,7 @@ name: VOODOO RUST - Cross Platform Build 0.2
 
 on:
   push:
-    branches: ["main"]
+    branches: ["main", "dev"]
   pull_request:
     branches: ["main"]
 
@@ -35,6 +35,10 @@ jobs:
       - name: Build Editor
         working-directory: voodoo-rust
         run: cargo build -p voodoo-editor --release
+
+      - name: Test material asset schema compatibility
+        working-directory: voodoo-rust
+        run: cargo test -p voodoo-editor material_asset_tests
 
       - name: Validate renderer shaders and texture atlas
         working-directory: voodoo-rust
