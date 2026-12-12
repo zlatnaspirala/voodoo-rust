@@ -434,3 +434,38 @@ mod texture_decode_tests {
         assert!(decode_texture_rgba8(b"not an image").is_err());
     }
 }
+
+
+#[cfg(test)]
+mod material_asset_tests {
+    use super::PbrMaterialDocument;
+
+    #[test]
+    fn legacy_material_documents_load_with_new_defaults() {
+        let legacy = r#"{
+            "type_name": "PBR",
+            "name": "Stone",
+            "metallic_factor": 0.2,
+            "roughness_factor": 0.8,
+            "base_color_factor": [0.4, 0.5, 0.6, 1.0]
+        }"#;
+
+        let material: PbrMaterialDocument = serde_json::from_str(legacy).unwrap();
+        assert_eq!(material.schema_version, 1);
+        assert_eq!(material.name, "Stone");
+        assert_eq!(material.emissive_factor, [0.0; 3]);
+        assert!(material.shader_graph.is_none());
+    }
+
+    #[test]
+    fn new_material_documents_round_trip_as_reusable_assets() {
+        let material = PbrMaterialDocument::new_pbr("ReusableStone");
+        let json = serde_json::to_string(&material).unwrap();
+        let decoded: PbrMaterialDocument = serde_json::from_str(&json).unwrap();
+
+        assert_eq!(decoded.schema_version, 1);
+        assert_eq!(decoded.name, "ReusableStone");
+        assert_eq!(decoded.type_name, "PBR");
+        assert!(decoded.shader_graph.is_none());
+    }
+}
