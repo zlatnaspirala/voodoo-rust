@@ -38,7 +38,7 @@ jobs:
 
       - name: Test material asset schema compatibility
         working-directory: voodoo-rust
-        run: cargo test -p voodoo-editor material_asset_tests
+        run: cargo test -p voodoo-editor material_
 
       - name: Validate renderer shaders and texture atlas
         working-directory: voodoo-rust
