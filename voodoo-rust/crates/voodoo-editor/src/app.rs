@@ -6340,6 +6340,7 @@ impl VoodooEditorApp {
             self.scene.probes.insert(ReflectionProbeData::default());
         }
 
+        let mut restored_material_ids: HashMap<String, MaterialId> = HashMap::new();
         let mut name_to_eid = HashMap::new();
         let mut first_entity = None;
         for se in &doc.entities {
@@ -6435,23 +6436,41 @@ impl VoodooEditorApp {
                 let material_textures = asset_material.as_ref()
                     .map(|(_, document)| document.textures.clone())
                     .unwrap_or_else(|| m.textures.clone());
-                let material_name = asset_material.as_ref()
-                    .map(|(_, document)| document.name.clone())
-                    .unwrap_or_else(|| format!("{}_Mat", se.name));
-                let mat = self.renderer.push_material(
-                    rhi,
-                    &PbrMaterialAsset {
-                        name: material_name,
-                        base_color: asset_material.as_ref().map(|(_, d)| d.base_color_factor).unwrap_or(m.base_color),
-                        metallic: asset_material.as_ref().map(|(_, d)| d.metallic_factor).unwrap_or(m.metallic),
-                        roughness: asset_material.as_ref().map(|(_, d)| d.roughness_factor).unwrap_or(m.roughness),
-                        emissive: asset_material.as_ref().map(|(_, d)| d.emissive_factor).unwrap_or(m.emissive),
-                        ior: 1.5,
-                        transmission: 0.0,
-                    },
-                );
+                let mat = if let Some((asset_path, document)) = asset_material.as_ref() {
+                    if let Some(existing) = restored_material_ids.get(asset_path) {
+                        *existing
+                    } else {
+                        let material_id = self.renderer.push_material(
+                            rhi,
+                            &PbrMaterialAsset {
+                                name: document.name.clone(),
+                                base_color: document.base_color_factor,
+                                metallic: document.metallic_factor,
+                                roughness: document.roughness_factor,
+                                emissive: document.emissive_factor,
+                                ior: 1.5,
+                                transmission: 0.0,
+                            },
+                        );
+                        restored_material_ids.insert(asset_path.clone(), material_id);
+                        material_id
+                    }
+                } else {
+                    self.renderer.push_material(
+                        rhi,
+                        &PbrMaterialAsset {
+                            name: format!("{}_Mat", se.name),
+                            base_color: m.base_color,
+                            metallic: m.metallic,
+                            roughness: m.roughness,
+                            emissive: m.emissive,
+                            ior: 1.5,
+                            transmission: 0.0,
+                        },
+                    )
+                };
                 self.scene.attach_mesh(eid, mesh, mat, b.bounds);
-                self.hierarchy.material_textures.insert(mat, material_textures);
+                self.hierarchy.material_textures.entry(mat).or_insert(material_textures);
                 if let Some((asset_path, _)) = asset_material {
                     self.hierarchy.material_assets.insert((eid, mat), asset_path);
                 }
