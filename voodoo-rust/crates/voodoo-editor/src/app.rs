@@ -3999,26 +3999,12 @@ impl VoodooEditorApp {
 
                     ui.menu_button("Add", |ui| {
                         ui.menu_button("Materials", |ui| {
-                            if ui.button("PBRMaterial").clicked() {
-                                let result = self.assets.root_dir.as_ref().ok_or_else(|| "Assets folder is unavailable".to_string()).and_then(|root| {
-                                    let dir = root.join("materials");
-                                    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-                                    let mut name = "NewPBR".to_string();
-                                    let mut suffix = 1;
-                                    while dir.join(format!("{name}.material")).exists() {
-                                        name = format!("NewPBR{suffix}");
-                                        suffix += 1;
+                            if ui.button("PBR Material Asset").clicked() {
+                                match self.assets.create_pbr_material("NewPBR") {
+                                    Ok(path) => {
+                                        self.project.dirty = true;
+                                        self.project.status_message = format!("Created material asset: {path}");
                                     }
-                                    let file = dir.join(format!("{name}.material"));
-                                    let doc = crate::assets::PbrMaterialDocument {
-                                        type_name: "PBR".into(), name, textures: Default::default(),
-                                        metallic_factor: 1.0, roughness_factor: 1.0, base_color_factor: [1.0; 4],
-                                    };
-                                    let json = serde_json::to_vec_pretty(&doc).map_err(|e| e.to_string())?;
-                                    std::fs::write(file, json).map_err(|e| e.to_string())
-                                });
-                                match result {
-                                    Ok(()) => { self.assets.rescan(); self.project.dirty = true; }
                                     Err(error) => log::warn!("Could not create PBR material: {error}"),
                                 }
                                 ui.close_menu();
