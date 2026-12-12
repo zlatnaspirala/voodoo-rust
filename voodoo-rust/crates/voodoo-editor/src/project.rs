@@ -26,6 +26,16 @@ pub struct SavedMaterial {
     pub emissive: [f32; 3],
 }
 
+/// Material assignment for one mesh slot on a scene entity.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SavedMeshMaterial {
+    pub slot_index: usize,
+    #[serde(default)]
+    pub material: Option<SavedMaterial>,
+    #[serde(default)]
+    pub material_asset: Option<String>,
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct SavedPhysics {
     /// 0 = Box, 1 = Sphere
@@ -91,6 +101,9 @@ pub struct SavedEntity {
     /// Optional shared material asset path, relative to the project's assets root.
     #[serde(default)]
     pub material_asset: Option<String>,
+    /// Per-mesh material assignments; legacy material fields above remain as fallback.
+    #[serde(default)]
+    pub material_slots: Vec<SavedMeshMaterial>,
     pub physics: Option<SavedPhysics>,
     pub vertex_anim: Option<VertexAnimParams>,
     pub sprite: Option<SpriteSheetAnim>,
@@ -307,6 +320,41 @@ mod material_reference_tests {
         }"#;
         let entity: SavedEntity = serde_json::from_str(json).unwrap();
         assert!(entity.material_asset.is_none());
+    }
+
+    #[test]
+    fn multiple_mesh_material_slots_round_trip_independently() {
+        use super::{SavedEntity, SavedMeshMaterial, SavedMaterial};
+        let json = r#"{
+            "name":"MultiMesh","active":true,
+            "transform":{"translation":[0.0,0.0,0.0],"rotation":[0.0,0.0,0.0,1.0],"scale":[1.0,1.0,1.0]},
+            "primitive":"Box","water":null,"light":null,"material":null,
+            "material_slots":[
+                {"slot_index":0,"material":null,"material_asset":"materials/Body.material"},
+                {"slot_index":1,"material":null,"material_asset":"materials/Trim.material"}
+            ],
+            "physics":null,"vertex_anim":null,"sprite":null
+        }"#;
+        let entity: SavedEntity = serde_json::from_str(json).unwrap();
+        assert_eq!(entity.material_slots.len(), 2);
+        assert_eq!(entity.material_slots[0].material_asset.as_deref(), Some("materials/Body.material"));
+        assert_eq!(entity.material_slots[1].material_asset.as_deref(), Some("materials/Trim.material"));
+        let encoded = serde_json::to_string(&entity).unwrap();
+        let decoded: SavedEntity = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded.material_slots[1].slot_index, 1);
+        assert_eq!(decoded.material_slots[1].material_asset.as_deref(), Some("materials/Trim.material"));
+    }
+
+    #[test]
+    fn legacy_entity_without_material_slots_still_loads() {
+        let json = r#"{
+            "name":"OldMesh","active":true,
+            "transform":{"translation":[0.0,0.0,0.0],"rotation":[0.0,0.0,0.0,1.0],"scale":[1.0,1.0,1.0]},
+            "primitive":"Box","water":null,"light":null,"material":null,
+            "physics":null,"vertex_anim":null,"sprite":null
+        }"#;
+        let entity: super::SavedEntity = serde_json::from_str(json).unwrap();
+        assert!(entity.material_slots.is_empty());
     }
 
     #[test]
