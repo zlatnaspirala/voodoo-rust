@@ -177,7 +177,7 @@ pub struct HierarchyUiState {
     pub scene_modified: bool,
     pub material_textures: HashMap<MaterialId, PbrMaterialTextureSet>,
     /// Asset path associated with each renderer material handle.
-    pub material_assets: HashMap<MaterialId, String>,
+    pub material_assets: HashMap<(EntityId, MaterialId), String>,
     /// Material asset assignments are applied by the app after the hierarchy UI pass.
     pub pending_material_assignments: Vec<(EntityId, MaterialId, String)>,
 }
@@ -759,7 +759,7 @@ impl HierarchyUiState {
                                 if material_ids.len() > 1 {
                                     ui.label(format!("Mesh {} Material", index + 1));
                                 }
-                                let selected_asset = self.material_assets.get(&material_id).cloned();
+                                let selected_asset = self.material_assets.get(&(eid, material_id)).cloned();
                                 let selected_label = selected_asset.as_deref().unwrap_or("Inline material");
                                 egui::ComboBox::from_id_salt(("material_asset_picker", eid, index))
                                     .selected_text(selected_label)
