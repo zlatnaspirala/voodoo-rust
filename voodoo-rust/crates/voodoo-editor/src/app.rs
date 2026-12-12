@@ -3,7 +3,7 @@ use crate::egui_rhi::EguiRhiRenderer;
 use crate::input::{ControllerKind, ControllerRuntime, KeyboardState};
 use crate::project::{
     ProjectState, SavedEntity, SavedMaterial, SavedPhysics, SavedPrimitiveKind, SavedProjectFile,
-    SavedRenderSettings, SubScriptData,
+    SavedRenderSettings, SavedMeshMaterial, SubScriptData,
 };
 use crate::ui::assets_panel::{AssetsPanelAction, AssetsPanelState};
 use crate::ui::game_ui::UiCanvasEditorExt;
@@ -6238,15 +6238,28 @@ impl VoodooEditorApp {
             } else {
                 None
             };
-            let material = inst_opt
-                .and_then(|i| self.renderer.material_snapshot(i.material))
-                .map(|(base_color, metallic, roughness, emissive)| SavedMaterial {
-                    textures: inst_opt.and_then(|i| self.hierarchy.material_textures.get(&i.material)).cloned().unwrap_or_default(),
-                    base_color,
-                    metallic,
-                    roughness,
-                    emissive,
-                });
+            let material_slots: Vec<SavedMeshMaterial> = self.scene.instances.iter()
+                .filter(|instance| instance.entity == eid)
+                .enumerate()
+                .map(|(slot_index, instance)| {
+                    let material = self.renderer.material_snapshot(instance.material)
+                        .map(|(base_color, metallic, roughness, emissive)| SavedMaterial {
+                            textures: self.hierarchy.material_textures.get(&instance.material).cloned().unwrap_or_default(),
+                            base_color,
+                            metallic,
+                            roughness,
+                            emissive,
+                        });
+                    SavedMeshMaterial {
+                        slot_index,
+                        material,
+                        material_asset: self.hierarchy.material_assets.get(&(eid, instance.material)).cloned(),
+                    }
+                })
+                .collect();
+            // Keep the original single-material fields populated for older readers and projects.
+            let material = material_slots.first().and_then(|slot| slot.material.clone());
+            let material_asset = material_slots.first().and_then(|slot| slot.material_asset.clone());
             let physics = self.entity_physics_desc.get(&eid).map(|desc| {
                 let (shape_kind, half_extents, radius) = match desc.shape {
                     BodyShape::Sphere { radius } => (1, [radius; 3], radius),
@@ -6280,7 +6293,8 @@ impl VoodooEditorApp {
                 water,
                 light: light_data,
                 material,
-                material_asset: inst_opt.and_then(|i| self.hierarchy.material_assets.get(&(eid, i.material))).cloned(),
+                material_asset,
+                material_slots,
                 physics,
                 vertex_anim: inst_opt.map(|i| i.vertex_anim),
                 sprite: inst_opt.map(|i| i.sprite),
