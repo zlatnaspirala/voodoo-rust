@@ -6484,11 +6484,18 @@ impl VoodooEditorApp {
                 self.mesh_hull_points
                     .insert(mesh, b.vertices.iter().map(|v| v.position).collect());
                 self.mesh_buckets.insert(mesh, b.clone());
-                let asset_material = se.material_asset.as_deref().and_then(|path| {
+                // The reconstructed primitive currently has one mesh slot. Prefer its
+                // indexed record, while retaining the legacy single-material fallback.
+                let primary_slot = se.material_slots.iter().find(|slot| slot.slot_index == 0);
+                let asset_path = primary_slot.and_then(|slot| slot.material_asset.as_deref())
+                    .or(se.material_asset.as_deref());
+                let asset_material = asset_path.and_then(|path| {
                     self.assets.load_material_document(path).ok().flatten()
                         .map(|document| (path.to_string(), document))
                 });
-                let m = se.material.clone().unwrap_or(SavedMaterial {
+                let saved_material = primary_slot.and_then(|slot| slot.material.clone())
+                    .or_else(|| se.material.clone());
+                let m = saved_material.unwrap_or(SavedMaterial {
                     textures: Default::default(),
                     base_color: [0.8, 0.84, 0.9, 1.0],
                     metallic: 0.3,
