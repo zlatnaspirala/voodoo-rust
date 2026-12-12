@@ -4705,8 +4705,7 @@ impl VoodooEditorApp {
                                             continue;
                                         }
                                         let cached_id = self.hierarchy.material_assets.iter()
-                                            .find(|((_, _), path)| path == &asset_path)
-                                            .map(|((_, material_id), _)| *material_id);
+                                            .find_map(|((_, material_id), path)| (path == &asset_path).then_some(*material_id));
                                         let material_id = if let Some(cached_id) = cached_id {
                                             cached_id
                                         } else {
@@ -4745,6 +4744,7 @@ impl VoodooEditorApp {
                                             assigned = true;
                                         }
                                         if assigned {
+                                            self.hierarchy.material_assets.remove(&(entity, previous_id));
                                             self.hierarchy.material_assets.insert((entity, material_id), asset_path);
                                             self.project.dirty = true;
                                             self.hierarchy.scene_modified = true;
