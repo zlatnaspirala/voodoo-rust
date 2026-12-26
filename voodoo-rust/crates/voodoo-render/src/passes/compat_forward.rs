@@ -61,6 +61,8 @@ pub struct CompatForwardPass {
     material_sampler: SamplerHandle,
     bound_atlas: Option<TextureViewHandle>,
     bound_material_atlas: Option<TextureViewHandle>,
+    bound_video_texture: Option<TextureViewHandle>,
+    bound_camera_texture: Option<TextureViewHandle>,
     slot_bgs: Vec<BindGroupHandle>,
     draw_uniforms_scratch: Vec<CompatDrawUniforms>,
     cmds_scratch: Vec<CompatDrawCmd>,
@@ -105,6 +107,32 @@ impl CompatForwardPass {
                 },
                 BindGroupLayoutEntry {
                     binding: 5,
+                    visibility: ShaderStages::FRAGMENT,
+                    kind: BindingKind::Sampler { comparison: false },
+                },
+                BindGroupLayoutEntry {
+                    binding: 6,
+                    visibility: ShaderStages::FRAGMENT,
+                    kind: BindingKind::SampledTexture {
+                        dimension: TextureDimension::D2,
+                        filterable: true,
+                    },
+                },
+                BindGroupLayoutEntry {
+                    binding: 7,
+                    visibility: ShaderStages::FRAGMENT,
+                    kind: BindingKind::Sampler { comparison: false },
+                },
+                BindGroupLayoutEntry {
+                    binding: 8,
+                    visibility: ShaderStages::FRAGMENT,
+                    kind: BindingKind::SampledTexture {
+                        dimension: TextureDimension::D2,
+                        filterable: true,
+                    },
+                },
+                BindGroupLayoutEntry {
+                    binding: 9,
                     visibility: ShaderStages::FRAGMENT,
                     kind: BindingKind::Sampler { comparison: false },
                 },
@@ -208,6 +236,8 @@ impl CompatForwardPass {
             material_sampler,
             bound_atlas: None,
             bound_material_atlas: None,
+            bound_video_texture: None,
+            bound_camera_texture: None,
             slot_bgs: Vec::new(),
             draw_uniforms_scratch: Vec::with_capacity(64),
             cmds_scratch: Vec::with_capacity(64),
@@ -219,16 +249,22 @@ impl CompatForwardPass {
         rhi: &mut dyn RhiDevice,
         sprite_atlas_view: TextureViewHandle,
         material_atlas_view: TextureViewHandle,
+        video_texture_view: TextureViewHandle,
+        camera_texture_view: TextureViewHandle,
         needed_slots: usize,
     ) {
         if self.bound_atlas != Some(sprite_atlas_view)
             || self.bound_material_atlas != Some(material_atlas_view)
+            || self.bound_video_texture != Some(video_texture_view)
+            || self.bound_camera_texture != Some(camera_texture_view)
         {
             for bg in self.slot_bgs.drain(..) {
                 rhi.destroy_bind_group(bg);
             }
             self.bound_atlas = Some(sprite_atlas_view);
             self.bound_material_atlas = Some(material_atlas_view);
+            self.bound_video_texture = Some(video_texture_view);
+            self.bound_camera_texture = Some(camera_texture_view);
         }
         let slot_stride = std::mem::size_of::<CompatDrawUniforms>() as u64;
         while self.slot_bgs.len() < needed_slots {
@@ -269,6 +305,22 @@ impl CompatForwardPass {
                         binding: 5,
                         resource: BindingResource::Sampler(self.material_sampler),
                     },
+                    BindGroupEntry {
+                        binding: 6,
+                        resource: BindingResource::TextureView(video_texture_view),
+                    },
+                    BindGroupEntry {
+                        binding: 7,
+                        resource: BindingResource::Sampler(self.material_sampler),
+                    },
+                    BindGroupEntry {
+                        binding: 8,
+                        resource: BindingResource::TextureView(camera_texture_view),
+                    },
+                    BindGroupEntry {
+                        binding: 9,
+                        resource: BindingResource::Sampler(self.material_sampler),
+                    },
                 ],
             );
             self.slot_bgs.push(bg);
@@ -281,16 +333,19 @@ impl CompatForwardPass {
         rhi: &mut dyn RhiDevice,
         encoder: &mut dyn RhiCommandEncoder,
         scene: &Scene,
+        camera: &voodoo_core::CameraState,
         geometry: &mut MegaGeometryPool,
         materials: &[GpuMaterial],
         sprite_atlas_view: TextureViewHandle,
         material_atlas_view: TextureViewHandle,
+        video_texture_view: TextureViewHandle,
+        camera_texture_view: TextureViewHandle,
         surface_view: TextureViewHandle,
         depth_view: TextureViewHandle,
         exposure: f32,
     ) -> usize {
-        let view = scene.camera.view_matrix();
-        let proj = scene.camera.proj_matrix();
+        let view = camera.view_matrix();
+        let proj = camera.proj_matrix();
         let vp = proj * view;
         let frustum = Frustum::from_view_proj(vp);
 
@@ -317,9 +372,9 @@ impl CompatForwardPass {
         let frame_u = CompatFrameUniforms {
             view_proj: vp.to_cols_array_2d(),
             cam_pos_time: [
-                scene.camera.position.x,
-                scene.camera.position.y,
-                scene.camera.position.z,
+                camera.position.x,
+                camera.position.y,
+                camera.position.z,
                 scene.time_sec,
             ],
             sun_dir_intensity: sun_dir,
@@ -346,8 +401,8 @@ impl CompatForwardPass {
             let mut world = scene.transforms.world(inst.entity).unwrap_or(Mat4::IDENTITY);
             if inst.sprite.enabled && inst.sprite.billboard_y {
                 let (s, _, t) = world.to_scale_rotation_translation();
-                let dx = scene.camera.position.x - t.x;
-                let dz = scene.camera.position.z - t.z;
+                let dx = camera.position.x - t.x;
+                let dz = camera.position.z - t.z;
                 let yaw = dx.atan2(dz);
                 world = Mat4::from_scale_rotation_translation(
                     s,
@@ -439,7 +494,7 @@ impl CompatForwardPass {
             rhi.write_buffer(self.draws_buf, 0, cast_slice(&self.draw_uniforms_scratch));
         }
         let cmd_count = self.cmds_scratch.len();
-        self.ensure_slot_bind_groups(rhi, sprite_atlas_view, material_atlas_view, cmd_count);
+        self.ensure_slot_bind_groups(rhi, sprite_atlas_view, material_atlas_view, video_texture_view, camera_texture_view, cmd_count);
 
         let color_attachments = [ColorAttachment {
             view: surface_view,

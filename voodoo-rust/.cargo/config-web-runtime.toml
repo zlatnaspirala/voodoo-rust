@@ -10,7 +10,7 @@ rustflags = [
     "-C", "link-arg=-sALLOW_MEMORY_GROWTH=1",
     "-C", "link-arg=-sINITIAL_MEMORY=134217728",
     "-C", "link-arg=-sMAXIMUM_MEMORY=2147483648",
-    "-C", "link-arg=-sEXPORTED_RUNTIME_METHODS=['ccall','cwrap']",
+    "-C", "link-arg=-sEXPORTED_RUNTIME_METHODS=['ccall','cwrap','HEAPU8']",
     "-C", "link-arg=--shell-file=web/shell-runtime.html",
     "-C", "link-arg=--preload-file=assets@/assets",
     "-C", "link-arg=--preload-file=projects@/projects",

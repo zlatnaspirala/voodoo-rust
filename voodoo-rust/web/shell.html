@@ -41,6 +41,7 @@
 <body>
   <div id="backend-badge">Probing GPU backend...</div>
   <canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="0"></canvas>
+  <script src="./video-bridge.js"></script>
   <script>
     window.__voodooUpdateBackendBadge = function (label) {
       var el = document.getElementById('backend-badge');

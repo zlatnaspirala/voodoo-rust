@@ -204,6 +204,8 @@ mod web {
         name: String,
         #[serde(default)]
         textures: PbrMaterialTextureSet,
+        #[serde(default)]
+        video: Option<voodoo_gltf::VideoMaterialAsset>,
         #[serde(default = "runtime_material_default_color")]
         base_color_factor: [f32; 4],
         #[serde(default = "runtime_material_default_factor")]
@@ -310,9 +312,10 @@ mod web {
         inline: Option<&SavedMaterial>,
         material_asset: Option<&str>,
         material_textures: &mut HashMap<voodoo_core::MaterialId, PbrMaterialTextureSet>,
+        video_materials: &mut Vec<(voodoo_core::MaterialId, voodoo_gltf::VideoMaterialAsset)>,
     ) -> voodoo_core::MaterialId {
         let document = material_asset.and_then(load_runtime_material_document);
-        let (material_name, base_color, metallic, roughness, emissive, textures) =
+        let (material_name, base_color, metallic, roughness, emissive, textures, video) =
             if let Some(document) = document {
                 (
                     if document.name.is_empty() { name.clone() } else { document.name },
@@ -321,6 +324,7 @@ mod web {
                     document.roughness_factor,
                     document.emissive_factor,
                     document.textures,
+                    document.video,
                 )
             } else if let Some(inline) = inline {
                 (
@@ -330,6 +334,7 @@ mod web {
                     inline.roughness,
                     inline.emissive,
                     inline.textures.clone(),
+                    inline.video.clone(),
                 )
             } else {
                 (
@@ -339,6 +344,7 @@ mod web {
                     0.35,
                     [0.0; 3],
                     PbrMaterialTextureSet::default(),
+                    None,
                 )
             };
 
@@ -355,6 +361,26 @@ mod web {
             },
         );
         material_textures.insert(material, textures);
+        if let Some(video_settings) = video {
+            match video_settings.source.as_ref() {
+                Some(voodoo_gltf::VideoMaterialSource::CameraRenderTarget { target }) => {
+                    renderer.set_material_camera_target(rhi, material, Some(target.clone()));
+                }
+                Some(_) if video_settings.autoplay => {
+                    let source_is_shared = video_materials.first()
+                        .map(|(_, existing)| existing.source == video_settings.source)
+                        .unwrap_or(true);
+                    if source_is_shared {
+                        renderer.set_material_video_enabled(rhi, material, true);
+                        video_materials.push((material, video_settings));
+                    } else {
+                        log::warn!("[RuntimeVideo] A second distinct source was skipped; this first renderer version supports one shared live video feed.");
+                    }
+                }
+                Some(_) | None => {}
+                None => {}
+            }
+        }
         material
     }
 
@@ -435,7 +461,7 @@ mod web {
     fn load_project(
         rhi: &mut dyn RhiDevice,
         renderer: &mut VoodooRenderer,
-    ) -> Result<(Scene, u8, CompiledProgram, HashMap<EntityId, CompiledProgram>, PhysicsWorld, SoftBodyRuntimeSystem, OrbitCameraController, Vec<RuntimeAnimation>, Vec<SavedCinematicPath>, Vec<(u32, u32, f32)>, Vec<(EntityId, String, serde_json::Value)>), String> {
+    ) -> Result<(Scene, u8, CompiledProgram, HashMap<EntityId, CompiledProgram>, PhysicsWorld, SoftBodyRuntimeSystem, OrbitCameraController, Vec<RuntimeAnimation>, Vec<SavedCinematicPath>, Vec<(u32, u32, f32)>, Vec<(EntityId, String, serde_json::Value)>, Vec<(voodoo_core::MaterialId, voodoo_gltf::VideoMaterialAsset)>), String> {
         let json = std::fs::read_to_string(PROJECT_PATH)
             .map_err(|error| format!("Could not read packaged project {PROJECT_PATH}: {error}"))?;
         let doc = SavedProjectFile::from_json(&json)?;
@@ -470,6 +496,7 @@ mod web {
         let mut asset_geometry_indices = HashSet::new();
         let mut uploaded_meshes = HashMap::new();
         let mut material_textures = HashMap::new();
+        let mut video_materials = Vec::new();
         let mut entities_by_name = HashMap::new();
         let mut saved_entity_ids = Vec::with_capacity(doc.entities.len());
         let mut entity_sub_scripts = HashMap::new();
@@ -495,6 +522,9 @@ mod web {
             if let Some(meta) = scene.entities.get_mut(entity) {
                 meta.name = saved.name.clone();
                 meta.active = saved.active;
+            }
+            if let Some(camera) = saved.scene_camera.clone() {
+                scene.attach_scene_camera(entity, camera);
             }
             entities_by_name.insert(saved.name.clone(), entity);
             saved_entity_ids.push(entity);
@@ -543,6 +573,7 @@ mod web {
                     material_data,
                     material_asset,
                     &mut material_textures,
+                    &mut video_materials,
                 );
                 scene.attach_mesh(entity, mesh, material, bucket.bounds);
                 if let Some(instance) = scene.instances.last_mut() {
@@ -583,6 +614,7 @@ mod web {
                         material_data,
                         material_asset,
                         &mut material_textures,
+                        &mut video_materials,
                     );
                     scene.attach_mesh(entity, mesh, material, bucket.bounds);
                 }
@@ -735,7 +767,7 @@ mod web {
             })
             .collect();
         log::info!("[RuntimeNet] Restored {} entity replication configuration(s)", network_settings.len());
-        Ok((scene, doc.camera_mode, script, entity_sub_scripts, physics, soft_bodies, orbit, runtime_animations, cinematic_paths, network_settings, worker_bodies))
+        Ok((scene, doc.camera_mode, script, entity_sub_scripts, physics, soft_bodies, orbit, runtime_animations, cinematic_paths, network_settings, worker_bodies, video_materials))
     }
 
     struct RuntimeScriptHost<'a> {
@@ -1630,6 +1662,10 @@ mod web {
         fps_grounded: bool,
         fps_character_controller: bool,
         fps_bob_phase: f32,
+        video_source_id: Option<String>,
+        video_frame_header: [u32; 5],
+        video_frame_pixels: Vec<u8>,
+        video_sequence: u64,
     }
 
     /// # Safety
@@ -1639,8 +1675,119 @@ mod web {
         unsafe { &mut *(arg as *mut RuntimeState) }
     }
 
+    fn start_video_materials(
+        materials: &[(voodoo_core::MaterialId, voodoo_gltf::VideoMaterialAsset)],
+    ) -> Option<String> {
+        let mut selected: Option<&voodoo_gltf::VideoMaterialAsset> = None;
+        for (_, settings) in materials {
+            if !settings.autoplay { continue; }
+            let Some(source) = settings.source.as_ref() else { continue; };
+            if let Some(first) = selected.and_then(|settings| settings.source.as_ref()) {
+                if first != source {
+                    log::warn!("[RuntimeVideo] This renderer currently shares one live video feed; additional distinct sources are deferred.");
+                }
+            } else {
+                selected = Some(settings);
+            }
+        }
+        let settings = selected?;
+        let source_id = "runtime-video-0";
+        let id_json = serde_json::to_string(source_id).ok()?;
+        let options = serde_json::json!({
+            "loop": settings.looping,
+            "muted": settings.muted,
+        });
+        let options_json = serde_json::to_string(&options).ok()?;
+        let mut file_payload: Option<Vec<u8>> = None;
+        let script = match settings.source.as_ref()? {
+            voodoo_gltf::VideoMaterialSource::File { asset } => {
+                let bytes = match read_runtime_asset_bytes(asset) {
+                    Ok(bytes) => bytes,
+                    Err(error) => {
+                        log::warn!("[RuntimeVideo] {error}");
+                        return None;
+                    }
+                };
+                let bytes_ptr = bytes.as_ptr() as usize;
+                let byte_length = bytes.len();
+                let asset_json = serde_json::to_string(asset).ok()?;
+                file_payload = Some(bytes);
+                format!("window.VoodooVideoBridge.startFileFromWasm({id_json}, {bytes_ptr}, {byte_length}, {asset_json}, {options_json}).catch(e => console.warn('Video source failed:', e));")
+            }
+            voodoo_gltf::VideoMaterialSource::Webcam { device_id } => {
+                let constraints = device_id.as_ref().map(|device_id| {
+                    serde_json::json!({ "deviceId": { "exact": device_id } })
+                }).unwrap_or_else(|| serde_json::json!({}));
+                let constraints_json = serde_json::to_string(&constraints).ok()?;
+                format!("window.VoodooVideoBridge.queueWebcam({id_json}, {constraints_json}, {options_json});")
+            }
+            voodoo_gltf::VideoMaterialSource::CameraRenderTarget { .. } => {
+                log::warn!("[RuntimeVideo] Camera render-target sources are renderer-bound and do not start a browser media stream.");
+                return None;
+            }
+        };
+        if let Ok(script) = CString::new(script) {
+            unsafe { emscripten_run_script(script.as_ptr()); }
+            drop(file_payload);
+            Some(source_id.to_string())
+        } else {
+            None
+        }
+    }
+
+    fn copy_video_frame_to_wasm(state: &mut RuntimeState, source_id: &str) {
+        let header_ptr = state.video_frame_header.as_mut_ptr() as usize;
+        let pixels_ptr = state.video_frame_pixels.as_mut_ptr() as usize;
+        let capacity = state.video_frame_pixels.len();
+        state.video_frame_header = [0; 5];
+        let id_json = match serde_json::to_string(source_id) {
+            Ok(value) => value,
+            Err(_) => return,
+        };
+        let script = format!(
+            "window.VoodooVideoBridge.copyFrameToWasm({id_json}, {header_ptr}, {pixels_ptr}, {capacity});"
+        );
+        let Ok(script) = CString::new(script) else { return; };
+        unsafe { emscripten_run_script(script.as_ptr()); }
+    }
+
+    fn poll_video_frame(state: &mut RuntimeState) {
+        let Some(source_id) = state.video_source_id.clone() else { return; };
+        let mut required = 0usize;
+        for _ in 0..3 {
+            copy_video_frame_to_wasm(state, &source_id);
+            required = state.video_frame_header[4] as usize;
+            if required == 0 {
+                return;
+            }
+            if required <= state.video_frame_pixels.len() {
+                break;
+            }
+            state.video_frame_pixels.resize(required, 0);
+        }
+        copy_video_frame_to_wasm(state, &source_id);
+        let required = state.video_frame_header[4] as usize;
+        if required == 0 || required > state.video_frame_pixels.len() {
+            return;
+        }
+        let width = state.video_frame_header[0];
+        let height = state.video_frame_header[1];
+        let sequence = ((state.video_frame_header[3] as u64) << 32)
+            | state.video_frame_header[2] as u64;
+        let byte_len = width as usize * height as usize * 4;
+        if width == 0 || height == 0 || byte_len > state.video_frame_pixels.len()
+            || sequence <= state.video_sequence
+        {
+            return;
+        }
+        let pixels = &state.video_frame_pixels[..byte_len];
+        if state.renderer.upload_video_frame(&mut state.rhi, width, height, sequence, pixels) {
+            state.video_sequence = sequence;
+        }
+    }
+
     extern "C" fn frame(arg: *mut c_void) {
-;
+        let state = unsafe { state_from_arg(arg) };
         let now = unsafe { emscripten_get_now() };
         let dt = (((now - state.last_ms) * 0.001) as f32).clamp(0.001, 0.1);
         state.last_ms = now;
@@ -1657,6 +1804,7 @@ mod web {
 
         state.scene.time_sec += dt;
         state.scene.camera.aspect = width as f32 / height as f32;
+        poll_video_frame(state);
 
         let mut incoming_net = Vec::new();
         let mut has_net_events = false;
@@ -2175,12 +2323,13 @@ mod web {
             EmdawnRhiDevice::new("#canvas", 1280, 720).expect("initialize Voodoo Emscripten RHI");
         let (width, height) = rhi.surface_size();
         let mut renderer = VoodooRenderer::new(&mut rhi);
-        let (scene, camera_mode, script, entity_sub_scripts, mut physics, soft_bodies, orbit, animations, cinematic_paths, network_settings, worker_bodies) = match load_project(&mut rhi, &mut renderer) {
+        let (scene, camera_mode, script, entity_sub_scripts, mut physics, soft_bodies, orbit, animations, cinematic_paths, network_settings, worker_bodies, video_materials) = match load_project(&mut rhi, &mut renderer) {
             Ok(project) => project,
             Err(error) => {
                 panic!("Voodoo Runtime project startup failed: {error}");
             }
         };
+        let video_source_id = start_video_materials(&video_materials);
         let forward = scene.camera.forward.normalize_or_zero();
         let fps_feet = scene.camera.position - Vec3::Y * 1.72;
         // Match the native runtime: FPS movement must be resolved by the physics
@@ -2280,6 +2429,10 @@ mod web {
             fps_grounded: true,
             fps_character_controller,
             fps_bob_phase: 0.0,
+            video_source_id,
+            video_frame_header: [0; 5],
+            video_frame_pixels: vec![0; 4],
+            video_sequence: 0,
         });
         let state_ptr = Box::into_raw(boxed) as *mut c_void;
         register_runtime_input(state_ptr);

@@ -158,6 +158,32 @@ impl LightingPass {
                     visibility: ShaderStages::FRAGMENT,
                     kind: BindingKind::Sampler { comparison: false },
                 },
+                BindGroupLayoutEntry {
+                    binding: 15,
+                    visibility: ShaderStages::FRAGMENT,
+                    kind: BindingKind::SampledTexture {
+                        dimension: TextureDimension::D2,
+                        filterable: true,
+                    },
+                },
+                BindGroupLayoutEntry {
+                    binding: 16,
+                    visibility: ShaderStages::FRAGMENT,
+                    kind: BindingKind::Sampler { comparison: false },
+                },
+                BindGroupLayoutEntry {
+                    binding: 17,
+                    visibility: ShaderStages::FRAGMENT,
+                    kind: BindingKind::SampledTexture {
+                        dimension: TextureDimension::D2,
+                        filterable: true,
+                    },
+                },
+                BindGroupLayoutEntry {
+                    binding: 18,
+                    visibility: ShaderStages::FRAGMENT,
+                    kind: BindingKind::Sampler { comparison: false },
+                },
             ],
         );
 
@@ -297,6 +323,10 @@ impl LightingPass {
         sprite_atlas_view: TextureViewHandle,
         material_atlas_view: TextureViewHandle,
         material_atlas_sampler: SamplerHandle,
+        video_texture_view: TextureViewHandle,
+        video_sampler: SamplerHandle,
+        camera_texture_view: TextureViewHandle,
+        camera_sampler: SamplerHandle,
         index_buf: BufferHandle,
         indirect_buf: BufferHandle,
         draw_count_buf: BufferHandle,
@@ -396,6 +426,22 @@ impl LightingPass {
                 BindGroupEntry {
                     binding: 14,
                     resource: BindingResource::Sampler(material_atlas_sampler),
+                },
+                BindGroupEntry {
+                    binding: 15,
+                    resource: BindingResource::TextureView(video_texture_view),
+                },
+                BindGroupEntry {
+                    binding: 16,
+                    resource: BindingResource::Sampler(video_sampler),
+                },
+                BindGroupEntry {
+                    binding: 17,
+                    resource: BindingResource::TextureView(camera_texture_view),
+                },
+                BindGroupEntry {
+                    binding: 18,
+                    resource: BindingResource::Sampler(camera_sampler),
                 },
             ],
         );

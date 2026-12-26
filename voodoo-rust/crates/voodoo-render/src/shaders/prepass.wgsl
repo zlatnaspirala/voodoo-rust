@@ -149,7 +149,7 @@ fn mapped_normal(mat: GpuMaterial, uv: vec2<f32>, world_normal: vec3<f32>, world
     }
     var tangent_normal = textureSampleGrad(material_atlas_tex, material_atlas_sampler,
         normal_uv, normal_dx, normal_dy).xyz * 2.0 - 1.0;
-    if (mat.extra_texture_flags.w != 0u) {
+    if ((mat.extra_texture_flags.w & 1u) != 0u) {
         tangent_normal.y = -tangent_normal.y;
     }
     let n = normalize(world_normal);

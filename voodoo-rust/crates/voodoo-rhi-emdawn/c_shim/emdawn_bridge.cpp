@@ -375,6 +375,26 @@ void voodoo_emdawn_write_texture_2d(VoodooEmdawnCtx* ctx, uint64_t tex_id, uint3
     wgpuQueueWriteTexture(ctx->queue, &dst, data, len, &layout, &ext);
 }
 
+bool voodoo_emdawn_write_texture_region_2d(VoodooEmdawnCtx* ctx, uint64_t tex_id, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t bpr, const void* data, uint64_t len) {
+    if (!data || w == 0 || h == 0) return false;
+    if (ctx->use_webgl2) {
+        ctx->gl2.write_texture_region_2d(tex_id, x, y, w, h, data);
+        return true;
+    }
+    auto it = ctx->textures.find(tex_id);
+    if (it == ctx->textures.end()) return false;
+    WGPUTexelCopyTextureInfo dst = {};
+    dst.texture = it->second;
+    dst.mipLevel = 0;
+    dst.origin = { x, y, 0 };
+    WGPUTexelCopyBufferLayout layout = {};
+    layout.bytesPerRow = bpr;
+    layout.rowsPerImage = h;
+    WGPUExtent3D ext = { w, h, 1 };
+    wgpuQueueWriteTexture(ctx->queue, &dst, data, len, &layout, &ext);
+    return true;
+}
+
 uint64_t voodoo_emdawn_create_view(VoodooEmdawnCtx* ctx, uint64_t tex_id, uint32_t base_mip, uint32_t mip_count, uint32_t base_layer, uint32_t layer_count, uint32_t dim) {
     if (ctx->use_webgl2) {
         return ctx->gl2.create_view(tex_id);

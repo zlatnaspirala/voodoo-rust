@@ -11,6 +11,7 @@ pub mod orbit_camera;
 pub mod project;
 pub mod scripts;
 pub mod softbody;
+pub mod video;
 
 #[cfg(feature = "fluid-simulation")]
 pub use voodoo_fluid as fluid;

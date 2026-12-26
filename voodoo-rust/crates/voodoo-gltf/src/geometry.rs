@@ -52,6 +52,51 @@ pub struct PbrMaterialAsset {
     pub transmission: f32,
 }
 
+/// Video source assigned to a PBR material. The source is resolved by the runtime;
+/// decoder/media handles and GPU resources are never serialized into project assets.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum VideoMaterialSource {
+    File { asset: String },
+    Webcam { device_id: Option<String> },
+    CameraRenderTarget { target: String },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, Default)]
+pub enum VideoMaterialFit {
+    #[default]
+    Stretch,
+    Contain,
+    Cover,
+}
+
+/// Small, serializable video-material settings. Frame data remains transient GPU content.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct VideoMaterialAsset {
+    pub source: Option<VideoMaterialSource>,
+    pub autoplay: bool,
+    pub looping: bool,
+    pub muted: bool,
+    pub fit: VideoMaterialFit,
+    pub uv_scale: [f32; 2],
+    pub uv_offset: [f32; 2],
+}
+
+impl Default for VideoMaterialAsset {
+    fn default() -> Self {
+        Self {
+            source: None,
+            autoplay: true,
+            looping: true,
+            muted: true,
+            fit: VideoMaterialFit::Stretch,
+            uv_scale: [1.0, 1.0],
+            uv_offset: [0.0, 0.0],
+        }
+    }
+}
+
 /// Texture references and sampling conventions shared by editor-authored and glTF materials.
 /// Paths are relative to the project's assets directory. Packed ORM follows glTF channel order:
 /// R = occlusion, G = roughness, B = metallic.

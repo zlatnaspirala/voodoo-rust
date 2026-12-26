@@ -68,6 +68,17 @@ unsafe extern "C" {
         data: *const u8,
         len: u64,
     );
+    pub fn voodoo_emdawn_write_texture_region_2d(
+        ctx: *mut VoodooEmdawnCtx,
+        tex_id: u64,
+        x: u32,
+        y: u32,
+        w: u32,
+        h: u32,
+        bpr: u32,
+        data: *const u8,
+        len: u64,
+    ) -> bool;
     pub fn voodoo_emdawn_create_view(
         ctx: *mut VoodooEmdawnCtx,
         tex_id: u64,

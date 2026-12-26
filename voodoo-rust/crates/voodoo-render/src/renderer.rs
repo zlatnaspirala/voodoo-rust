@@ -5,7 +5,7 @@ use crate::passes::*;
 use crate::splat_pool::SplatPool;
 use bytemuck::{bytes_of, cast_slice};
 use glam::Mat4;
-use voodoo_core::{Frustum, LightKind, Scene};
+use voodoo_core::{CameraState, CameraUpdateMode, Frustum, LightKind, Scene};
 use voodoo_gltf::{PbrMaterialAsset, PbrMaterialTextureSet};
 use std::collections::HashMap;
 use voodoo_rhi::*;
@@ -430,9 +430,15 @@ pub struct VoodooRenderer {
     material_atlas_width: u32,
     material_atlas_height: u32,
     material_atlas_sampler: SamplerHandle,
+    video_texture: crate::video_texture::VideoTexture,
     prev_view_proj: Mat4,
     backend_path: ActiveBackendPath,
     graph: RenderGraph,
+    render_targets: crate::render_target::RenderTargetManager,
+    camera_pass: Option<CompatForwardPass>,
+    camera_targets_by_name: HashMap<String, crate::render_target::RenderTargetId>,
+    camera_last_update: HashMap<String, f32>,
+    camera_material_targets: HashMap<voodoo_core::MaterialId, String>,
 }
 
 impl VoodooRenderer {
@@ -517,6 +523,7 @@ impl VoodooRenderer {
             address_mode: AddressMode::ClampToEdge,
             compare: None,
         });
+        let video_texture = crate::video_texture::VideoTexture::new(rhi, 1, 1);
 
         let backend_path = if caps.tier() == RenderTier::Tier3DirectCompat {
             let (depth_tex, depth_view) = CompatPipelineState::create_depth(rhi, w, h);
@@ -621,9 +628,103 @@ impl VoodooRenderer {
             material_atlas_width: 1,
             material_atlas_height: 1,
             material_atlas_sampler,
+            video_texture,
             prev_view_proj: Mat4::IDENTITY,
             backend_path,
             graph: RenderGraph::new(),
+            render_targets: crate::render_target::RenderTargetManager::default(),
+            camera_pass: None,
+            camera_targets_by_name: HashMap::new(),
+            camera_last_update: HashMap::new(),
+            camera_material_targets: HashMap::new(),
+        }
+    }
+
+    /// Access the renderer-owned off-screen target manager.
+    pub fn render_targets(&self) -> &crate::render_target::RenderTargetManager {
+        &self.render_targets
+    }
+
+    /// Mutate off-screen targets. All operations must use this renderer's RHI device.
+    pub fn render_targets_mut(&mut self) -> &mut crate::render_target::RenderTargetManager {
+        &mut self.render_targets
+    }
+
+    /// Release camera/effect targets before the RHI device is destroyed.
+    pub fn clear_render_targets(&mut self, rhi: &mut dyn RhiDevice) {
+        self.render_targets.clear(rhi);
+        self.camera_targets_by_name.clear();
+        self.camera_last_update.clear();
+    }
+
+    /// Upload the newest RGBA8 frame for the currently selected video material source.
+    /// The GPU allocation is reused while dimensions remain unchanged.
+    pub fn upload_video_frame(
+        &mut self,
+        rhi: &mut dyn RhiDevice,
+        width: u32,
+        height: u32,
+        sequence: u64,
+        rgba8: &[u8],
+    ) -> bool {
+        self.video_texture.upload_rgba8(rhi, width, height, sequence, rgba8)
+    }
+
+    pub fn video_texture_view(&self) -> TextureViewHandle {
+        self.video_texture.view()
+    }
+
+    /// Assigns a named scene-camera output to a material. The current renderer binds one
+    /// shared camera-target view per frame; materials may share that target.
+    pub fn set_material_camera_target(
+        &mut self,
+        rhi: &mut dyn RhiDevice,
+        mat_id: voodoo_core::MaterialId,
+        target: Option<String>,
+    ) {
+        let Some(material) = self.materials.get_mut(mat_id.0 as usize) else { return; };
+        if let Some(target) = target.filter(|value| !value.trim().is_empty()) {
+            let conflict = self.camera_material_targets.iter()
+                .any(|(other_id, existing)| *other_id != mat_id && existing != &target);
+            if conflict {
+                log::warn!("[Render] Only one shared camera render target can be sampled by materials in this renderer pass; ignoring the additional target '{target}'.");
+                material.extra_texture_flags[3] &= !4;
+                self.camera_material_targets.remove(&mat_id);
+            } else {
+                material.extra_texture_flags[3] |= 4;
+                self.camera_material_targets.insert(mat_id, target);
+            }
+        } else {
+            material.extra_texture_flags[3] &= !4;
+            self.camera_material_targets.remove(&mat_id);
+        }
+        if let ActiveBackendPath::GpuDriven(gpu) = &self.backend_path {
+            rhi.write_buffer(gpu.materials_buf, 0, cast_slice(&self.materials));
+        }
+    }
+
+    fn camera_material_texture_view(&self) -> TextureViewHandle {
+        self.camera_material_targets.values().min()
+            .and_then(|target| self.camera_render_target_view(target))
+            .unwrap_or_else(|| self.video_texture.view())
+    }
+
+    /// Toggle live video sampling on a material. Bit 0 of extra_texture_flags.w remains
+    /// reserved for DirectX normal maps; bit 1 selects the shared video texture.
+    pub fn set_material_video_enabled(
+        &mut self,
+        rhi: &mut dyn RhiDevice,
+        mat_id: voodoo_core::MaterialId,
+        enabled: bool,
+    ) {
+        let Some(material) = self.materials.get_mut(mat_id.0 as usize) else { return; };
+        if enabled {
+            material.extra_texture_flags[3] |= 2;
+        } else {
+            material.extra_texture_flags[3] &= !2;
+        }
+        if let ActiveBackendPath::GpuDriven(gpu) = &self.backend_path {
+            rhi.write_buffer(gpu.materials_buf, 0, cast_slice(&self.materials));
         }
     }
 
@@ -779,7 +880,8 @@ impl VoodooRenderer {
                 has_ao,
                 has_orm,
                 has_displacement,
-                if matches!(textures.normal_map_type, voodoo_gltf::NormalMapType::DirectX) { 1 } else { 0 },
+                (if matches!(textures.normal_map_type, voodoo_gltf::NormalMapType::DirectX) { 1 } else { 0 })
+                    | (material.extra_texture_flags[3] & 6),
             ];
         }
 
@@ -851,6 +953,123 @@ impl VoodooRenderer {
         }
     }
 
+    /// Returns the sampleable output of a named scene camera target.
+    pub fn camera_render_target_view(&self, target: &str) -> Option<TextureViewHandle> {
+        let id = self.camera_targets_by_name.get(target)?;
+        self.render_targets.color_view(*id)
+    }
+
+    /// Forces a manually updated camera target to render on the next frame.
+    pub fn mark_camera_target_dirty(&mut self, target: &str) {
+        self.camera_last_update.remove(target);
+    }
+
+    fn render_scene_camera_targets(
+        &mut self,
+        rhi: &mut dyn RhiDevice,
+        scene: &Scene,
+        encoder: &mut dyn RhiCommandEncoder,
+    ) {
+        let cameras: Vec<_> = scene.scene_cameras.iter()
+            .map(|(entity, camera)| (entity, camera.clone()))
+            .collect();
+        let live_targets: std::collections::HashSet<String> = cameras
+            .iter()
+            .map(|(_, camera)| camera.target.clone())
+            .filter(|target| !target.trim().is_empty())
+            .collect();
+        let stale_targets: Vec<String> = self.camera_targets_by_name.keys()
+            .filter(|target| !live_targets.contains(*target))
+            .cloned()
+            .collect();
+        let mut materials_changed = false;
+        for target in stale_targets {
+            if let Some(id) = self.camera_targets_by_name.remove(&target) {
+                self.render_targets.remove(rhi, id);
+            }
+            self.camera_last_update.remove(&target);
+            let stale_materials: Vec<_> = self.camera_material_targets.iter()
+                .filter_map(|(material_id, assigned)| (assigned == &target).then_some(*material_id))
+                .collect();
+            for material_id in stale_materials {
+                self.camera_material_targets.remove(&material_id);
+                if let Some(material) = self.materials.get_mut(material_id.0 as usize) {
+                    material.extra_texture_flags[3] &= !4;
+                    materials_changed = true;
+                }
+            }
+        }
+        if materials_changed {
+            if let ActiveBackendPath::GpuDriven(gpu) = &self.backend_path {
+                rhi.write_buffer(gpu.materials_buf, 0, cast_slice(&self.materials));
+            }
+        }
+
+        let color_format = rhi.caps().surface_format;
+
+        for (entity, camera_data) in cameras {
+            if !camera_data.enabled
+                || !scene.entities.get(entity).is_some_and(|meta| meta.active)
+                || camera_data.target.trim().is_empty()
+            {
+                continue;
+            }
+            let width = camera_data.width.max(1);
+            let height = camera_data.height.max(1);
+            let descriptor = crate::render_target::RenderTargetDescriptor {
+                width,
+                height,
+                color_format,
+                depth_format: Some(TextureFormat::Depth32Float),
+            };
+            let (target_id, recreated) = if let Some(id) = self.camera_targets_by_name.get(&camera_data.target).copied() {
+                let recreated = self.render_targets.resize(rhi, id, descriptor);
+                (id, recreated)
+            } else {
+                let id = self.render_targets.create(rhi, descriptor);
+                self.camera_targets_by_name.insert(camera_data.target.clone(), id);
+                (id, true)
+            };
+
+            let last_update = self.camera_last_update.get(&camera_data.target).copied();
+            let should_update = recreated || match camera_data.update_mode {
+                CameraUpdateMode::EveryFrame => true,
+                CameraUpdateMode::Interval { seconds } => last_update
+                    .map(|last| scene.time_sec - last >= seconds.max(0.001))
+                    .unwrap_or(true),
+                CameraUpdateMode::Manual => last_update.is_none(),
+            };
+            if !should_update {
+                continue;
+            }
+
+            let world = scene.transforms.world(entity).unwrap_or(Mat4::IDENTITY);
+            let camera: CameraState = camera_data.camera_state(world, width, height);
+            let Some(target) = self.render_targets.snapshot(target_id) else { continue; };
+            let Some(depth_view) = target.depth_view else { continue; };
+
+            if self.camera_pass.is_none() {
+                self.camera_pass = Some(CompatForwardPass::new(rhi));
+            }
+            self.camera_pass.as_mut().expect("camera pass initialized").execute(
+                rhi,
+                encoder,
+                scene,
+                &camera,
+                &mut self.geometry,
+                &self.materials,
+                self.sprite_atlas_view,
+                self.material_atlas_view,
+                self.video_texture.view(),
+                self.video_texture.view(),
+                target.color_view,
+                depth_view,
+                self.settings.exposure,
+            );
+            self.camera_last_update.insert(camera_data.target, scene.time_sec);
+        }
+    }
+
     pub fn render_frame(
         &mut self,
         rhi: &mut dyn RhiDevice,
@@ -860,6 +1079,8 @@ impl VoodooRenderer {
     ) {
         self.geometry.flush(rhi);
         self.graph.clear();
+        self.render_scene_camera_targets(rhi, scene, encoder);
+        let camera_material_view = self.camera_material_texture_view();
 
         match &mut self.backend_path {
             ActiveBackendPath::Tier3Compat(compat) => {
@@ -869,10 +1090,13 @@ impl VoodooRenderer {
                         rhi,
                         enc,
                         scene,
+                        &scene.camera,
                         &mut self.geometry,
                         &self.materials,
                         self.sprite_atlas_view,
                         self.material_atlas_view,
+                        self.video_texture.view(),
+                        camera_material_view,
                         surface_view,
                         compat.depth_view,
                         self.settings.exposure,
@@ -1220,6 +1444,10 @@ impl VoodooRenderer {
                         self.geometry.vertex_buffer,
                         self.sprite_atlas_view,
                         self.material_atlas_view,
+                        self.material_atlas_sampler,
+                        self.video_texture.view(),
+                        self.material_atlas_sampler,
+                        camera_material_view,
                         self.material_atlas_sampler,
                         self.geometry.index_buffer,
                         gpu.cull_pass.indirect_buf,

@@ -80,6 +80,7 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 $stage = "packages/web"
 New-Item -ItemType Directory -Force -Path $stage | Out-Null
 Get-ChildItem "target/web-runtime/wasm32-unknown-emscripten/wasm-release" -File | Where-Object { $_.Name -in @("voodoo-runtime-web.js", "voodoo_runtime_web.wasm", "voodoo_runtime_web.data") } | Copy-Item -Destination $stage -Force
+Copy-Item "web/video-bridge.js" -Destination $stage -Force
 $shell = Get-Content "web/shell-runtime.html" -Raw
 $shell = $shell.Replace("{{{ SCRIPT }}}", '<script src="./voodoo-runtime-web.js"></script>')
 Set-Content -Path (Join-Path $stage "shell.html") -Value $shell -NoNewline

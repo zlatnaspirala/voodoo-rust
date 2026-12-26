@@ -13,7 +13,7 @@ pub use kinematic::{
     KinematicRole, MoveAndSlideResult, kinematicCustomSystem,
 };
 pub use scene::{
-    AudioSourceData, CameraState, LightData, LightKind, MeshInstanceData, ProjectionMode, ReflectionProbeData,
+    AudioSourceData, CameraState, CameraUpdateMode, SceneCameraData, LightData, LightKind, MeshInstanceData, ProjectionMode, ReflectionProbeData,
     Scene, SpriteSheetAnim, VertexAnimMode, VertexAnimParams, WaterPlaneData,
 };
 pub use splat::{GaussianSplat, SplatInstanceData};

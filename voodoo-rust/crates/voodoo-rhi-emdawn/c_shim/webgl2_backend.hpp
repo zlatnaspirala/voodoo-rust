@@ -202,6 +202,17 @@ struct Gl2State {
         glBindTexture(GL_TEXTURE_2D, 0);
     }
 
+    void write_texture_region_2d(uint64_t tex_id, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const void* data) {
+        auto it = textures.find(tex_id);
+        if (it == textures.end() || !data || w == 0 || h == 0) return;
+        emscripten_webgl_make_context_current(gl_ctx);
+        glBindTexture(GL_TEXTURE_2D, it->second.id);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, static_cast<GLint>(x), static_cast<GLint>(y),
+            static_cast<GLsizei>(w), static_cast<GLsizei>(h), GL_RGBA, GL_UNSIGNED_BYTE, data);
+        glBindTexture(GL_TEXTURE_2D, 0);
+    }
+
     uint64_t create_view(uint64_t tex_id) {
         uint64_t id = next_id++;
         views[id] = { tex_id };

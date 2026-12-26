@@ -69,6 +69,9 @@ pub enum SavedPrimitiveKind {
 pub struct SavedMaterial {
     #[serde(default)]
     pub textures: voodoo_gltf::PbrMaterialTextureSet,
+    /// Optional live video input; decoder and GPU state remain transient.
+    #[serde(default)]
+    pub video: Option<voodoo_gltf::VideoMaterialAsset>,
     pub base_color: [f32; 4],
     pub metallic: f32,
     pub roughness: f32,
@@ -274,6 +277,9 @@ pub struct SavedEntity {
     pub name: String,
     pub active: bool,
     pub transform: Transform,
+    /// Optional entity-attached scene camera; its framebuffer remains a runtime GPU resource.
+    #[serde(default)]
+    pub scene_camera: Option<voodoo_core::SceneCameraData>,
     pub primitive: SavedPrimitiveKind,
     pub water: Option<WaterPlaneData>,
     #[serde(default)]
@@ -440,6 +446,78 @@ impl SavedProjectFile {
 mod tests {
     use super::*;
     use voodoo_gltf::{AnimationChannel, AnimationValues};
+
+    #[test]
+    fn legacy_saved_material_defaults_video_to_none() {
+        let json = r#"{
+            "textures":{},
+            "base_color":[1.0,1.0,1.0,1.0],
+            "metallic":0.0,
+            "roughness":1.0,
+            "emissive":[0.0,0.0,0.0]
+        }"#;
+        let material: SavedMaterial = serde_json::from_str(json).unwrap();
+        assert!(material.video.is_none());
+    }
+
+    #[test]
+    fn video_material_source_and_playback_settings_round_trip() {
+        let material = SavedMaterial {
+            textures: Default::default(),
+            video: Some(voodoo_gltf::VideoMaterialAsset {
+                source: Some(voodoo_gltf::VideoMaterialSource::File {
+                    asset: "videos/intro.mp4".into(),
+                }),
+                autoplay: false,
+                looping: false,
+                muted: true,
+                fit: voodoo_gltf::VideoMaterialFit::Cover,
+                uv_scale: [1.0, 1.0],
+                uv_offset: [0.0, 0.0],
+            }),
+            base_color: [1.0; 4],
+            metallic: 0.0,
+            roughness: 1.0,
+            emissive: [0.0; 3],
+        };
+        let json = serde_json::to_string(&material).unwrap();
+        let decoded: SavedMaterial = serde_json::from_str(&json).unwrap();
+        assert_eq!(decoded.video.unwrap().source,
+            Some(voodoo_gltf::VideoMaterialSource::File { asset: "videos/intro.mp4".into() }));
+    }
+
+    #[test]
+    fn legacy_entity_without_scene_camera_deserializes() {
+        let json = r#"{
+            "name":"LegacyCube","active":true,
+            "transform":{"translation":[0.0,0.0,0.0],"rotation":[0.0,0.0,0.0,1.0],"scale":[1.0,1.0,1.0]},
+            "primitive":"Box","water":null,"light":null,"material":null,
+            "physics":null,"vertex_anim":null,"sprite":null
+        }"#;
+        let entity: SavedEntity = serde_json::from_str(json).unwrap();
+        assert!(entity.scene_camera.is_none());
+    }
+
+    #[test]
+    fn scene_camera_settings_round_trip_without_gpu_resources() {
+        let mut entity: SavedEntity = serde_json::from_str(r#"{
+            "name":"Camera","active":true,
+            "transform":{"translation":[0.0,0.0,0.0],"rotation":[0.0,0.0,0.0,1.0],"scale":[1.0,1.0,1.0]},
+            "primitive":"SceneEntity","water":null,"light":null,"material":null,
+            "physics":null,"vertex_anim":null,"sprite":null
+        }"#).unwrap();
+        entity.scene_camera = Some(voodoo_core::SceneCameraData {
+            target: "security_feed".into(),
+            width: 1024,
+            height: 576,
+            ..Default::default()
+        });
+        let encoded = serde_json::to_string(&entity).unwrap();
+        let decoded: SavedEntity = serde_json::from_str(&encoded).unwrap();
+        let camera = decoded.scene_camera.unwrap();
+        assert_eq!(camera.target, "security_feed");
+        assert_eq!((camera.width, camera.height), (1024, 576));
+    }
 
     #[test]
     fn network_settings_round_trip_and_legacy_defaults() {

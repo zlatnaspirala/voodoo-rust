@@ -362,6 +362,14 @@ mod em_impl {
             let id = self.ids.read().unwrap().textures[tex];
             unsafe { voodoo_emdawn_write_texture_2d(self.ctx, id, mip, layer, w, h, bpr, data.as_ptr(), data.len() as u64) };
         }
+        fn write_texture_region_2d(&mut self, texture: TextureHandle, x: u32, y: u32, width: u32, height: u32, bytes_per_row: u32, data: &[u8]) -> bool {
+            let Some(id) = self.ids.read().unwrap().textures.get(texture).copied() else { return false; };
+            unsafe {
+                voodoo_emdawn_write_texture_region_2d(
+                    self.ctx, id, x, y, width, height, bytes_per_row, data.as_ptr(), data.len() as u64,
+                )
+            }
+        }
         fn create_texture_view(&mut self, desc: &TextureViewDescriptor<'_>) -> TextureViewHandle {
             let tex_id = self.ids.read().unwrap().textures[desc.texture];
             let id = unsafe {

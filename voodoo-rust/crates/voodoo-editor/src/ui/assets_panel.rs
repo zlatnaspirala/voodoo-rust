@@ -1,4 +1,4 @@
-use crate::assets::{AssetEntry, AssetKind, AssetRegistry};
+use crate::assets::{AssetEntry, AssetKind, AssetRegistry, PbrMaterialDocument};
 use crate::project::SavedCinematicPath;
 use egui::{Color32, FontId, Pos2, Rect, RichText, Shape, Stroke, Vec2};
 use std::collections::HashMap;
@@ -66,6 +66,95 @@ impl AssetCategoryFilter {
             }
         }
     }
+}
+
+fn edit_video_material_settings(
+    ui: &mut egui::Ui,
+    assets: &mut AssetRegistry,
+    rel_path: &str,
+) -> Option<String> {
+    let bytes = assets.read_bytes(rel_path)?;
+    let mut document: PbrMaterialDocument = serde_json::from_slice(&bytes).ok()?;
+    ui.separator();
+    ui.strong("Video Material");
+    if document.video.is_none() {
+        if ui.button("Enable Video Source").clicked() {
+            document.video = Some(voodoo_gltf::VideoMaterialAsset::default());
+            return Some(match assets.save_material_document(rel_path, &document) {
+                Ok(()) => "Enabled video material settings".into(),
+                Err(error) => error,
+            });
+        }
+        return None;
+    }
+
+    let video = document.video.as_mut()?;
+    let mut source_kind = match video.source.as_ref() {
+        Some(voodoo_gltf::VideoMaterialSource::File { .. }) => 1,
+        Some(voodoo_gltf::VideoMaterialSource::Webcam { .. }) => 2,
+        Some(voodoo_gltf::VideoMaterialSource::CameraRenderTarget { .. }) => 3,
+        None => 0,
+    };
+    egui::ComboBox::from_id_salt(("video_material_source", rel_path))
+        .selected_text(match source_kind {
+            1 => "Video File",
+            2 => "Webcam",
+            3 => "Camera Render Target",
+            _ => "No Source",
+        })
+        .show_ui(ui, |ui| {
+            ui.selectable_value(&mut source_kind, 0, "No Source");
+            ui.selectable_value(&mut source_kind, 1, "Video File");
+            ui.selectable_value(&mut source_kind, 2, "Webcam");
+            ui.selectable_value(&mut source_kind, 3, "Camera Render Target");
+        });
+    if source_kind != (match video.source.as_ref() {
+        Some(voodoo_gltf::VideoMaterialSource::File { .. }) => 1,
+        Some(voodoo_gltf::VideoMaterialSource::Webcam { .. }) => 2,
+        Some(voodoo_gltf::VideoMaterialSource::CameraRenderTarget { .. }) => 3,
+        None => 0,
+    }) {
+        video.source = match source_kind {
+            1 => Some(voodoo_gltf::VideoMaterialSource::File { asset: "videos/clip.mp4".into() }),
+            2 => Some(voodoo_gltf::VideoMaterialSource::Webcam { device_id: None }),
+            3 => Some(voodoo_gltf::VideoMaterialSource::CameraRenderTarget { target: "camera_main".into() }),
+            _ => None,
+        };
+    }
+
+    match video.source.as_mut() {
+        Some(voodoo_gltf::VideoMaterialSource::File { asset }) => {
+            ui.label("Project asset path");
+            ui.text_edit_singleline(asset);
+        }
+        Some(voodoo_gltf::VideoMaterialSource::Webcam { device_id }) => {
+            let mut id = device_id.clone().unwrap_or_default();
+            ui.label("Device ID (optional)");
+            if ui.text_edit_singleline(&mut id).changed() {
+                *device_id = if id.trim().is_empty() { None } else { Some(id) };
+            }
+        }
+        Some(voodoo_gltf::VideoMaterialSource::CameraRenderTarget { target }) => {
+            ui.label("Scene camera target");
+            ui.text_edit_singleline(target);
+        }
+        None => {}
+    }
+
+    ui.horizontal_wrapped(|ui| {
+        ui.checkbox(&mut video.autoplay, "Autoplay");
+        ui.checkbox(&mut video.looping, "Loop");
+        ui.checkbox(&mut video.muted, "Muted");
+    });
+    ui.label("UV fit: Stretch (Contain/Cover rendering is not active yet)");
+
+    if ui.button("Save Video Settings").clicked() {
+        return Some(match assets.save_material_document(rel_path, &document) {
+            Ok(()) => format!("Saved video settings: {rel_path}"),
+            Err(error) => error,
+        });
+    }
+    None
 }
 
 fn contains_ascii_case_insensitive(haystack: &str, needle: &str) -> bool {
@@ -424,6 +513,15 @@ impl AssetsPanelState {
         ui.horizontal(|ui| {
             ui.heading("Assets");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.small_button("New Video Material").on_hover_text("Create a reusable material that can display a video file, webcam, or camera render target").clicked() {
+                    match assets.create_video_material("NewVideo") {
+                        Ok(path) => {
+                            self.selected_rel_path = Some(path);
+                            self.cached = None;
+                        }
+                        Err(error) => log::warn!("Could not create video material: {error}"),
+                    }
+                }
                 if ui.small_button("Import PBR folder").on_hover_text("Detect maps in the current subfolder and save reusable .material assets").clicked() {
                     let folder = self.subfolder_filter.trim().trim_matches('/').to_string();
                     let documents = crate::assets::detect_pbr_texture_sets(&assets.entries, &folder);
@@ -832,6 +930,7 @@ impl AssetsPanelState {
                 // Selected Asset Preview Card
                 let mut request_delete: Option<String> = None;
                 let mut request_rename: Option<String> = None;
+                let mut video_status_message = None;
                 if let Some(selected_path) = self.selected_rel_path.clone() {
                     let needs_refresh = self
                         .cached
@@ -900,6 +999,10 @@ impl AssetsPanelState {
                                     }
                                 }
 
+                                if preview.kind == AssetKind::Material {
+                                    video_status_message = edit_video_material_settings(ui, assets, &preview.rel_path);
+                                }
+
                                 let can_spawn = matches!(
                                     preview.kind,
                                     AssetKind::ModelGlb | AssetKind::ModelObj | AssetKind::TerrainJson
@@ -951,6 +1054,9 @@ impl AssetsPanelState {
                     }
                 } else {
                     ui.label("No assets found matching current filters.");
+                }
+                if let Some(message) = video_status_message {
+                    self.status_message = Some(message);
                 }
 
                 if let Some(path) = request_rename {

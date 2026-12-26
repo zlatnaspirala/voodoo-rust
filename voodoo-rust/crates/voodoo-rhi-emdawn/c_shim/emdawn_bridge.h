@@ -33,6 +33,7 @@ void voodoo_emdawn_destroy_buffer(VoodooEmdawnCtx* ctx, uint64_t buf_id);
 
 uint64_t voodoo_emdawn_create_texture(VoodooEmdawnCtx* ctx, uint32_t w, uint32_t h, uint32_t layers, uint32_t mips, uint32_t fmt, uint32_t usage, uint32_t dim);
 void voodoo_emdawn_write_texture_2d(VoodooEmdawnCtx* ctx, uint64_t tex_id, uint32_t mip, uint32_t layer, uint32_t w, uint32_t h, uint32_t bpr, const void* data, uint64_t len);
+bool voodoo_emdawn_write_texture_region_2d(VoodooEmdawnCtx* ctx, uint64_t tex_id, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t bpr, const void* data, uint64_t len);
 uint64_t voodoo_emdawn_create_view(VoodooEmdawnCtx* ctx, uint64_t tex_id, uint32_t base_mip, uint32_t mip_count, uint32_t base_layer, uint32_t layer_count, uint32_t dim);
 void voodoo_emdawn_destroy_texture(VoodooEmdawnCtx* ctx, uint64_t tex_id);
 void voodoo_emdawn_destroy_view(VoodooEmdawnCtx* ctx, uint64_t view_id);
